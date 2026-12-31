@@ -88,6 +88,9 @@ const summary = (over: Partial<BillingSummary> = {}): BillingSummary => ({
 	unitAmount: money(2000, "usd"),
 	provider: "stripe",
 	pastDueGraceEndsAt: null,
+	subscribed: true,
+	canRedeem: true,
+	seatHolders: { names: [], total: 0 },
 	...over,
 });
 
@@ -238,13 +241,16 @@ describe("BillingPanel", () => {
 
 	it("a Hobby viewer without the billing permission is offered no purchase", async () => {
 		reads.summary.mockResolvedValue(
-			summary({ plan: "community", status: "none", state: "none", canManageBilling: false }),
+			summary({ plan: "community", status: "none", state: "none", canManageBilling: false, canRedeem: false, subscribed: false }),
 		);
 		renderWithReads(<BillingPanel />);
 		await screen.findByTestId("billing-read-only");
 		expect(screen.queryByRole("button", { name: /start pro/i })).toBeNull();
 		expect(screen.queryByRole("button", { name: /upgrade to pro/i })).toBeNull();
 		expect(reads.salesOpen).not.toHaveBeenCalled();
+		// She cannot redeem (owner or admin only), so the page does not offer it; nor Enterprise sales.
+		expect(screen.queryByRole("button", { name: "Redeem a code" })).toBeNull();
+		expect(screen.queryByText(/SSO, custom roles and a contract/)).toBeNull();
 	});
 
 	// #8278: a canceled org reads as Hobby, offered Pro ONCE. Δ10: an org that cannot give guest
@@ -253,16 +259,17 @@ describe("BillingPanel", () => {
 	it("a canceled (Hobby) org is offered Start Pro once, and has no Guest passes section", async () => {
 		openUpgrade.mockReset();
 		reads.summary.mockResolvedValue(
-			summary({ plan: "community", status: "canceled", state: "canceled", currentPeriodEnd: null, unitAmount: null }),
+			summary({ plan: "community", status: "canceled", state: "canceled", currentPeriodEnd: null, unitAmount: null, subscribed: false }),
 		);
 		renderWithReads(<BillingPanel />);
-		const start = await screen.findByRole("button", { name: "Start Pro" });
-		expect(screen.getAllByRole("button", { name: /start pro|upgrade to pro/i })).toHaveLength(1);
+		// Start Pro opens the plan hand-off's own "Start Pro" modal over this page (billing Δ2), so it
+		// is a link to `?start=pro`, which the route reads.
+		const start = await screen.findByRole("link", { name: "Start Pro" });
+		expect(start).toHaveAttribute("href", "/acme/~/settings/billing?start=pro");
+		expect(screen.queryAllByRole("button", { name: /start pro|upgrade to pro/i })).toHaveLength(0);
 		await waitFor(() => expect(reads.passAllowance).toHaveBeenCalled());
 		expect(screen.queryByText("Guest passes")).toBeNull();
 		expect(screen.queryByText(/Guest passes come with/)).toBeNull();
-		fireEvent.click(start);
-		expect(openUpgrade).toHaveBeenCalledTimes(1);
 	});
 
 	// Δ2: before Pro is on sale a Hobby card says so in one sentence, instead of a button that leads
@@ -270,7 +277,7 @@ describe("BillingPanel", () => {
 	it("a Hobby org while nothing is on sale sees one sentence and no button", async () => {
 		reads.salesOpen.mockResolvedValue({ open: false, currency: "eur", currencyLocked: false });
 		reads.summary.mockResolvedValue(
-			summary({ plan: "community", status: "none", state: "none", currentPeriodEnd: null, unitAmount: null }),
+			summary({ plan: "community", status: "none", state: "none", currentPeriodEnd: null, unitAmount: null, subscribed: false }),
 		);
 		renderWithReads(<BillingPanel />);
 		const card = await screen.findByTestId("billing-plan-card");
@@ -289,7 +296,7 @@ describe("BillingPanel", () => {
 		});
 		reads.salesOpen.mockResolvedValue({ open: false, currency: "eur", currencyLocked: false });
 		reads.summary.mockResolvedValue(
-			summary({ plan: "enterprise", status: "none", state: "none", currentPeriodEnd: null, unitAmount: null, seats: null }),
+			summary({ plan: "enterprise", status: "active", state: "active", currentPeriodEnd: null, unitAmount: null, seats: null, subscribed: false }),
 		);
 		renderWithReads(<BillingPanel />);
 		const card = await screen.findByTestId("billing-plan-card");
@@ -315,6 +322,8 @@ describe("BillingPanel", () => {
 		expect(container.textContent).toMatch(/€36\.00\/mo/);
 		expect(within(card).getByText("2 seats × €18.00 · excl. VAT")).toBeInTheDocument();
 		expect(within(card).getByText("2 paid seats. Viewers are free.")).toBeInTheDocument();
+		// The period's date is in UTC and is the sentence's own text: no gap before a full stop.
+		expect(within(card).getByTestId("billing-period-row").textContent).toMatch(/€36\.00 on 1 Jul 2026$/);
 		expect(within(card).getByRole("link", { name: /members/i })).toHaveAttribute("href", "/acme/~/settings/members");
 		expect(within(card).getByText(/500 runner minutes a month included, then €0\.011 a minute/)).toBeInTheDocument();
 		const period = within(card).getByTestId("billing-period-row");
@@ -330,15 +339,73 @@ describe("BillingPanel", () => {
 		const first = renderWithReads(<BillingPanel />);
 		const trial = await screen.findByTestId("billing-period-row");
 		expect(within(trial).getByText("Free until")).toBeInTheDocument();
-		expect(trial.textContent).toMatch(/Nothing is charged before then\./);
+		expect(trial.textContent).toMatch(/1 Jul 2026\. Nothing is charged before then\./);
 		first.unmount();
 
 		reads.summary.mockResolvedValue(summary({ status: "active", state: "canceling", cancelAtPeriodEnd: true }));
 		renderWithReads(<BillingPanel />);
 		const ends = await screen.findByTestId("billing-period-row");
 		expect(within(ends).getByText("Ends")).toBeInTheDocument();
-		expect(ends.textContent).toMatch(/moves to Hobby/);
+		// "this organization" until the org's name is read; the page awaits it (see the hydration test).
+		expect(ends.textContent).toMatch(/1 Jul 2026\. Then this organization moves to Hobby\.$/);
 		expect(screen.getByRole("button", { name: "Resume plan" })).toBeInTheDocument();
+	});
+
+	it("the Ends row names the organization, and the badges are the mockup's tiers", async () => {
+		reads.enterprise.mockResolvedValue({
+			hosted: true,
+			standing: { kind: "none" },
+			canManageBilling: true,
+			orgName: "Acme Cloud",
+			requester: { email: "dana@acme.test", name: "Dana", emailVerified: true },
+		});
+		reads.summary.mockResolvedValue(summary({ status: "active", state: "canceling", cancelAtPeriodEnd: true }));
+		const first = renderWithReads(<BillingPanel />);
+		const ends = await screen.findByTestId("billing-period-row");
+		await waitFor(() => expect(ends.textContent).toMatch(/Then Acme Cloud moves to Hobby\.$/));
+		expect(first.container.querySelector(".vx-status--caution")).toHaveTextContent("Canceling");
+		first.unmount();
+
+		reads.summary.mockResolvedValue(summary({ status: "trialing", state: "trialing" }));
+		const second = renderWithReads(<BillingPanel />);
+		await screen.findByTestId("billing-period-row");
+		expect(second.container.querySelector(".vx-status--pending")).toHaveTextContent("Trialing");
+	});
+
+	it("the Seats row names who holds them, then how many more (Δ3)", async () => {
+		reads.summary.mockResolvedValue(
+			summary({ seats: 2, seatHolders: { names: ["Dana Okoye", "Rafael Costa"], total: 2 } }),
+		);
+		const first = renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(within(card).getByText("2: Dana Okoye and Rafael Costa. Viewers are free.")).toBeInTheDocument();
+		first.unmount();
+
+		reads.summary.mockResolvedValue(
+			summary({ seats: 7, seatHolders: { names: ["Dana Okoye", "Rafael Costa", "Mia Chen"], total: 7 } }),
+		);
+		renderWithReads(<BillingPanel />);
+		const card2 = await screen.findByTestId("billing-plan-card");
+		expect(
+			within(card2).getByText("7: Dana Okoye, Rafael Costa, Mia Chen and 4 more. Viewers are free."),
+		).toBeInTheDocument();
+	});
+
+	it("a plan with no subscription behind it offers no Cancel plan (the seeded demo org)", async () => {
+		reads.summary.mockResolvedValue(summary({ plan: "pro", subscribed: false }));
+		renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		const period = within(card).getByTestId("billing-period-row");
+		expect(within(period).getByText("Ends")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Cancel plan" })).toBeNull();
+	});
+
+	it("a Pro trial with no card shows Payment methods with the date and one Add control (Δ5)", async () => {
+		reads.summary.mockResolvedValue(summary({ status: "trialing", state: "trialing", canManage: false }));
+		renderWithReads(<BillingPanel />);
+		expect(await screen.findByText("No card yet")).toBeInTheDocument();
+		expect(screen.getByText("Add one before 1 Jul 2026 to keep Pro.")).toBeInTheDocument();
+		expect(screen.getAllByRole("button", { name: "Add payment method" })).toHaveLength(1);
 	});
 
 	it("a billing admin's plan controls are live", async () => {

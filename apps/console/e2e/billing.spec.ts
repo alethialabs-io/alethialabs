@@ -211,7 +211,7 @@ test.describe("Billing — plan-state coherence", () => {
 		// on this deployment, else the one sentence saying when it will be — never both, never neither.
 		await expect(
 			page
-				.getByRole("button", { name: "Start Pro" })
+				.getByRole("link", { name: "Start Pro" })
 				.or(page.getByText(/^Pro (isn't on sale yet|is available from .+)\.$/)),
 		).toBeVisible();
 		await expect(page.getByTestId("billing-period-row")).toHaveCount(0);
@@ -232,9 +232,12 @@ test.describe("Billing — plan-state coherence", () => {
 		await page.goto(`/${orgSlug}/~/settings/billing`);
 
 		await expect(page.getByText("Active", { exact: true })).toBeVisible();
-		// The period row (billing Δ3): "Next charge" with the amount, or "Renews" where no amount can
-		// be stated — either way the renewal date is on the card.
-		await expect(page.getByTestId("billing-period-row")).toContainText(/^(Next charge|Renews)/);
+		// This seed writes a plan with NO provider subscription behind it — what an off-provider grant
+		// is (`hasPlanSubscription`). Since the org-settings design of 2026-12-31 the card says what that
+		// is: the plan ENDS on its period end (a manual grant lapses then, `isManualGrantExpired`), and
+		// there is nothing to cancel. "Renews" and "Cancel plan" were both untrue for it.
+		await expect(page.getByTestId("billing-period-row")).toContainText(/^Ends/);
+		await expect(page.getByRole("button", { name: "Cancel plan" })).toHaveCount(0);
 		await expect(page.getByText("Canceled", { exact: true })).toHaveCount(0);
 		await expect(page.getByText(/Cancels/)).toHaveCount(0);
 	});

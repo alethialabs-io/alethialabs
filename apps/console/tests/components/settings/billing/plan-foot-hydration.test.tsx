@@ -1,14 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The plan card's foot hydrates the server's HTML (org-settings design 2026-12-31, billing Δ2).
+// The Billing page hydrates the server's HTML in every plan state (org-settings design 2026-12-31).
 //
-// The route awaits `billing.summary` and STREAMS `billing.salesOpen` (#7756): the server renders a
-// Hobby card while the on-sale read is pending (a skeleton in the foot), and by the time the browser
-// hydrates, the read has usually resolved. The release gate's resilience sweep caught the first build
-// of Δ2 drawing "Start Pro" in the hydrating render over the server's skeleton — React #418, which
-// throws the page's server HTML away. This renders the REAL panel on the "server" with the read
-// pending, then hydrates that HTML with the answer already in the browser's cache.
+// The route awaits what decides the page's shape — `billing.summary` and `billing.enterprise` (the
+// org's name, whether its Enterprise standing draws its own card) — and STREAMS every other read
+// (#7756): on the server they are pending, and by the time the browser hydrates they have usually
+// resolved. Anything the panel draws from a streamed read in its hydrating render, or any date it
+// formats in the viewer's own time zone, makes the browser's first render differ from the server's
+// HTML: React #418, which throws the page's server HTML away (the release gate's console log caught
+// it on every Billing load). This renders the REAL panel on the "server" in UTC with the streamed
+// reads pending, then hydrates that HTML in a browser fourteen hours ahead (Pacific/Kiritimati) with
+// every streamed read already answered — the worst case for both kinds of divergence — once per state:
+// Hobby, a Pro trial, an active Pro, a canceling Pro, granted Enterprise and a read-only member.
 
 import {
 	dehydrate,
@@ -61,35 +65,136 @@ vi.mock("@/components/billing/stripe-elements", () => ({ StripeElementsProvider:
 vi.mock("@/components/billing/payment-form", () => ({ PaymentForm: () => null }));
 
 import { BillingPanel } from "@/components/settings/billing/billing-panel";
+import { RECENT_INVOICES_INPUT } from "@/components/settings/billing/invoices-filters";
+import type { EnterpriseView } from "@/lib/rpc/procedures/billing";
 import { fakeOrpc, resetReads } from "../billing-rpc-fake";
 
-/** A Hobby org's summary, as the billing admin who can start Pro reads it. */
-const HOBBY: BillingSummary = {
+/** A billing admin's active, subscribed Pro; each state below overrides what makes it that state. */
+const PRO: BillingSummary = {
 	hosted: true,
 	hasOrg: true,
-	plan: "community",
-	status: "none",
-	state: "none",
-	currentPeriodEnd: null,
-	canManage: false,
+	plan: "pro",
+	status: "active",
+	state: "active",
+	// Late on the 31st in UTC: already 1 February fourteen hours east, so a date formatted in the
+	// viewer's zone cannot hide.
+	currentPeriodEnd: "2027-01-31T23:30:00.000Z",
+	canManage: true,
 	canManageBilling: true,
 	cancelAtPeriodEnd: false,
-	seats: 1,
-	memberCount: 1,
-	unitAmount: money(0, "usd"),
+	seats: 2,
+	memberCount: 3,
+	unitAmount: money(2000, "usd"),
 	provider: "stripe",
 	pastDueGraceEndsAt: null,
+	subscribed: true,
+	canRedeem: true,
+	seatHolders: { names: ["Dana Okoye", "Rafael Costa"], total: 2 },
 };
 
-/** The route's state: the summary awaited, the on-sale read started with `void` and still pending. */
-function serverState(): DehydratedState {
+/** The Enterprise read with no standing of its own: the page's own plan card. */
+const PLAIN_ENTERPRISE: EnterpriseView = {
+	hosted: true,
+	standing: { kind: "none" },
+	canManageBilling: true,
+	orgName: "Acme Cloud",
+	requester: { email: "dana@acme.test", name: "Dana Okoye", emailVerified: true },
+};
+
+interface Case {
+	name: string;
+	summary: BillingSummary;
+	enterprise: EnterpriseView;
+	/** Text the hydrated page must show once the streamed reads are in. */
+	shows: string;
+}
+
+const CASES: Case[] = [
+	{
+		name: "Hobby",
+		summary: { ...PRO, plan: "community", status: "none", state: "none", currentPeriodEnd: null, canManage: false, subscribed: false, seats: 1, unitAmount: money(0, "usd"), seatHolders: { names: [], total: 0 } },
+		enterprise: PLAIN_ENTERPRISE,
+		shows: "Start Pro",
+	},
+	{
+		name: "a Pro trial with no card",
+		summary: { ...PRO, status: "trialing", state: "trialing", canManage: false },
+		enterprise: PLAIN_ENTERPRISE,
+		shows: "Add one before 31 Jan 2027 to keep Pro.",
+	},
+	{
+		name: "an active Pro",
+		summary: PRO,
+		enterprise: PLAIN_ENTERPRISE,
+		shows: "on 31 Jan 2027",
+	},
+	{
+		name: "a canceling Pro",
+		summary: { ...PRO, state: "canceling", cancelAtPeriodEnd: true },
+		enterprise: PLAIN_ENTERPRISE,
+		shows: "31 Jan 2027. Then Acme Cloud moves to Hobby.",
+	},
+	{
+		name: "granted Enterprise",
+		summary: { ...PRO, plan: "enterprise", currentPeriodEnd: null, subscribed: false, seats: null, unitAmount: null, canManage: false },
+		enterprise: PLAIN_ENTERPRISE,
+		shows: "Granted · no contract",
+	},
+	{
+		name: "a read-only member",
+		summary: { ...PRO, canManage: false, canManageBilling: false, canRedeem: false },
+		enterprise: { ...PLAIN_ENTERPRISE, canManageBilling: false },
+		shows: "Dana Okoye and Rafael Costa",
+	},
+];
+
+/** The streamed reads' answers, as the browser holds them by the time it hydrates. */
+function streamedAnswers(summary: BillingSummary): [readonly unknown[], unknown][] {
+	const trialing = summary.state === "trialing";
+	return [
+		[fakeOrpc.billing.salesOpen.queryKey(), { open: true, currency: "usd", currencyLocked: false }],
+		[
+			fakeOrpc.billing.paymentMethods.queryKey(),
+			trialing ? [] : [{ id: "pm_1", brand: "visa", last4: "4242", expMonth: 8, expYear: 2028, isDefault: true, backupRank: null }],
+		],
+		[fakeOrpc.billing.planHistory.queryKey(), [{ when: "2026-09-02T10:00:00.000Z", title: "Pro", detail: "Started", current: true }]],
+		[
+			fakeOrpc.billing.invoices.queryKey({ input: RECENT_INVOICES_INPUT }),
+			{ rows: [], nextCursor: null, facets: null, universeEmpty: true },
+		],
+		[
+			fakeOrpc.usage.ai.queryKey(),
+			{
+				enabled: true,
+				tier: "ai_plus",
+				sessionUsed: 40,
+				sessionBudget: 200,
+				sessionResetAt: null,
+				weeklyUsed: 100,
+				weeklyBudget: 1500,
+				weeklyResetAt: "2027-02-01T00:00:00.000Z",
+				purchasedBalance: 0,
+				paidTiersEnabled: true,
+				orgWeeklyCapCredits: null,
+				perUserWeeklyCapCredits: null,
+				canManageCaps: true,
+			},
+		],
+	];
+}
+
+/** The route's state: summary and Enterprise awaited, every other read started with `void` and pending. */
+function serverState(c: Case): DehydratedState {
 	const server = new QueryClient({
 		defaultOptions: {
 			dehydrate: { shouldDehydrateQuery: (q) => q.state.status === "pending" || q.state.status === "success" },
 		},
 	});
-	server.setQueryData(fakeOrpc.billing.summary.queryKey(), HOBBY);
-	void server.prefetchQuery({ queryKey: fakeOrpc.billing.salesOpen.queryKey(), queryFn: () => new Promise<never>(() => {}) });
+	server.setQueryData(fakeOrpc.billing.summary.queryKey(), c.summary);
+	server.setQueryData(fakeOrpc.billing.enterprise.queryKey(), c.enterprise);
+	for (const [queryKey] of streamedAnswers(c.summary)) {
+		void server.prefetchQuery({ queryKey, queryFn: () => new Promise<never>(() => {}) });
+	}
 	return dehydrate(server);
 }
 
@@ -111,6 +216,7 @@ function tree(state: DehydratedState, client: QueryClient): ReactNode {
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
+const startTz = process.env.TZ;
 
 beforeEach(() => {
 	resetReads();
@@ -121,19 +227,30 @@ afterEach(() => {
 	root = null;
 	container?.remove();
 	container = null;
+	process.env.TZ = startTz;
 });
 
-describe("the plan card's foot hydrates the server's skeleton (billing Δ2)", () => {
-	it("the on-sale read resolved before hydration: no #418, then Start Pro", async () => {
-		const state = serverState();
-		const serverHtml = renderToString(tree(state, quietClient()));
-		// The fixture is doing its job only if the server drew the foot WITHOUT its answer.
-		expect(serverHtml).toContain("Hobby");
-		expect(serverHtml).not.toContain("Start Pro");
+describe("the Billing page hydrates the server's HTML in every plan state", () => {
+	it("the fixture's two zones disagree about the period's day (else the test proves nothing)", () => {
+		process.env.TZ = "UTC";
+		const utcDay = new Date(PRO.currentPeriodEnd ?? "").getDate();
+		process.env.TZ = "Pacific/Kiritimati";
+		expect(new Date(PRO.currentPeriodEnd ?? "").getDate()).not.toBe(utcDay);
+	});
 
+	it.each(CASES)("$name: no recoverable error, then the streamed facts", async (c) => {
+		process.env.TZ = "UTC";
+		const state = serverState(c);
+		const serverHtml = renderToString(tree(state, quietClient()));
+		// The fixture is doing its job only if the server drew the page WITHOUT the streamed answers.
+		expect(serverHtml).not.toContain("Start Pro");
+		expect(serverHtml).not.toContain("•••• 4242");
+
+		process.env.TZ = "Pacific/Kiritimati";
 		const browser = quietClient();
-		browser.setQueryData(fakeOrpc.billing.summary.queryKey(), HOBBY);
-		browser.setQueryData(fakeOrpc.billing.salesOpen.queryKey(), { open: true, currency: "usd", currencyLocked: false });
+		browser.setQueryData(fakeOrpc.billing.summary.queryKey(), c.summary);
+		browser.setQueryData(fakeOrpc.billing.enterprise.queryKey(), c.enterprise);
+		for (const [queryKey, data] of streamedAnswers(c.summary)) browser.setQueryData(queryKey, data);
 
 		const host = document.createElement("div");
 		container = host;
@@ -147,6 +264,24 @@ describe("the plan card's foot hydrates the server's skeleton (billing Δ2)", ()
 		});
 
 		expect(recoverable.map((e) => (e instanceof Error ? e.message : String(e)))).toEqual([]);
-		expect(host.textContent).toContain("Start Pro");
+		expect(host.textContent).toContain(c.shows);
+	});
+
+	it("a read-only member is offered nothing she cannot do", async () => {
+		const c = CASES[5];
+		const state = serverState(c);
+		const browser = quietClient();
+		browser.setQueryData(fakeOrpc.billing.summary.queryKey(), c.summary);
+		browser.setQueryData(fakeOrpc.billing.enterprise.queryKey(), c.enterprise);
+		const host = document.createElement("div");
+		container = host;
+		host.innerHTML = renderToString(tree(state, quietClient()));
+		document.body.appendChild(host);
+		await act(async () => {
+			root = hydrateRoot(host, tree(state, browser));
+		});
+		expect(host.textContent).not.toContain("Redeem a code");
+		expect(host.textContent).not.toContain("SSO, custom roles and a contract");
+		expect(host.textContent).not.toContain("Cancel plan");
 	});
 });

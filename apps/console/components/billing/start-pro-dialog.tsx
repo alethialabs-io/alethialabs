@@ -57,6 +57,11 @@ export interface StartProDialogProps {
 	orgSlug: string;
 	/** The currency the pricing page showed (`?currency=`), carried to checkout unvalidated. */
 	shownCurrency: string | null;
+	/**
+	 * Where Not now (or Escape) goes: the page the modal was opened over, without `?start=pro`. The
+	 * organization's Overview when omitted (the hand-off from `/start`); the Billing page passes itself.
+	 */
+	closeHref?: string;
 }
 
 /** Where the modal is: the choice and the price, the payer facts, or the billing address. */
@@ -79,7 +84,7 @@ interface AddressFacts {
 }
 
 /** The "Start Pro" modal. Not now (or Escape) closes it and leaves the organization as it was. */
-export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogProps) {
+export function StartProDialog({ view, orgSlug, shownCurrency, closeHref }: StartProDialogProps) {
 	const router = useRouter();
 	const t = useTranslations("checkout.startPro");
 	const tPayer = useTranslations("checkout.payer");
@@ -111,7 +116,7 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 
 	/** Closes the modal by dropping `?start=pro` from the address. */
 	function close() {
-		router.replace(`/${orgSlug}`);
+		router.replace(closeHref ?? `/${orgSlug}`);
 	}
 
 	/** Moves to another organization's Overview with the modal still open. */

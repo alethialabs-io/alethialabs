@@ -88,7 +88,6 @@ import { ChangeToPaidDialog, notOnSaleSentence } from "./change-to-paid-dialog";
 import { RecentInvoices } from "./recent-invoices";
 import { PaymentMethodsCard } from "./payment-methods-card";
 import {
-	hasSubscription,
 	periodRow,
 	type PlanFoot,
 	planCardKind,
@@ -103,9 +102,9 @@ import { PlanHistoryTimeline } from "./plan-history-timeline";
  */
 const STATE_TIER: Record<BillingSummary["state"], StatusTier> = {
 	none: "disabled",
-	trialing: "active",
+	trialing: "pending",
 	active: "active",
-	canceling: "pending",
+	canceling: "caution",
 	past_due: "failed",
 	canceled: "disabled",
 };
@@ -275,7 +274,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 	// Whether Pro is on sale (Δ2): asked only where the answer changes the card — a billing admin's
 	// card with no subscription and no gift. The upgrade sheet asks the same read with the same key,
 	// so a sheet opened from here reads the cached answer. The route prefetches it for those cards.
-	const asksSales = summary.canManageBilling && (kind === "hobby" || kind === "granted_enterprise" || (kind === "paid" && !hasSubscription(summary.state)));
+	const asksSales = summary.canManageBilling && (kind === "hobby" || kind === "granted_enterprise");
 	const sales = useQuery(
 		orpc.billing.salesOpen.queryOptions({ enabled: asksSales, staleTime: Infinity, retry: 1 }),
 	);
@@ -305,6 +304,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 	const monthly = unit === null ? null : meta.perSeat ? scaleMoney(unit, seatCount) : unit;
 	const charges = monthly !== null && monthly.minor > 0;
 	const period = periodRow(summary, charges);
+	const orgName = enterpriseView?.orgName ?? null;
 
 	return (
 		<div>
@@ -312,9 +312,13 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 				className="mb-6"
 				description={t("description")}
 				actions={
-					<Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/redeem" />}>
-						{t("redeemCode")}
-					</Button>
+					// Only an owner or admin may redeem a plan code (`redeemPlanCode`); anyone else would
+					// be sent to a page that refuses them.
+					summary.canRedeem ? (
+						<Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/redeem" />}>
+							{t("redeemCode")}
+						</Button>
+					) : undefined
 				}
 			/>
 			{/* Δ8: a member without the billing permission sees the plan and one sentence saying why
@@ -419,19 +423,18 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 							label={t("seatsLabel")}
 							link={{ href: globalHref(orgSlug, "settings/members"), label: t("membersLink") }}
 						>
-							{t("seatsValue", { count: seatCount })}
+							<SeatsValue count={seatCount} holders={summary.seatHolders} />
 						</PlanFactRow>
 					) : null}
 					{kind === "paid" && period.kind !== "none" ? (
 						<PlanFactRow label={t(PERIOD_LABEL[period.kind])} testId="billing-period-row">
-							{t.rich(PERIOD_VALUE[period.kind], {
+							{t(PERIOD_VALUE[period.kind], {
 								amount: monthly === null ? "" : formatMoney(monthly, dateLocale),
-								date: () => (
-									<ClockText
-										sizer="30 Sept 2026"
-										text={() => formatDate(period.date, "date", undefined, dateLocale)}
-									/>
-								),
+								// In UTC, the zone the provider keeps the period in: the same day on the
+								// server and in every browser, so the row needs no hydration placeholder
+								// (the placeholder's reserved width put a gap before the full stop).
+								date: formatDate(period.date, "date", "UTC", dateLocale),
+								org: orgName ?? t("thisOrganization"),
 							})}
 						</PlanFactRow>
 					) : null}
@@ -443,7 +446,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 						notOnSale={notOnSaleSentence(locale)}
 						pending={pending}
 						onKeep={() => setKeepOpen(true)}
-						onStartPro={openUpgrade}
+						startProHref={`${globalHref(orgSlug, "settings/billing")}?start=pro`}
 						onChangeToPaid={() => setChangeOpen(true)}
 						onLifecycle={summary.cancelAtPeriodEnd ? () => resume.mutate({}) : () => setCancelOpen(true)}
 					/>
@@ -463,7 +466,9 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 				/>
 			)}
 
-			{enterpriseView && layout ? <EnterpriseSection layout={layout} view={enterpriseView} /> : null}
+			{/* The Enterprise card (sales, pilot, scheduled, contract, restore) is an action — Talk to sales,
+			    the order form — so it is shown to the person who can take it, never to a read-only member. */}
+			{summary.canManageBilling && enterpriseView && layout ? <EnterpriseSection layout={layout} view={enterpriseView} /> : null}
 
 			{summary.canManageBilling ? (
 				<>
@@ -479,7 +484,10 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 					) : null}
 
 					{/* saved cards — once a customer exists */}
-					{summary.canManage && (
+					{/* Once a customer exists — or during a trial, where the card goes before Pro would stop
+					    (Δ5); adding the first card creates the customer. A Paddle org's card lives in
+					    Paddle's portal. */}
+					{(summary.canManage || (summary.state === "trialing" && summary.provider !== "paddle")) && (
 						<div id={PAYMENT_METHODS_ANCHOR} className="scroll-mt-4">
 							<PaymentMethodsCard trialEndsAt={summary.state === "trialing" ? summary.currentPeriodEnd : null} />
 						</div>
@@ -521,7 +529,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 					summary.currentPeriodEnd
 						? t("cancelUntil", {
 								plan: meta.name,
-								date: formatDate(summary.currentPeriodEnd, "date", undefined, dateLocale),
+								date: formatDate(summary.currentPeriodEnd, "date", "UTC", dateLocale),
 							})
 						: t("cancelAtPeriodEnd", { plan: meta.name })
 				}
@@ -550,6 +558,25 @@ const PERIOD_VALUE = {
 	free_until: "freeUntilValue",
 	ends: "endsValue",
 } as const;
+
+/** How many seat holders the Seats row names before "and N more" (the summary reads no more). */
+const SEAT_NAMES_SHOWN = 3;
+
+/**
+ * The Seats row's value (Δ3): "2: Dana Okoye and Rafael Costa. Viewers are free." — the paid seats and
+ * who holds them, at most {@link SEAT_NAMES_SHOWN} names and then "and N more". Without names (the
+ * read had none) it says the count alone, as it always did.
+ */
+function SeatsValue({ count, holders }: { count: number; holders: BillingSummary["seatHolders"] }) {
+	const t = useTranslations("billingSettings.panel");
+	const locale = useLocale();
+	if (holders.names.length === 0) return <>{t("seatsValue", { count })}</>;
+	const shown = holders.names.slice(0, SEAT_NAMES_SHOWN);
+	const more = holders.total - shown.length;
+	const items = more > 0 ? [...shown, t("seatsMore", { count: more })] : shown;
+	const names = new Intl.ListFormat(dateLocaleFor(locale), { style: "long", type: "conjunction" }).format(items);
+	return <>{t("seatsNamed", { count, names })}</>;
+}
 
 /**
  * One labelled fact of the plan card (Δ3): the label, the value, and an optional link at the end —
@@ -607,7 +634,7 @@ function PlanFootBar({
 	notOnSale,
 	pending,
 	onKeep,
-	onStartPro,
+	startProHref,
 	onChangeToPaid,
 	onLifecycle,
 }: {
@@ -615,7 +642,8 @@ function PlanFootBar({
 	notOnSale: string;
 	pending: boolean;
 	onKeep: () => void;
-	onStartPro: () => void;
+	/** Start Pro opens the plan hand-off's modal over this page (`?start=pro`, read by the route). */
+	startProHref: string;
 	onChangeToPaid: () => void;
 	onLifecycle: () => void;
 }) {
@@ -636,15 +664,16 @@ function PlanFootBar({
 		case "lifecycle":
 			// The label and the branch read the SAME field (R6 F-36): a `past_due` subscription already
 			// set to cancel used to read "Cancel plan" while the click resumed it.
+			// Resume restores the plan, so it is the outlined action; Cancel stays quiet (the mockup).
 			action = (
-				<Button variant="ghost" size="sm" disabled={pending} onClick={onLifecycle}>
+				<Button variant={foot.resume ? "outline" : "ghost"} size="sm" disabled={pending} onClick={onLifecycle}>
 					{t(lifecycleLabel(foot.resume))}
 				</Button>
 			);
 			break;
 		case "start_pro":
 			action = (
-				<Button size="sm" onClick={onStartPro}>
+				<Button size="sm" nativeButton={false} render={<Link href={startProHref} scroll={false} />}>
 					{t("startPro")}
 				</Button>
 			);
