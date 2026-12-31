@@ -175,6 +175,9 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 							name="choice"
 							render={({ field }) => (
 								<SegmentedControl
+									// As wide as its options, not the column: the column is a flex
+									// column, which would otherwise stretch the track to its full width.
+									className="self-start"
 									label={t("label")}
 									value={field.value}
 									onChange={field.onChange}

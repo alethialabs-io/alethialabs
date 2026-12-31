@@ -424,7 +424,7 @@ function ProfileForm({ settings }: { settings: OrgSettings }) {
                 hint={t("rows.description.hint")}
               >
                 <SettingsTextarea
-                  className={cn(settingsControl, "min-h-[76px] resize-y py-2.5 leading-normal")}
+                  className={cn(settingsControl, "min-h-[76px] resize-y px-3 py-2.5 leading-normal")}
                   placeholder={t("descriptionPlaceholder")}
                   maxLength={ORG_DESCRIPTION_MAX_LENGTH}
                   aria-invalid={errors.description ? true : undefined}
