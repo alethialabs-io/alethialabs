@@ -214,8 +214,8 @@ run "a_dead_letter_queue_is_joined_to_its_queue_in_both_directions" {
   }
 
   assert {
-    condition     = aws_sqs_queue.sqs_dlq["orders"].name == "orders" && aws_sqs_queue.sqs_dlq["billing"].name == "billing"
-    error_message = "A dead-letter queue is named '<key>', without the environment."
+    condition     = aws_sqs_queue.sqs_dlq["orders"].name == "orders_production_dlq" && aws_sqs_queue.sqs_dlq["billing"].name == "billing_production_dlq"
+    error_message = "A dead-letter queue is named after its queue plus '_dlq' ('<key>_<environment>_dlq'), so no two environments share one."
   }
 
   assert {
@@ -679,7 +679,7 @@ run "a_fifo_queue_and_topic_carry_the_suffix_and_the_dead_letter_queue_mirrors_i
 
   assert {
     condition = alltrue([
-      aws_sqs_queue.sqs_dlq["orders"].name == "orders.fifo",
+      aws_sqs_queue.sqs_dlq["orders"].name == "orders_production_dlq.fifo",
       aws_sqs_queue.sqs_dlq["orders"].fifo_queue == true,
       aws_sqs_queue.sqs_dlq["orders"].content_based_deduplication == true,
       aws_sqs_queue.sqs_dlq["orders"].tags == tomap({ team = "platform", tier = "orders" }),
@@ -710,7 +710,7 @@ run "the_root_passes_its_queue_inputs_to_the_module" {
   }
 
   assert {
-    condition     = module.sqs_dev[0].queue_names == { orders = "orders_production" } && module.sqs_dev[0].dlq_names == { orders = "orders" }
+    condition     = module.sqs_dev[0].queue_names == { orders = "orders_production" } && module.sqs_dev[0].dlq_names == { orders = "orders_production_dlq" }
     error_message = "The root's environment and queues must reach the module unchanged."
   }
 
