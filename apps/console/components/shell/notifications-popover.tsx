@@ -4,7 +4,7 @@
 
 import { Bell } from "lucide-react";
 import { useParams } from "next/navigation";
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@repo/ui/popover";
@@ -17,6 +17,9 @@ import { useViewer } from "@/components/providers/viewer-provider";
 import { useNotificationsMark } from "@/hooks/use-notifications-mark";
 import { buildBell } from "@/components/notifications/bell-model";
 import { BellPanel } from "@/components/notifications/bell-panel";
+
+/** How far in from the sidebar's left edge the open panel starts, in px (the design's 8). */
+const PANEL_INSET = 8;
 
 /**
  * Notifications bell + popover for the sidebar profile bar. Composes four live feeds — jobs
@@ -45,9 +48,22 @@ export function NotificationsPopover() {
 	// bell holds the durable copy of what the toasts said. Unmounting open must not leave it hidden.
 	useEffect(() => () => setStackHidden(false), []);
 
+	// WHERE THE PANEL SITS (the design: 8 px in from the sidebar's left edge, above the profile bar, in
+	// the sidebar and in the menu drawer alike). The bell is near the sidebar's right edge, so the panel
+	// is aligned to the trigger's start and moved left by the distance from the sidebar's edge. Read at
+	// each placement, so a collapsed rail or the drawer gets its own edge.
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const alignOffset = useCallback((): number => {
+		const trigger = triggerRef.current;
+		const rail = trigger?.closest("aside, [role='dialog']");
+		if (!trigger || !rail) return 0;
+		return PANEL_INSET - (trigger.getBoundingClientRect().left - rail.getBoundingClientRect().left);
+	}, []);
+
 	return (
 		<Popover onOpenChange={(open) => setStackHidden(open)}>
 			<PopoverTrigger
+				ref={triggerRef}
 				render={
 					<Button
 						variant="ghost"
@@ -71,7 +87,12 @@ export function NotificationsPopover() {
 				}
 			/>
 			{/* 24rem wide, never wider than a phone; the list inside grows with the window (Δ5). */}
-			<PopoverContent className="w-[min(24rem,calc(100vw-2rem))] p-0" align="end" side="top">
+			<PopoverContent
+				className="w-[min(24rem,calc(100vw-2rem))] p-0"
+				align="start"
+				alignOffset={alignOffset}
+				side="top"
+			>
 				<BellPanel
 					model={model}
 					org={org}
