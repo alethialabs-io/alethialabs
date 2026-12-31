@@ -11,13 +11,13 @@ import type {
 	projectNetwork,
 } from "@/lib/db/schema/project-components";
 import type { RegionPrices } from "@/lib/pricing/region-prices";
-import { type CostItem, type CostMeta, computeCostItems } from "./compute-cost-items";
+import { type CostEstimate, type CostMeta, computeCostItems } from "./compute-cost-items";
 
 /**
  * The estimate's labels and cloud for a cluster on `clusterProvider` in a project on
  * `projectProvider` (#5361). The cluster's lines — control plane and nodes — are priced and named
- * on the CLUSTER's cloud, because that is where the deploy puts it; the secrets line stays the
- * project's. Every caller of computeCostItems that knows both clouds builds its meta here.
+ * on the CLUSTER's cloud, because that is where the deploy puts it; the NAT gateway, databases,
+ * caches and secrets stay the project's. Every caller of computeCostItems that knows both clouds builds its meta here.
  */
 export function clusterCostMeta(
 	clusterProvider: CloudProviderSlug,
@@ -27,6 +27,7 @@ export function clusterCostMeta(
 		clusterService: getProvider(clusterProvider).clusterService,
 		secretsService: getProvider(projectProvider).secretsService,
 		provider: clusterProvider,
+		projectProvider,
 	};
 }
 
@@ -45,8 +46,14 @@ export interface ProjectCostSource {
 		> | null;
 		network: Pick<Row<typeof projectNetwork>, "single_nat_gateway"> | null;
 		dns: Pick<Row<typeof projectDns>, "waf_enabled"> | null;
-		databases: Array<Pick<Row<typeof projectDatabases>, "name" | "min_capacity" | "max_capacity">>;
-		caches: Array<Pick<Row<typeof projectCaches>, "name" | "node_type" | "num_cache_nodes">>;
+		databases: Array<
+			Pick<Row<typeof projectDatabases>, "name" | "min_capacity" | "max_capacity"> &
+				Partial<Pick<Row<typeof projectDatabases>, "instance_class" | "storage_gb" | "replicas">>
+		>;
+		caches: Array<
+			Pick<Row<typeof projectCaches>, "name" | "node_type" | "num_cache_nodes"> &
+				Partial<Pick<Row<typeof projectCaches>, "engine" | "memory_gb" | "storage_gb" | "multi_az">>
+		>;
 		nosql_tables: readonly unknown[];
 		secrets: readonly unknown[];
 	};
@@ -60,7 +67,7 @@ export interface ProjectCostSource {
 export function estimateProjectCost(
 	detail: ProjectCostSource,
 	prices: RegionPrices | null,
-): { items: CostItem[]; total: number } {
+): CostEstimate {
 	const c = detail.components.cluster;
 	const n = detail.components.network;
 	// All five clouds, not three: the slug also decides what an EMPTY instance list is priced as
@@ -76,16 +83,8 @@ export function estimateProjectCost(
 			capacityType: c?.capacity_type ?? null,
 			nodeDesiredSize: c?.node_desired_size ?? 2,
 			singleNatGateway: n?.single_nat_gateway ?? true,
-			databases: detail.components.databases.map((d) => ({
-				name: d.name,
-				min_capacity: d.min_capacity,
-				max_capacity: d.max_capacity,
-			})),
-			caches: detail.components.caches.map((ch) => ({
-				name: ch.name,
-				node_type: ch.node_type,
-				num_cache_nodes: ch.num_cache_nodes,
-			})),
+			databases: detail.components.databases,
+			caches: detail.components.caches,
 			cloudfrontWaf: false,
 			applicationWaf: detail.components.dns?.waf_enabled ?? false,
 			nosqlCount: detail.components.nosql_tables.length,

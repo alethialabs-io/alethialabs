@@ -769,6 +769,8 @@
 		"secrets": "Secrets",
 		"openProjectCost": "Отворете проект, за да изчислите цената му.",
 		"total": "Общо",
+		"totalPartial": "Общо за редовете с цена",
+		"notEstimated": "Без оценка",
 		"verdict": {
 			"pass": "успешна",
 			"fail": "блокирана",

@@ -800,6 +800,7 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 					region: c.region ?? null,
 					monthly: usdMinor(c.monthly),
 				})),
+				not_estimated: compared.not_estimated,
 			};
 		}),
 

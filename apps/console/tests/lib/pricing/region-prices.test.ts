@@ -98,6 +98,16 @@ const cacheData: AwsPricingResponse = {
 			sku: "CACHEHIGH",
 			attributes: { cacheNodeType: "cache.t3.micro", cacheEngine: "Redis" },
 		},
+		// The Extended Support surcharge is listed under the same engine and node type, below the
+		// node's own rate: taking the lowest used to answer with it.
+		CACHEEXT: {
+			sku: "CACHEEXT",
+			attributes: {
+				cacheNodeType: "cache.t3.micro",
+				cacheEngine: "Redis",
+				usagetype: "EU-ExtendedSupportYr1_Yr2-NodeUsage:cache.t3.micro",
+			},
+		},
 		// Memcached engine should be skipped.
 		CACHEMEM: {
 			sku: "CACHEMEM",
@@ -109,6 +119,7 @@ const cacheData: AwsPricingResponse = {
 			...onDemand("CACHESKU", "0.0130"),
 			...onDemand("CACHEHIGH", "0.0500"),
 			...onDemand("CACHEMEM", "0.0290"),
+			...onDemand("CACHEEXT", "0.0100"),
 		},
 	},
 };
@@ -184,7 +195,7 @@ describe("getRegionPrices — fallback paths", () => {
 		expect(r.region).toBe("not-a-region!");
 		expect(r.wafWebACL).toBe(5.0);
 		expect(r.ec2["t3.medium"]).toBe(0.0456);
-		expect(r.cache["cache.r6g.large"]).toBe(0.183);
+		expect(r.cache["cache.r6g.large"]).toBe(0.229);
 	});
 
 	it("does not crash on a malformed term missing priceDimensions (drops that price)", async () => {

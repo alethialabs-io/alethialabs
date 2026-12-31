@@ -12,19 +12,21 @@ import { describeNodeShape, resolveInstanceTypes } from "@/lib/cloud-providers/n
 import type { NodeCapacityType } from "@/lib/db/schema/enums";
 import type { RegionPrices } from "@/lib/pricing/region-prices";
 import type { NodeSize } from "@/types/jsonb.types";
+import {
+	type CacheRow,
+	type DatabaseRow,
+	HOURS_PER_MONTH,
+	cacheCostItem,
+	databaseCostItem,
+	natCostItem,
+} from "./service-rates";
 import { TEMPLATE_DEFAULT_NODE } from "./template-default-node";
-
-const HOURS_PER_MONTH = 730;
 
 const FALLBACK_EC2: Record<string, number> = {
 	"t3.medium": 0.0456, "t3.large": 0.0912, "t3.xlarge": 0.1824,
 	"m5a.large": 0.096, "m5a.xlarge": 0.192, "m5a.2xlarge": 0.384, "m5a.4xlarge": 0.768,
 	"c5.large": 0.096, "c5.xlarge": 0.192, "r5.large": 0.141, "r5.xlarge": 0.282,
 	"g4dn.xlarge": 0.526, "p3.2xlarge": 3.06,
-};
-
-const FALLBACK_CACHE: Record<string, number> = {
-	"cache.t3.micro": 0.014, "cache.t3.small": 0.029, "cache.t3.medium": 0.058, "cache.r6g.large": 0.183,
 };
 
 /** USD/hour from a catalog cost hint (`~$98/mo`, hetzner's `~€8/mo` taken at par); null without one. */
@@ -64,8 +66,18 @@ export function pickControlPlaneTier(
 
 export interface CostItem {
 	label: string;
-	cost: number;
+	/** USD per month; null when the provider's price is not known, which is never counted as zero. */
+	cost: number | null;
+	/** What was priced, or why it was not. */
 	detail?: string;
+}
+
+/** An estimate: its lines, and the total of the lines that have a price. */
+export interface CostEstimate {
+	items: CostItem[];
+	total: number;
+	/** False when a line has no price, so `total` leaves something out and must not be ranked. */
+	complete: boolean;
 }
 
 /** The slice of project config the estimate needs. */
@@ -86,16 +98,8 @@ export interface CostInput {
 	controlPlaneTier?: string | null;
 	nodeDesiredSize: number;
 	singleNatGateway: boolean;
-	databases: Array<{
-		name?: string | null;
-		min_capacity?: number | null;
-		max_capacity?: number | null;
-	}>;
-	caches: Array<{
-		name?: string | null;
-		node_type?: string | null;
-		num_cache_nodes?: number | null;
-	}>;
+	databases: DatabaseRow[];
+	caches: CacheRow[];
 	cloudfrontWaf: boolean;
 	applicationWaf: boolean;
 	nosqlCount: number;
@@ -108,19 +112,23 @@ export interface CostMeta {
 	secretsService: string;
 	/** The cluster's cloud. An empty `instanceTypes` is priced at THIS cloud's template default. */
 	provider: CloudProviderSlug;
+	/** The project's cloud, which holds the network, databases and caches. Unset: the cluster's. */
+	projectProvider?: CloudProviderSlug;
 }
 
 /**
  * Pure monthly-cost estimate, extracted verbatim from CostSidebar so the form and
- * the canvas cost panel share one implementation. Prices may be null (loading /
- * error) — every line item falls back to a hardcoded rate.
+ * the canvas cost panel share one implementation. `prices` is AWS's live price table and is read
+ * for AWS lines only; null, or on another cloud, a line uses that cloud's own catalog rate. A NAT
+ * gateway, database or cache with no known rate is a line with a null cost, never another cloud's.
  */
 export function computeCostItems(
 	input: CostInput,
 	prices: RegionPrices | null,
 	meta: CostMeta,
-): { items: CostItem[]; total: number } {
+): CostEstimate {
 	const p = prices;
+	const projectProvider = meta.projectProvider ?? meta.provider;
 	const result: CostItem[] = [];
 
 	const { nodeDesiredSize } = input;
@@ -187,31 +195,10 @@ export function computeCostItems(
 	}
 	result.unshift(...controlPlane);
 
-	const natCount = input.singleNatGateway ? 1 : 3;
-	result.push({
-		label: "NAT Gateway",
-		cost: (p?.natGateway ?? 0.048) * HOURS_PER_MONTH * natCount,
-		detail: input.singleNatGateway ? "single" : "per-AZ",
-	});
-
-	for (const db of input.databases) {
-		const cost = (db.min_capacity ?? 0.5) * (p?.auroraACU ?? 0.14) * HOURS_PER_MONTH;
-		result.push({
-			label: `DB: ${db.name || "unnamed"}`,
-			cost,
-			detail: `${db.min_capacity ?? 0.5}-${db.max_capacity ?? 4} ACU`,
-		});
-	}
-
-	for (const cache of input.caches) {
-		const key = cache.node_type || "cache.t3.medium";
-		const cacheHr = p?.cache[key] ?? FALLBACK_CACHE[key] ?? 0.058;
-		result.push({
-			label: `Cache: ${cache.name || "unnamed"}`,
-			cost: cacheHr * (cache.num_cache_nodes ?? 1) * HOURS_PER_MONTH,
-			detail: `${cache.num_cache_nodes ?? 1}x ${key.replace("cache.", "")}`,
-		});
-	}
+	const nat = natCostItem(projectProvider, input, p);
+	if (nat) result.push(nat);
+	for (const db of input.databases) result.push(databaseCostItem(projectProvider, db, p));
+	for (const cache of input.caches) result.push(cacheCostItem(projectProvider, cache, p));
 
 	if (input.cloudfrontWaf)
 		result.push({ label: "CDN WAF", cost: p?.wafWebACL ?? 5.0 });
@@ -234,6 +221,6 @@ export function computeCostItems(
 		});
 	}
 
-	const total = result.reduce((sum, item) => sum + item.cost, 0);
-	return { items: result, total };
+	const total = result.reduce((sum, item) => sum + (item.cost ?? 0), 0);
+	return { items: result, total, complete: result.every((item) => item.cost !== null) };
 }

@@ -28,7 +28,7 @@ import { EmptyState } from "@repo/ui/empty";
 import { ScrollArea } from "@repo/ui/scroll-area";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
-import type { CostItem } from "@/lib/cost/compute-cost-items";
+import type { CostEstimate } from "@/lib/cost/compute-cost-items";
 import { estimateProjectCost } from "@/lib/cost/project-cost";
 import { type CostSummary, parseCostBreakdown } from "@/lib/plan/parse-cost";
 import { type PlanSummary, parsePlanJSON } from "@/lib/plan/parse-plan";
@@ -76,9 +76,7 @@ export function ArtifactPanel() {
 	const jobId = artifact?.jobId;
 
 	const [project, setProject] = useState<ProjectDetail | null>(null);
-	const [cost, setCost] = useState<{ items: CostItem[]; total: number } | null>(
-		null,
-	);
+	const [cost, setCost] = useState<CostEstimate | null>(null);
 	const [plan, setPlan] = useState<PlanState | null>(null);
 	const [deploy, setDeploy] = useState<GitopsDeployStatus | null>(null);
 	const { logs } = useJobLogStream(jobId ?? null);
@@ -98,7 +96,8 @@ export function ArtifactPanel() {
 			if (cancelled) return;
 			setProject(detail);
 			const region = detail.project.region;
-			const prices = region ? await getRegionPrices(region) : null;
+			// The price table is AWS's; the other clouds are priced from the catalog.
+			const prices = region && detail.cloudProvider === "aws" ? await getRegionPrices(region) : null;
 			if (cancelled) return;
 			// The cluster is priced on its OWN cloud, the rest on the project's (#5361).
 			setCost(estimateProjectCost(detail, prices));
@@ -428,7 +427,7 @@ function ConfigPane({ project }: { project: ProjectDetail | null }) {
 	);
 }
 
-function CostPane({ cost }: { cost: { items: CostItem[]; total: number } | null }) {
+function CostPane({ cost }: { cost: CostEstimate | null }) {
 	const t = useTranslations("agent.panel");
 	if (!cost) return <EmptyState title={t("openProjectCost")} className={PANEL_EMPTY} />;
 	return (
@@ -451,13 +450,13 @@ function CostPane({ cost }: { cost: { items: CostItem[]; total: number } | null 
 							)}
 						</div>
 						<span className="ml-2 shrink-0 font-mono text-foreground">
-							{formatMonthlyRate(item.cost, "exact")}
+							{item.cost === null ? t("notEstimated") : formatMonthlyRate(item.cost, "exact")}
 						</span>
 					</div>
 				))}
 			</div>
 			<div className="mt-3 flex items-center justify-between border-t border-border pt-3">
-				<span className="text-sm font-medium">{t("total")}</span>
+				<span className="text-sm font-medium">{t(cost.complete ? "total" : "totalPartial")}</span>
 				<span className="font-mono text-sm font-semibold">
 					{formatMonthlyRate(cost.total, "exact")}
 				</span>

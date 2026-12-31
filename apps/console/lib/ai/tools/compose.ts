@@ -198,7 +198,7 @@ export function composeTools(ctx: CanvasContext | undefined) {
 
 		estimate_cost: tool({
 			description:
-				"Estimate the monthly cost of the current canvas (uses live region prices when a region is set).",
+				"Estimate the monthly cost of the current canvas from each cloud's list prices (live region prices on AWS). A line whose monthly is null is not estimated: say so, and that the total leaves it out.",
 			inputSchema: z.object({}),
 			execute: async () => {
 				if (!ctx) return { error: "No canvas context available." };
@@ -208,12 +208,13 @@ export function composeTools(ctx: CanvasContext | undefined) {
 				const dnsCfg = asRecord(asRecord(f.dns).provider_config);
 				const project = asRecord(f.project);
 				const region = toStr(project.region);
-				const prices = region ? await getRegionPrices(region) : null;
+				// The price table is AWS's; another cloud's region is not asked for in it.
+				const prices = region && ctx.provider === "aws" ? await getRegionPrices(region) : null;
 				// The cluster is priced on ITS OWN cloud (#5361); a missing or unknown value is the
 				// project's cloud, which is what an older client's context means.
 				const clusterProvider =
 					z.enum(CLOUD_PROVIDER_SLUGS).safeParse(ctx.clusterProvider).data ?? ctx.provider;
-				const { items, total } = computeCostItems(
+				const { items, total, complete } = computeCostItems(
 					{
 						instanceTypes: toStrArray(cluster.instance_types),
 						// Priced at the SKU the card resolves it to (#5291); a malformed size is no size.
@@ -236,9 +237,11 @@ export function composeTools(ctx: CanvasContext | undefined) {
 					region: region || "(none selected)",
 					currency: "USD",
 					monthly_total: Math.round(total),
+					// False: a line below has no price, so the total leaves it out.
+					complete,
 					items: items.map((i) => ({
 						label: i.label,
-						monthly: Math.round(i.cost),
+						monthly: i.cost === null ? null : Math.round(i.cost),
 						detail: i.detail,
 					})),
 				};

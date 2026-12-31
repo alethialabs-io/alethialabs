@@ -769,6 +769,8 @@
 		"secrets": "Secrets",
 		"openProjectCost": "Open a project to estimate its cost.",
 		"total": "Total",
+		"totalPartial": "Total of the priced lines",
+		"notEstimated": "Not estimated",
 		"verdict": {
 			"pass": "passed",
 			"fail": "blocked",

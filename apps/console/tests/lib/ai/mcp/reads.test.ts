@@ -637,12 +637,14 @@ describe("compare_providers", () => {
 				{ provider: "hetzner", region: "fsn1", monthly: 41.5 },
 				{ provider: "aws", region: undefined, monthly: 120 },
 			],
+			not_estimated: [{ provider: "alibaba", region: "ap-southeast-1", missing: ["ApsaraDB for Redis · not estimated"] }],
 		}));
 		expect(await call(deps({ compareProviders }), "compare_providers", { scan_job_id: "scan-1" })).toEqual({
 			costs: [
 				{ provider: "hetzner", region: "fsn1", monthly: { amount_minor: 4150, currency: "USD" } },
 				{ provider: "aws", region: null, monthly: { amount_minor: 12000, currency: "USD" } },
 			],
+			not_estimated: [{ provider: "alibaba", region: "ap-southeast-1", missing: ["ApsaraDB for Redis · not estimated"] }],
 		});
 	});
 
