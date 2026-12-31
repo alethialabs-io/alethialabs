@@ -47,6 +47,10 @@ vi.mock("@/components/org/upgrade-sheet-provider", () => ({
 	useUpgradeSheet: () => ({ openUpgrade: h.openUpgrade }),
 }));
 vi.mock("sonner", () => ({ toast: h.toast }));
+// The sheet itself is tested in tests/components/enterprise/talk-to-sales-sheet.test.tsx.
+vi.mock("@/components/enterprise/talk-to-sales-sheet", () => ({
+	TalkToSalesButton: ({ children }: { children: ReactNode }) => <button type="button">{children}</button>,
+}));
 
 import { AuditStreamSection } from "@/components/settings/audit-stream/audit-stream-section";
 import { AUDIT_STREAM_UPSELL } from "@/lib/validations/audit-stream-config";
@@ -134,18 +138,22 @@ describe("who sees what", () => {
 		expect(screen.getByRole("button", { name: "Add destination" })).toBeEnabled();
 	});
 
-	it("not entitled: the upsell, See Enterprise opens the shell's upgrade sheet, and no Add", async () => {
+	// 2026-12-31 design, Δ5: the page's ONE upsell. It names CSV export too (the Export button is not
+	// drawn on this plan), and its one button is Talk to sales, as SCIM's and SSO's are.
+	it("not entitled: the one upsell names export, offers Talk to sales, and no Add", async () => {
 		renderSection(boot({ entitled: false }));
 		expect(await screen.findByText("Send the activity log to your SIEM or an S3 bucket")).toBeTruthy();
+		expect(screen.getByText(/Streaming and CSV export come with Enterprise\./)).toBeTruthy();
 		expect(screen.queryByRole("button", { name: "Add destination" })).toBeNull();
-		await userEvent.setup().click(screen.getByRole("button", { name: "See Enterprise" }));
-		expect(h.openUpgrade).toHaveBeenCalledTimes(1);
+		expect(screen.getByRole("button", { name: "Talk to sales" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "See Enterprise" })).toBeNull();
+		expect(h.openUpgrade).not.toHaveBeenCalled();
 	});
 
 	it("a community build: streaming is part of Enterprise, and no upgrade sheet", async () => {
 		renderSection(boot({ entitled: false, instance: "community", egress: { schema_version: 1, published: false, addresses: [] } }));
 		expect(await screen.findByText("Audit-log streaming is part of Alethia Enterprise")).toBeTruthy();
-		expect(screen.queryByRole("button", { name: "See Enterprise" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Talk to sales" })).toBeNull();
 	});
 });
 

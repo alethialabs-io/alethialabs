@@ -245,6 +245,12 @@ describe("formatRecentDate", () => {
 		expect(formatRecentDate("2026-12-31T23:30:00.000Z", "date", newYear, "Europe/Rome")).toBe("1 Jan");
 	});
 
+	// A day heading (the Activity log's): the weekday this year, the plain dated form in another.
+	it("prints a day heading with its weekday, and without it in another year", () => {
+		expect(formatRecentDate("2026-12-29T09:00:00.000Z", "day", now, "UTC")).toBe("Tue 29 Dec");
+		expect(formatRecentDate("2025-12-29T09:00:00.000Z", "day", now, "UTC")).toBe("29 Dec 2025");
+	});
+
 	it("returns an em dash for unparseable input", () => {
 		expect(formatRecentDate(null, "date", now)).toBe("—");
 	});

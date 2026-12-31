@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Component test for the redesigned Activity feed: bold actor + target segments, the Denied
-// badge, avatar image-vs-initials fallback, month grouping, the empty state, and where the
+// badge, avatar image-vs-initials fallback, day grouping with clock times, the empty state, and where the
 // caller's paging footer goes (the shared `ListFooter`, LST-10 #7492 — its own states are
 // locked in tests/components/settings/activity/activity-paging.test.tsx).
 
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActivityRow } from "@/app/server/actions/activity";
 import { ActivityFeed } from "@/components/settings/activity/activity-feed";
 import type { ActivityContext } from "@/components/settings/activity/humanize-event";
@@ -120,8 +120,10 @@ describe("ActivityFeed", () => {
 		// R6 E-24: the deny reason is on the row as text — a `title` reached only a mouse hover.
 		expect(screen.getByText("Not an admin")).toBeInTheDocument();
 		expect(screen.queryByTitle("Not an admin")).toBeNull();
-		// R6 F-24: through the shared status device, not a local pill.
-		expect(screen.getByText("Denied").closest(".vx-status--failed")).not.toBeNull();
+		// A neutral bordered tag (the approved mockup), not the failed tier's colour: a denied event
+		// is a decision recorded, not something broken now.
+		expect(screen.getByText("Denied").closest('[data-slot="badge"]')).not.toBeNull();
+		expect(screen.getByText("Denied").closest(".vx-status--failed")).toBeNull();
 	});
 
 	it("shows the avatar image when present, else initials", () => {
@@ -138,18 +140,49 @@ describe("ActivityFeed", () => {
 		expect(screen.getByText("BO")).toBeInTheDocument(); // initials of "borislav"
 	});
 
-	it("groups rows into month sections", () => {
-		render(
-			<ActivityFeed
-				rows={[
-					row({ id: "2", ts: "2026-06-20T10:00:00.000Z" }),
-					row({ id: "1", ts: "2026-05-30T10:00:00.000Z" }),
-				]}
-				ctx={ctx}
-			/>,
-		);
-		expect(screen.getByText("June 2026")).toBeInTheDocument();
-		expect(screen.getByText("May 2026")).toBeInTheDocument();
+	describe("day grouping (2026-12-31 design, Δ3)", () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		// Local wall-clock instants, so the days are the same whatever zone the suite runs in.
+		const at = (d: number, h: number, m: number) => new Date(2026, 11, d, h, m).toISOString();
+
+		it("heads each day once — Today, Yesterday, then the weekday and date — and prints each row's clock time", () => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(new Date(2026, 11, 31, 14, 5));
+			render(
+				<ActivityFeed
+					rows={[
+						row({ id: "4", ts: at(31, 11, 2) }),
+						row({ id: "3", ts: at(31, 9, 30) }),
+						row({ id: "2", ts: at(30, 17, 12) }),
+						row({ id: "1", ts: at(29, 16, 40) }),
+					]}
+					ctx={ctx}
+				/>,
+			);
+			// Each day is a named region (the `<section>`), labelled small above its rows.
+			const days = screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
+			expect(days).toEqual(["Today · Thu 31 Dec", "Yesterday · Wed 30 Dec", "Tue 29 Dec"]);
+			expect(screen.queryAllByRole("heading")).toHaveLength(0);
+			// Each row says its time once, and the day lives in the heading over it.
+			expect(screen.getByText("11:02").tagName).toBe("TIME");
+			expect(screen.getByText("09:30")).toBeInTheDocument();
+			expect(screen.getByText("16:40")).toBeInTheDocument();
+			// The full instant stays on the row, for a reader who copies or hovers it.
+			expect(screen.getByText("11:02")).toHaveAttribute("dateTime", at(31, 11, 2));
+			expect(screen.getByText("11:02")).toHaveAttribute("title", "31 Dec 2026, 11:02");
+			// No relative time: the old column's "3 hours ago" lost the day after "Yesterday".
+			expect(screen.queryByText(/ago$/)).toBeNull();
+		});
+
+		it("names each day's section after its heading", () => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(new Date(2026, 11, 31, 14, 5));
+			render(<ActivityFeed rows={[row({ ts: at(31, 11, 2) })]} ctx={ctx} />);
+			expect(screen.getByRole("region", { name: "Today · Thu 31 Dec" })).toBeInTheDocument();
+		});
 	});
 
 	it("renders an empty state when there are no rows", () => {

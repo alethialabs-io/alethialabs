@@ -216,7 +216,7 @@ describe("a page reading a query the shell also reads hydrates cleanly (#5786)",
 			},
 		);
 
-		expect(serverHtml).toContain("Search actor, action or resource");
+		expect(serverHtml).toContain("Search events");
 		expect(recoverable).toEqual([]);
 		expect(container?.textContent).not.toContain("Activity in");
 	});
