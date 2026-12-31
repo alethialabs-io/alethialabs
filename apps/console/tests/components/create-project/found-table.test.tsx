@@ -141,7 +141,7 @@ describe("FoundTable", () => {
 		expect(within(table).queryByRole("columnheader", { name: "Per month" })).toBeNull();
 		expect(within(table).queryByText(/\$71/)).toBeNull();
 		expect(
-			within(table).getByText("Not priced yet. Shapes and prices follow the cloud account once one is chosen."),
+			within(table).getByText("The estimate below compares clouds. Shapes and prices per component follow the cloud account once one is chosen."),
 		).toBeInTheDocument();
 	});
 

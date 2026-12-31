@@ -25,6 +25,13 @@ export const feature: TenancyFeature = {
 			input: (s, org) => ({ jobIds: [org === "x" ? s.scanJobX : s.scanJobY] }),
 			reveals: (out) => field(out, "state") === "scanning",
 		},
+		// The list-price comparison is addressed by its scans, as the proposal is: the addressed org's pending
+		// scan answers that it is still running; another org's is not the reader's and answers not found.
+		"proposals.compare": {
+			kind: "by-id",
+			input: (s, org) => ({ jobIds: [org === "x" ? s.scanJobX : s.scanJobY] }),
+			reveals: (out) => field(out, "status") === "PENDING",
+		},
 		// One proposal by id (Describe it, after a reload): the addressed org's proposal answers itself;
 		// another org's is invisible under RLS and answers none.
 		"proposals.byId": {
