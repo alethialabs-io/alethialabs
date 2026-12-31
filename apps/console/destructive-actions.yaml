@@ -1170,7 +1170,12 @@ controls:
     surface: apps/console/components/settings/billing/payment-methods-card.tsx
     # `removeCard` is `detachPaymentMethod` through the mutation contract (#6127).
     mutation: removeCard
-    control: { role: button, name: "Remove card" }
+    # Since the org-settings design of 2026-12-31 the row's actions are a ⋯ menu: the trigger is named
+    # "Card actions: <brand> •••• <last4>" (not "Actions for …", which would also match the guest-pass
+    # rows' menus), and "Remove card" is its last item. The dialog's confirm button carries the same
+    # words, which is why the control is the MENUITEM.
+    reach: [{ menu: "Card actions" }]
+    control: { role: menuitem, name: "Remove card" }
     confirm: alert-dialog
     rung: confirm
     confirm_action: "Remove card"
