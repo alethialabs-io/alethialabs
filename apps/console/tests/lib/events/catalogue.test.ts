@@ -3,8 +3,9 @@
 
 // #10665 (A-65, STD-07 E1/E3): the event catalogue. It parses; every PDP permission is catalogued (read
 // from the real registry, not the census's parse of it); the legacy naming rule and the fold rule hold;
-// the closed sets agree across the TypeScript, the census and the migration; and the census itself
-// passes on this tree and fails on planted defects.
+// the closed sets agree across the TypeScript, the census and the migration; and the census fails on
+// planted defects. The census over the real tree is `pnpm check:beta` (CI), not this suite: it reads
+// ee/ and the whole console, which this package's cached test task does not hash.
 
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -83,12 +84,6 @@ describe("the closed sets agree everywhere they are written", () => {
 });
 
 describe("the census (scripts/beta-checks/event-catalogue.mjs)", () => {
-	it("passes on this tree", () => {
-		const out = census.runCensus(ROOT);
-		expect(out.findings).toEqual([]);
-		expect(out.sites).toBeGreaterThanOrEqual(60);
-	});
-
 	it("can fail in each direction (its own self-test)", () => {
 		expect(census.selfTest()).toBe(0);
 	});
