@@ -16,6 +16,8 @@
 //                                                     key, a key reference or a backend;
 //   summary.csv                                      the summary sheet: checks by environment, as of
 //                                                     the export's date (lib/evidence/summary-sheet.ts);
+//   summary.pdf                                      the same sheet as a PDF to read (summary-pdf.tsx);
+//   checks.csv                                       every check of every apply in force, one line each;
 //   README.txt                                       what each file is and how to check a receipt;
 //   SHA256SUMS                                       a `sha256sum -c` manifest of every file above.
 //
@@ -103,6 +105,9 @@ What is here
 - keys/trusted-keys.json: the public keys a receipt's signature is checked against. No private key is in this bundle.
 - summary.csv: the summary sheet, checks by environment as they stood on the bundle's date (environments.json "asOf").
   "excepted" is a check that failed and was applied on a recorded exception; "gap" one that could not be judged.
+- summary.pdf: the same summary sheet as a PDF, to read. It is not signed; the receipts are what you verify.
+- checks.csv: every check of every apply in force on that date, one line each: environment, apply job, when it
+  finished, the SHA-256 of the plan it ran, the check, its control id and the result.
 - SHA256SUMS: run "sha256sum -c SHA256SUMS" in this folder to check that no file changed after export.
 
 How to check a receipt
@@ -122,6 +127,10 @@ export function buildEvidenceBundle(input: {
 	asOf?: { day: string; at: string };
 	/** The summary sheet, as CSV (lib/evidence/summary-sheet.ts). */
 	summaryCsv?: string;
+	/** The summary sheet, as PDF (lib/evidence/summary-pdf.tsx). */
+	summaryPdf?: Uint8Array;
+	/** Every check of every apply in force, as CSV (`checksCsv`). */
+	checksCsv?: string;
 	environments: readonly BundleEnvironment[];
 	exceptions: readonly BundleException[];
 	keys: readonly BundleKey[];
@@ -187,6 +196,8 @@ export function buildEvidenceBundle(input: {
 		),
 	});
 	if (input.summaryCsv !== undefined) files.push({ name: "summary.csv", data: enc.encode(input.summaryCsv) });
+	if (input.summaryPdf !== undefined) files.push({ name: "summary.pdf", data: input.summaryPdf });
+	if (input.checksCsv !== undefined) files.push({ name: "checks.csv", data: enc.encode(input.checksCsv) });
 	files.push({ name: "README.txt", data: enc.encode(README) });
 	files.push({ name: "SHA256SUMS", data: manifest(files) });
 
