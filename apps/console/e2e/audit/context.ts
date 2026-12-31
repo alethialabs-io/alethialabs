@@ -92,7 +92,9 @@ export async function resolveOwner(orgSlug: string): Promise<Owner> {
  * the jobs pages (release gate run 52861525666, R11): that environment holds the seeded successful
  * DEPLOY job, and the probe scheduler (`lib/probes/dispatch.ts`) enqueues a PROBE_CLUSTER for any
  * environment with both. With no DEPLOY job behind it, the second environment is selected by none of
- * the probe scheduler, the drift scheduler or the reaper, so nothing runs against it.
+ * the probe scheduler, the drift scheduler or the reaper, so nothing runs against it. It is a row
+ * every environment list shows, so the Evidence page's visual baselines were re-rendered with it
+ * (from release gate run 52870067546).
  */
 export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 	const project = await seedProject(ctx.owner, { name: `Audit ${Date.now()}` });
