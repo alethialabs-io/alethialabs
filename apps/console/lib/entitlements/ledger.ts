@@ -61,3 +61,14 @@ export async function readLiveGrants(orgId: string, now: Date = new Date(), tx?:
 		)
 		.orderBy(asc(g.validFrom), asc(g.id));
 }
+
+/**
+ * Whether staff have switched `featureKey` off for `orgId` right now (a live staff `disable` grant):
+ * what the pages read to say "paused by Alethia during an incident" instead of offering an upgrade or
+ * a silent wait. Service-role read, like {@link readLiveGrants}; `orgId` must be the caller's
+ * resolved organization.
+ */
+export async function staffSwitchedOff(orgId: string, featureKey: FeatureKey, now: Date = new Date()): Promise<boolean> {
+	const grants = await readLiveGrants(orgId, now);
+	return grants.some((g) => g.featureKey === featureKey && g.effect === "disable" && g.source === "staff");
+}

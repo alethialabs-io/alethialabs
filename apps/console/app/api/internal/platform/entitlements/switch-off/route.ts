@@ -12,13 +12,20 @@ import { fresh, ledgerStaffCaller } from "../shared";
 export const dynamic = "force-dynamic";
 
 /** Refusal reason → HTTP status. */
-const REFUSAL_STATUS = { org_not_found: 404, already_off: 409, until_not_future: 400 } as const;
+const REFUSAL_STATUS = {
+	org_not_found: 404,
+	already_off: 409,
+	until_not_future: 400,
+	until_required: 400,
+	until_too_far: 400,
+} as const;
 
 /**
  * Body: `{ organizationId, featureKey, incident: "abuse" | "security", reason, ownerNotice, until? }`.
- * `featureKey` is a switch the ledger routes (a protected feature is refused). Answers 201
- * `{ grant, ownersEmailed }` (0 means nobody was reached: tell the owners another way), or 400 / 404 /
- * 409 `{ error }`.
+ * `featureKey` is a switch the ledger routes (a protected feature is refused). A `byoRunners`
+ * switch-off needs `until`, at most 7 days ahead (renew with a new call once it ends). Answers 201
+ * `{ grant, ownersEmailed, limits }` (0 owners means nobody was reached: tell them another way;
+ * `limits` lists what the switch-off does NOT do), or 400 / 404 / 409 `{ error }`.
  */
 export async function POST(req: Request): Promise<NextResponse> {
 	const body: unknown = await req.json().catch(() => null);
@@ -30,5 +37,5 @@ export async function POST(req: Request): Promise<NextResponse> {
 	}
 	const result = await switchOffFeature(parsed.data, caller.email, new Date());
 	if (!result.ok) return fresh({ error: result.reason }, REFUSAL_STATUS[result.reason]);
-	return fresh({ grant: result.grant, ownersEmailed: result.ownersEmailed }, 201);
+	return fresh({ grant: result.grant, ownersEmailed: result.ownersEmailed, limits: result.limits }, 201);
 }

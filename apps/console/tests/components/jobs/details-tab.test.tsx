@@ -56,6 +56,7 @@ function deploy(): JobDetail {
 		cluster_id: null,
 		approval: null,
 		can: { cancel: false, rerun: true, deploy: true, plan: true },
+		held_by_incident: false,
 	};
 	// The fixture carries only what the tab reads; the rest of the row is irrelevant here.
 	return JSON.parse(JSON.stringify(job));

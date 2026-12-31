@@ -396,7 +396,8 @@ $$;
 --
 -- THE RULE (ruling of 2026-11-28: "runners finish the jobs already running but take no new ones beyond
 -- the limits"; "nothing is deleted"), decided here and only here, inside claim_next_job:
---   · A job that tears infrastructure down or only reads it (lapse_exempt_job_type) is ALWAYS claimable,
+--   · A job that tears infrastructure down or only reads it (lapse_exempt_job_type) is ALWAYS claimable
+--     (one exception, not a lapse rule: a staff incident switch-off of the org's own runners holds them),
 --     on the org's own runners and on the managed pool, whatever the plan cap. Teardown and state
 --     repair (lapse_teardown_job_type) never wait at all; the read-only ones are held only to their own
 --     cap (lapse_readonly_concurrency, 4 in flight across every runner, #8153), so a lapsed org cannot
@@ -415,6 +416,8 @@ $$;
 --   · Lapsed-org admission is serialized per org with claim_admission_lock, and re-decided while
 --     holding it, so concurrent claimers cannot together pass Hobby's concurrency.
 
+-- (Except under a staff incident switch-off of bring-your-own runners, which holds every job on the
+-- org's own runners, teardown included: see org_byo_switched_off.)
 -- The job types a lapsed org may always claim: teardown (DESTROY, DESTROY_RUNNER), break-glass state
 -- repair (STATE_SURGERY), and the jobs that only read or report on what exists (PLAN, DETECT_DRIFT,
 -- AUDIT, PROBE_CLUSTER, MINT_KUBECONFIG, and IAC_SCAN, whose result gates a PLAN or DESTROY). A list of
@@ -496,18 +499,58 @@ RETURNS integer LANGUAGE sql STABLE AS $$
                    WHERE t.organization_id = p_org_id), 0);
 $$;
 
+-- ── Bring-your-own runners in the entitlements ledger ──
+--
+-- `byoRunners` is a switch the ledger routes (lib/entitlements/routed.ts), so the claim reads the same
+-- grants the resolver composes (ee/src/entitlements/compose.ts), in the same order:
+--   · a live STAFF switch-off (an abuse or security incident, lib/entitlements/staff.ts) wins over
+--     everything: the org's own runners claim NOTHING new, teardown included, because in an incident
+--     the runner itself may be what is compromised. Jobs already running finish. A job only those
+--     runners could run stays QUEUED, never failed, so revoking the switch-off resumes it untouched;
+--     a job the managed pool can run is left for the managed pool, as it always could be.
+--   · a live ENABLE (staff, contract or experiment) gives a lapsed org its own runners back past the
+--     wind-down; without one, the plan decides, exactly as before.
+-- "Live" is readLiveGrants' window (lib/entitlements/ledger.ts): not revoked, started, not ended.
+-- Read with the definer's rights: the only caller is claim_next_job (SECURITY DEFINER), and the app
+-- role holds no grant on entitlement_grant.
+CREATE OR REPLACE FUNCTION public.org_byo_grant_live(p_org_id uuid, p_effect text)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM public.entitlement_grant g
+                  WHERE g.organization_id = p_org_id AND g.feature_key = 'byoRunners'
+                    AND g.effect = p_effect AND g.revoked_at IS NULL
+                    AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now()));
+$$;
+
+-- Whether staff switched the org's own runners off (a live `disable` grant on byoRunners).
+CREATE OR REPLACE FUNCTION public.org_byo_switched_off(p_org_id uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT public.org_byo_grant_live(p_org_id, 'disable');
+$$;
+
+-- Whether a grant gives the org its own runners beyond its plan (a live `enable` grant on byoRunners).
+CREATE OR REPLACE FUNCTION public.org_byo_granted(p_org_id uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT public.org_byo_grant_live(p_org_id, 'enable');
+$$;
+
 -- What a runner of `p_operator` may do with a QUEUED job of `p_type` in `p_org_id`, under the rule above:
---   'admit'  — claim it (every org that is not lapsed, and teardown always);
+--   'admit'  — claim it (every org that is not lapsed, and teardown always, but for the switch-off below);
 --   'wait'   — leave it QUEUED: the lapsed org already runs Hobby's concurrency, or, for an exempt
 --              read-only job, lapse_readonly_concurrency of them;
 --   'refuse' — the org's own runner, past the wind-down: never claim it to run.
--- Teardown is decided before any lookup, so it costs nothing and never waits.
+-- A staff switch-off of the org's own runners comes first ('wait' for a self runner, teardown
+-- included; see org_byo_switched_off). Then teardown, decided before any other lookup, never waits.
 CREATE OR REPLACE FUNCTION public.lapsed_claim_verdict(
     p_org_id uuid, p_type public.provision_job_type, p_operator public.runner_operator
 ) RETURNS text LANGUAGE plpgsql STABLE AS $$
 DECLARE v_since timestamptz;
 BEGIN
-  IF p_org_id IS NULL OR public.lapse_teardown_job_type(p_type) THEN RETURN 'admit'; END IF;
+  IF p_org_id IS NULL THEN RETURN 'admit'; END IF;
+  -- Nested so the ledger is read only for a self runner: the managed pool never asks.
+  IF p_operator = 'self' THEN
+    IF public.org_byo_switched_off(p_org_id) THEN RETURN 'wait'; END IF;
+  END IF;
+  IF public.lapse_teardown_job_type(p_type) THEN RETURN 'admit'; END IF;
   v_since := public.org_lapsed_since(p_org_id);
   IF v_since IS NULL THEN RETURN 'admit'; END IF;
   IF public.lapse_exempt_job_type(p_type) THEN
@@ -520,7 +563,10 @@ BEGIN
     END IF;
     RETURN 'admit';
   END IF;
-  IF p_operator = 'self' AND now() >= v_since + public.lapse_wind_down() THEN RETURN 'refuse'; END IF;
+  -- A live enable grant on byoRunners keeps the org's own runners past the wind-down.
+  IF NOT public.org_byo_granted(p_org_id) THEN
+    IF p_operator = 'self' AND now() >= v_since + public.lapse_wind_down() THEN RETURN 'refuse'; END IF;
+  END IF;
   IF public.org_inflight(p_org_id) >= public.plan_max_concurrency('community'::public.billing_plan) THEN
     RETURN 'wait';
   END IF;
@@ -4703,6 +4749,14 @@ DROP TRIGGER IF EXISTS entitlement_grant_no_truncate ON public.entitlement_grant
 CREATE TRIGGER entitlement_grant_no_truncate
   BEFORE TRUNCATE ON public.entitlement_grant
   FOR EACH STATEMENT EXECUTE FUNCTION public.entitlement_grant_guard();
+
+-- A grant recorded or revoked is a change to what the organization holds: NOTIFY the `billing` topic
+-- (notify_billing_change, above), so every console process drops its cached answer for the org at
+-- once (lib/alerts/plan-gate.ts listenForPlanChanges) and the org's open billing pages refetch.
+DROP TRIGGER IF EXISTS entitlement_grant_notify_change ON public.entitlement_grant;
+CREATE TRIGGER entitlement_grant_notify_change
+  AFTER INSERT OR UPDATE ON public.entitlement_grant
+  FOR EACH ROW EXECUTE FUNCTION public.notify_billing_change();
 
 REVOKE TRUNCATE ON public.entitlement_grant FROM PUBLIC;
 DO $$ BEGIN

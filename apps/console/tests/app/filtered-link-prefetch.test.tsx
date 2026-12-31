@@ -96,7 +96,7 @@ function dataAt(state: DehydratedState, key: readonly unknown[]): unknown {
  * `<Suspense>` (the plan gate is decided first, #6123), so the async child is rendered here too.
  */
 async function runners(searchParams: SearchParams): Promise<DehydratedState> {
-	const node = await RunnersRoute({ searchParams: Promise.resolve(searchParams) });
+	const node = await RunnersRoute({ params: Promise.resolve({ org: "acme" }), searchParams: Promise.resolve(searchParams) });
 	if (!isValidElement<{ children?: ReactNode }>(node) || !isValidElement(node.props.children)) {
 		throw new Error("the runners route did not render its prefetching part");
 	}

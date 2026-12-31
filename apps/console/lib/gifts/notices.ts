@@ -31,7 +31,9 @@
 // Nothing else is touched: no organization, member, project or setting is deleted. Over Hobby's limits
 // the org is view-only for everyone but the owner (lib/gifts/read-only.ts). Its jobs follow
 // programmables.sql `lapsed_claim_verdict`: teardown and read-only jobs always run, and other jobs run
-// within Hobby's concurrency, on its own runners only for a wind-down window after the end.
+// within Hobby's concurrency, on its own runners only for a wind-down window after the end. The one
+// exception: while staff have switched the org's own runners off in an incident, those runners take
+// nothing, teardown included (the ledger rule, same function).
 //
 // No card is charged by any of this: an organization with no subscription has nothing to charge.
 //
