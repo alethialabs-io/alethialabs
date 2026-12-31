@@ -182,13 +182,15 @@ export async function seedOrgAndPeople(ctx: SeedCtx): Promise<void> {
 		await db.insert(teamMember).values({ id: id(`team-member:${t}:owner`), teamId: id(`team:${t}`), userId: ownerId }).onConflictDoNothing();
 	}
 
-	// Enterprise billing (entitlements resolve immediately).
-	const periodStart = new Date(now.getTime() - 20 * 24 * 3600 * 1000);
-	const periodEnd = new Date(now.getTime() + 345 * 24 * 3600 * 1000);
+	// Enterprise, GRANTED with no contract (org-settings design 2026-12-31, billing Δ1): an off-provider
+	// grant is `active` with no provider subscription (`planStanding` puts it in force), and an
+	// open-ended one has no period — a period end on a grant is the day it LAPSES
+	// (`isManualGrantExpired`). The seed used to write a year-long period, which the billing page read
+	// as a renewing subscription with "Renews <date>" and a Cancel plan button with nothing behind it.
 	await db
 		.insert(organizationBilling)
-		.values({ organizationId: orgId, plan: "enterprise", status: "active", seats: 12, currentPeriodStart: periodStart, currentPeriodEnd: periodEnd })
-		.onConflictDoUpdate({ target: organizationBilling.organizationId, set: { plan: "enterprise", status: "active", seats: 12, currentPeriodStart: periodStart, currentPeriodEnd: periodEnd } });
+		.values({ organizationId: orgId, plan: "enterprise", status: "active", seats: 12, currentPeriodStart: null, currentPeriodEnd: null })
+		.onConflictDoUpdate({ target: organizationBilling.organizationId, set: { plan: "enterprise", status: "active", seats: 12, currentPeriodStart: null, currentPeriodEnd: null } });
 }
 
 /** The error AWS returns when the assumed role lacks `action`, as the dry-run check records it. */
