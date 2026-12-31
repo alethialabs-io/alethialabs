@@ -22,6 +22,16 @@ describe("add-on field descriptors are consistent with their Zod configSchema", 
 				expect(Object.keys(defaults)).toContain(field.key);
 			});
 
+			// The form pre-fills a field with its descriptor's `default`, and an untouched form submits
+			// it — so a descriptor default that differs from the schema's installs something other than
+			// what the catalog's own default says. Harbor's form said `ingress` while its schema said
+			// `clusterIP`, and every console install came up internet-facing and stuck Progressing.
+			if (field.default !== undefined) {
+				it(`${def.id}.${field.key} pre-fills the schema's own default`, () => {
+					expect(field.default).toEqual(defaults[field.key]);
+				});
+			}
+
 			if (field.type === "enum") {
 				it(`${def.id}.${field.key} enum options match what the schema accepts`, () => {
 					expect(field.options?.length ?? 0).toBeGreaterThan(0);

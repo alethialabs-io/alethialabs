@@ -2042,7 +2042,7 @@ export const ADDON_CATALOG: AddOnDef[] = [
 				key: "exposeType",
 				label: "Expose type",
 				type: "enum",
-				default: "ingress",
+				default: "clusterIP",
 				options: [
 					{ value: "ingress", label: "Ingress" },
 					{ value: "clusterIP", label: "ClusterIP" },
