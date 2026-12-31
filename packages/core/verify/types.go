@@ -25,7 +25,11 @@ package verify
 //
 // 0.6.0: LEASTPRIV-001 judges AWS-managed attachments in the vendored catalog
 // instead of reporting them as coverage gaps (snapshot 2026-12-21).
-const CatalogVersion = "elench-controls-0.6.0"
+//
+// 0.6.1: snapshot 2026-12-31. Adds service-role/AmazonRDSEnhancedMonitoringRole, which the RDS
+// module attaches and which became visible to the template scan when the module was copied into
+// the repository, and picks up AmazonEKSLoadBalancingPolicy v11.
+const CatalogVersion = "elench-controls-0.6.1"
 
 // Status is the outcome of a single control (or the overall verdict).
 type Status string

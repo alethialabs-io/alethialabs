@@ -64,7 +64,7 @@ research- and red-team-backed rationale.
   resources the plan changed, reading them from the state the apply wrote (an IRSA trust policy on a
   new EKS cluster is unknown at plan). Sealed into the receipt as `post_apply` and re-signed; a failing
   control there fails the job. The receipt's top-level verdict stays the pre-apply decision.
-- **Controls (catalog `elench-controls-0.6.0`), provider-selected:**
+- **Controls (catalog `elench-controls-0.6.1`), provider-selected:**
   - AWS — `KEYLESS-001`, `OIDC-001` (rejects missing/`StringLike`-wildcard `sub`; wildcard-aware trust-action match, so `sts:*` grants stay in scope), `LEASTPRIV-001`.
   - GCP — `GCP-KEYLESS-001`, `GCP-WIF-001`, `GCP-LEASTPRIV-001`.
   - Azure — `AZURE-KEYLESS-001`, `AZURE-FED-001`, `AZURE-LEASTPRIV-001`.
