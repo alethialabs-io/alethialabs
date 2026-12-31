@@ -55,6 +55,9 @@ const summary = (over: Partial<BillingSummary> = {}): BillingSummary => ({
 	unitAmount: money(2000, "usd"),
 	provider: "stripe",
 	pastDueGraceEndsAt: null,
+	subscribed: true,
+	canRedeem: true,
+	seatHolders: { names: [], total: 0 },
 	...over,
 });
 

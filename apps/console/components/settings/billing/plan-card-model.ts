@@ -55,12 +55,22 @@ export type PeriodRow =
 /** The summary fields the card's decisions read. */
 type CardSummary = Pick<
 	BillingSummary,
-	"plan" | "state" | "cancelAtPeriodEnd" | "canManageBilling" | "currentPeriodEnd"
+	"plan" | "state" | "cancelAtPeriodEnd" | "canManageBilling" | "currentPeriodEnd" | "subscribed"
 >;
 
-/** A subscription exists to manage (a period, Cancel or Resume) in any live-ish state. */
-export function hasSubscription(state: BillingSummary["state"]): boolean {
+/** A plan state in which a subscription would be live (renewing, in trial, set to cancel, or owing). */
+function liveState(state: BillingSummary["state"]): boolean {
 	return state === "active" || state === "trialing" || state === "canceling" || state === "past_due";
+}
+
+/**
+ * A provider subscription backs the plan and is live: there is a period, and Cancel or Resume. The
+ * STATE alone is not enough — an off-provider grant is written `active` (that is what puts its plan
+ * in force, `planStanding`), and the seeded demo organization read as a paid subscription with
+ * "Cancel plan" and nothing behind it.
+ */
+function hasSubscription(summary: Pick<BillingSummary, "state" | "subscribed">): boolean {
+	return summary.subscribed && liveState(summary.state);
 }
 
 /**
@@ -72,7 +82,7 @@ export function hasSubscription(state: BillingSummary["state"]): boolean {
 export function isGrantedEnterprise(summary: CardSummary, layout: EnterpriseLayout | null): boolean {
 	return (
 		summary.plan === "enterprise" &&
-		!hasSubscription(summary.state) &&
+		!summary.subscribed &&
 		layout !== null &&
 		layout.planCard === "default" &&
 		layout.section === null &&
@@ -84,12 +94,10 @@ export function isGrantedEnterprise(summary: CardSummary, layout: EnterpriseLayo
 export function planCardKind(summary: CardSummary, layout: EnterpriseLayout | null, gift: boolean): PlanCardKind {
 	if (gift) return "gift";
 	if (isGrantedEnterprise(summary, layout)) return "granted_enterprise";
-	if (summary.plan === "community" || !hasSubscription(summary.state)) {
-		// A plan with no subscription and no grant reads as Hobby only when it IS Hobby; any other
-		// plan without a subscription keeps its name and the plain card (the page's fallback).
-		return summary.plan === "community" ? "hobby" : "paid";
-	}
-	return "paid";
+	// Hobby only when it IS Hobby; any other plan keeps its name and the paid card — with a
+	// subscription, or as a grant or card-less trial without one (the foot then offers nothing to
+	// cancel).
+	return summary.plan === "community" ? "hobby" : "paid";
 }
 
 /**
@@ -100,8 +108,11 @@ export function planCardKind(summary: CardSummary, layout: EnterpriseLayout | nu
 export function planFoot(summary: CardSummary, kind: PlanCardKind, sales: SalesAnswer): PlanFoot {
 	if (!summary.canManageBilling) return { kind: "none" };
 	if (kind === "gift") return { kind: "keep_pro" };
-	if (hasSubscription(summary.state)) return { kind: "lifecycle", resume: summary.cancelAtPeriodEnd };
+	if (hasSubscription(summary)) return { kind: "lifecycle", resume: summary.cancelAtPeriodEnd };
 	if (kind === "granted_enterprise") return { kind: "change_to_paid" };
+	// A paid plan with no subscription (a grant, or a card-less trial whose card goes in Payment
+	// methods) has nothing to cancel and nothing to start.
+	if (kind === "paid") return { kind: "none" };
 	if (sales === "closed") return { kind: "not_on_sale" };
 	if (sales === "pending") return { kind: "pending" };
 	return { kind: "start_pro" };
@@ -115,6 +126,11 @@ export function planFoot(summary: CardSummary, kind: PlanCardKind, sales: SalesA
 export function periodRow(summary: CardSummary, chargesSomething: boolean): PeriodRow {
 	const date = summary.currentPeriodEnd;
 	if (!date) return { kind: "none" };
+	// A card-less trial has no subscription and still ends: "Free until" is its one fact.
+	if (summary.state === "trialing" && !summary.cancelAtPeriodEnd) return { kind: "free_until", date };
+	// Without a subscription nothing renews or charges: a grant with an end date simply ENDS then
+	// (`isManualGrantExpired` lapses it to Hobby), and one with no end date has no row.
+	if (!summary.subscribed) return summary.state === "active" ? { kind: "ends", date } : { kind: "none" };
 	if (summary.state === "canceling" || (summary.cancelAtPeriodEnd && summary.state !== "past_due")) {
 		return { kind: "ends", date };
 	}

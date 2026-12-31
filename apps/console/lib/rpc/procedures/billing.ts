@@ -5,17 +5,18 @@ import "server-only";
 
 import type { Money } from "@repo/format";
 import { planMeta, type SupportedCurrency } from "@repo/plan-catalog";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { ActionRefusal } from "@/lib/actions/result";
 import { authorizeQuiet, authorizeRead, currentActor } from "@/lib/authz/guard";
+import { storedRolesFor, toPdpRole } from "@/lib/authz/org-access-control";
 import { deploymentMode, isBillingConfigured, isStripeConfigured } from "@/lib/billing/config";
 import { CurrencyLockUnreadableError, lockedCurrency, orgSaleCurrency } from "@/lib/billing/currency";
 import { INVOICE_DISPLAY_STATUSES, type InvoiceDisplayStatus, paddleInvoiceStatus } from "@/lib/billing/invoice-status";
 import { paidSalesOpen } from "@/lib/billing/eligibility";
 import { listOrgInvoices } from "@/lib/billing/invoices";
 import { backupRankOf } from "@/lib/billing/payment-methods";
-import { isManualGrantExpired, PAST_DUE_GRACE_MS } from "@/lib/billing/plan";
+import { hasPlanSubscription, isManualGrantExpired, PAST_DUE_GRACE_MS } from "@/lib/billing/plan";
 import { getAllAiPrices, getAllPlanPrices, getPlanPrice, type LiveAiPriceMap } from "@/lib/billing/pricing";
 import { providerForOrg } from "@/lib/billing/provider/select";
 import { getOrgBilling } from "@/lib/billing/queries";
@@ -175,6 +176,67 @@ export interface BillingSummary {
 	 * `PAST_DUE_GRACE_MS`) — the paid features stay on until then. Null otherwise.
 	 */
 	pastDueGraceEndsAt: string | null;
+	/**
+	 * A provider subscription (Stripe or Paddle) backs the plan (`hasPlanSubscription`). Without one the
+	 * plan is an off-provider grant or a card-less trial: there is nothing to cancel or resume, and an
+	 * `active` status is the grant's, not a renewing subscription's (org-settings design 2026-12-31,
+	 * billing Δ1).
+	 */
+	subscribed: boolean;
+	/**
+	 * The viewer may redeem a plan code for this organization: an active owner or admin, the same rule
+	 * `redeemPlanCode` (app/server/actions/gifts.ts) enforces. Decides whether "Redeem a code" shows.
+	 */
+	canRedeem: boolean;
+	/**
+	 * Who holds the paid seats (Δ3): the first {@link SEAT_NAMES_SHOWN} names of the active members
+	 * whose role is not a free (viewer) one, owners first, then admins, then by joining date; and how
+	 * many such members there are in all. Empty outside an organization.
+	 */
+	seatHolders: { names: string[]; total: number };
+}
+
+/** How many seat holders the plan card names before it says "and N more". */
+const SEAT_NAMES_SHOWN = 3;
+
+/** Sort weight of a role for the seats row: owners, then admins, then everyone else. */
+function seatRoleRank(role: string): number {
+	const pdp = toPdpRole(role);
+	return pdp === "owner" ? 0 : pdp === "admin" ? 1 : 2;
+}
+
+/** The active org's paid-seat holders, for the plan card's Seats row (Δ3). */
+async function readSeatHolders(orgId: string): Promise<{ names: string[]; total: number }> {
+	const rows = await getServiceDb()
+		.select({ name: user.name, email: user.email, role: member.role, createdAt: member.createdAt })
+		.from(member)
+		.innerJoin(user, eq(user.id, member.userId))
+		.where(
+			and(
+				eq(member.organizationId, orgId),
+				eq(member.status, "active"),
+				notInArray(member.role, storedRolesFor("viewer")),
+			),
+		);
+	const ordered = rows.sort(
+		(a, b) => seatRoleRank(a.role) - seatRoleRank(b.role) || a.createdAt.getTime() - b.createdAt.getTime(),
+	);
+	return {
+		names: ordered.slice(0, SEAT_NAMES_SHOWN).map((r) => r.name?.trim() || r.email),
+		total: ordered.length,
+	};
+}
+
+/** Whether `userId` is an active owner or admin of `orgId` — who may redeem a plan code. */
+async function readCanRedeem(orgId: string, userId: string): Promise<boolean> {
+	const [row] = await getServiceDb()
+		.select({ role: member.role, status: member.status })
+		.from(member)
+		.where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
+		.limit(1);
+	if (!row || row.status !== "active") return false;
+	const role = toPdpRole(row.role);
+	return role === "owner" || role === "admin";
 }
 
 /** Resolves the active org's billing state for display (read-only; any member). */
@@ -299,6 +361,9 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 		unitAmount,
 		provider,
 		pastDueGraceEndsAt,
+		subscribed: billing ? hasPlanSubscription(billing) : false,
+		canRedeem: hasOrg ? await readCanRedeem(actor.orgId, actor.userId) : false,
+		seatHolders: hasOrg ? await readSeatHolders(actor.orgId) : { names: [], total: 0 },
 	};
 }
 
@@ -635,8 +700,10 @@ export async function getPlanHistory(): Promise<PlanHistoryEntry[]> {
 	// A plan held by a gift is the gift's row; "On the Pro plan" would say it twice.
 	if (isLive && billing.plan !== "community" && !giftHoldsPlan(credits, billingFact, now)) {
 		const meta = planMeta(billing.plan);
-		const since =
-			billing.currentPeriodEnd?.toISOString() ?? now.toISOString();
+		// Dated when the current period STARTED, never at its end: a history lists what happened, and
+		// the period end is in the future (it read "21 Jan 2027 · On the Pro plan" on 31 Dec 2026).
+		const start = billing.currentPeriodStart ?? billing.welcomedAt ?? now;
+		const since = (start.getTime() > now.getTime() ? now : start).toISOString();
 		entries.push({
 			when: since,
 			title: words.text("onPlan", { plan: meta.name }),

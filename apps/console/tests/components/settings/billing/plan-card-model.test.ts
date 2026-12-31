@@ -11,7 +11,7 @@ import type { EnterpriseLayout } from "@/components/enterprise/enterprise-billin
 import { isGrantedEnterprise, periodRow, planCardKind, planFoot } from "@/components/settings/billing/plan-card-model";
 import type { BillingSummary } from "@/lib/rpc/procedures/billing";
 
-type CardSummary = Pick<BillingSummary, "plan" | "state" | "cancelAtPeriodEnd" | "canManageBilling" | "currentPeriodEnd">;
+type CardSummary = Pick<BillingSummary, "plan" | "state" | "cancelAtPeriodEnd" | "canManageBilling" | "currentPeriodEnd" | "subscribed">;
 
 /** A billing admin's active Pro, overridden by `over`. */
 function card(over: Partial<CardSummary> = {}): CardSummary {
@@ -21,12 +21,13 @@ function card(over: Partial<CardSummary> = {}): CardSummary {
 		cancelAtPeriodEnd: false,
 		canManageBilling: true,
 		currentPeriodEnd: "2028-05-01T00:00:00.000Z",
+		subscribed: true,
 		...over,
 	};
 }
 
 const PLAIN: EnterpriseLayout = { alert: null, planCard: "default", section: null };
-const GRANTED = card({ plan: "enterprise", state: "none", currentPeriodEnd: null });
+const GRANTED = card({ plan: "enterprise", state: "active", currentPeriodEnd: null, subscribed: false });
 
 describe("isGrantedEnterprise", () => {
 	it("is Enterprise on the row, no subscription, and no standing that draws its own card", () => {
@@ -41,7 +42,7 @@ describe("isGrantedEnterprise", () => {
 		expect(isGrantedEnterprise(GRANTED, { alert: null, planCard: "enterprise", section: "contract" })).toBe(false);
 		expect(isGrantedEnterprise(GRANTED, { alert: null, planCard: "pilot_base", section: "pilot" })).toBe(false);
 		expect(isGrantedEnterprise(card({ plan: "enterprise" }), PLAIN)).toBe(false);
-		expect(isGrantedEnterprise(card({ plan: "community", state: "none" }), PLAIN)).toBe(false);
+		expect(isGrantedEnterprise(card({ plan: "community", state: "none", subscribed: false }), PLAIN)).toBe(false);
 	});
 });
 
@@ -49,8 +50,8 @@ describe("planCardKind", () => {
 	it("reads a gift first, then granted Enterprise, then Hobby, then paid", () => {
 		expect(planCardKind(card(), PLAIN, true)).toBe("gift");
 		expect(planCardKind(GRANTED, PLAIN, false)).toBe("granted_enterprise");
-		expect(planCardKind(card({ plan: "community", state: "none" }), PLAIN, false)).toBe("hobby");
-		expect(planCardKind(card({ plan: "community", state: "canceled" }), PLAIN, false)).toBe("hobby");
+		expect(planCardKind(card({ plan: "community", state: "none", subscribed: false }), PLAIN, false)).toBe("hobby");
+		expect(planCardKind(card({ plan: "community", state: "canceled", subscribed: false }), PLAIN, false)).toBe("hobby");
 		expect(planCardKind(card(), PLAIN, false)).toBe("paid");
 		expect(planCardKind(card({ state: "past_due" }), PLAIN, false)).toBe("paid");
 	});
@@ -58,7 +59,7 @@ describe("planCardKind", () => {
 
 describe("planFoot", () => {
 	it("is nothing for a viewer without the billing permission, whatever the card (Δ8)", () => {
-		for (const s of [card(), GRANTED, card({ plan: "community", state: "none" })]) {
+		for (const s of [card(), GRANTED, card({ plan: "community", state: "none", subscribed: false })]) {
 			const summary = { ...s, canManageBilling: false };
 			expect(planFoot(summary, planCardKind(summary, PLAIN, false), "open")).toEqual({ kind: "none" });
 		}
@@ -75,12 +76,19 @@ describe("planFoot", () => {
 	});
 
 	it("on Hobby, is the sentence while nothing is on sale and Start Pro otherwise (Δ2)", () => {
-		const hobby = card({ plan: "community", state: "none" });
+		const hobby = card({ plan: "community", state: "none", subscribed: false });
 		expect(planFoot(hobby, "hobby", "closed")).toEqual({ kind: "not_on_sale" });
 		expect(planFoot(hobby, "hobby", "open")).toEqual({ kind: "start_pro" });
 		expect(planFoot(hobby, "hobby", "pending")).toEqual({ kind: "pending" });
 		// A failed read falls through to the button: the purchase path still refuses a closed market.
 		expect(planFoot(hobby, "hobby", "unknown")).toEqual({ kind: "start_pro" });
+	});
+
+	it("never offers Cancel plan without a subscription behind the plan (the seeded demo org)", () => {
+		// An off-provider grant is written `active`; the state alone used to draw Cancel plan.
+		const grant = card({ plan: "pro", subscribed: false });
+		expect(planFoot(grant, "paid", "open")).toEqual({ kind: "none" });
+		expect(planFoot(card({ plan: "enterprise", subscribed: false }), "paid", "open")).toEqual({ kind: "none" });
 	});
 
 	it("is Keep Pro while a gift holds the plan", () => {
@@ -100,6 +108,13 @@ describe("periodRow", () => {
 		expect(periodRow(card({ state: "trialing" }), true)).toEqual({ kind: "free_until", date });
 		expect(periodRow(card({ state: "canceling", cancelAtPeriodEnd: true }), true)).toEqual({ kind: "ends", date });
 		expect(periodRow(card({ state: "trialing", cancelAtPeriodEnd: true }), true)).toEqual({ kind: "ends", date });
+	});
+
+	it("a grant with no subscription ENDS on its period end, and an open-ended one has no row", () => {
+		expect(periodRow(card({ subscribed: false }), true)).toEqual({ kind: "ends", date });
+		expect(periodRow(card({ subscribed: false, currentPeriodEnd: null }), true)).toEqual({ kind: "none" });
+		// A card-less trial still says when it is free until.
+		expect(periodRow(card({ state: "trialing", subscribed: false }), true)).toEqual({ kind: "free_until", date });
 	});
 
 	it("is nothing while past due (the notice says what to do), or without a period end", () => {

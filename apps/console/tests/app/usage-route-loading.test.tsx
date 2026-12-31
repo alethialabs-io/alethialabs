@@ -53,6 +53,9 @@ const selfManagedSummary: BillingSummary = {
 	unitAmount: money(0, "usd"),
 	provider: "stripe",
 	pastDueGraceEndsAt: null,
+	subscribed: true,
+	canRedeem: true,
+	seatHolders: { names: [], total: 0 },
 };
 
 /** Every bordered card the render draws. */
