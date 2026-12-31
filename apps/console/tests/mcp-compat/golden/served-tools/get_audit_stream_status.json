@@ -1,0 +1,62 @@
+{
+  "name": "get_audit_stream_status",
+  "title": "Read the audit-stream status",
+  "description": "Read whether the organization's plan includes audit-log streaming, whether the caller may change destinations, the destination limit, whether this instance allows private addresses, and the egress addresses deliveries leave from. egress.published is false until a fixed set is published; a self-managed instance never publishes one.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "Read the audit-stream status",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "entitled": {
+        "type": "boolean"
+      },
+      "can_manage": {
+        "type": "boolean"
+      },
+      "max_destinations": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "non_public_addresses_allowed": {
+        "type": "boolean"
+      },
+      "egress": {
+        "type": "object",
+        "properties": {
+          "published": {
+            "type": "boolean"
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "published",
+          "addresses"
+        ]
+      }
+    },
+    "required": [
+      "entitled",
+      "can_manage",
+      "max_destinations",
+      "non_public_addresses_allowed",
+      "egress"
+    ]
+  }
+}

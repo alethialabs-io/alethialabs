@@ -51,6 +51,7 @@
     "check:bg-tone": "node scripts/check-bg-tone.mjs",
     "check:cloud-availability": "node scripts/check-cloud-availability.mjs",
     "check:cli-surface": "node scripts/check-cli-surface.mjs",
+    "check:beta": "node scripts/beta-checks/run.mjs",
     "gen:connector-permissions": "node scripts/gen-connector-permissions.mjs",
     "gen:aws-web-acl": "node scripts/gen-aws-web-acl-statements.mjs",
     "gen:exercise-inventory": "node scripts/exercise/inventory.mjs --write",

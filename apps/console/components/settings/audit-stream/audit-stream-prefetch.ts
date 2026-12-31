@@ -12,13 +12,20 @@ import { serverOrpc } from "@/lib/rpc/server";
  * may manage destinations — the destination list, under the exact keys `AuditStreamSection` asks
  * for, so the section paints with its rows. A refused or failed read is left for the browser: the
  * page dehydrates settled reads only.
+ *
+ * Returns the bootstrap's `canManage` — whether the viewer may manage destinations — or `null` when
+ * the bootstrap did not answer (refused or failed). The Activity page reads it to decide whether a
+ * viewer who can neither export nor manage sees the Streaming section at all (2026-12-31 design, Δ4);
+ * `null` keeps the section, which then says for itself what went wrong.
  */
-export async function prefetchAuditStream(queryClient: QueryClient): Promise<void> {
+export async function prefetchAuditStream(queryClient: QueryClient): Promise<{ canManage: boolean | null }> {
 	const rpc = serverOrpc();
 	const boot = rpc.auditStream.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused });
 	await queryClient.prefetchQuery(boot);
-	if (queryClient.getQueryData(boot.queryKey)?.canManage !== true) return;
+	const canManage = queryClient.getQueryData(boot.queryKey)?.canManage ?? null;
+	if (canManage !== true) return { canManage };
 	await queryClient.prefetchQuery(
 		rpc.auditStream.destinations.queryOptions({ input: undefined, retry: retryUnlessRefused }),
 	);
+	return { canManage };
 }

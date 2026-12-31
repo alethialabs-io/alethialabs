@@ -3,7 +3,7 @@
 
 // E2E (negatives / gating / empty-state) for the insights surfaces — the paths that a plan boundary,
 // an unmatched filter, or an invalid input should block or narrow:
-//   • Activity CSV export is Enterprise-only → disabled on Hobby AND Pro (non-enterprise).
+//   • Activity CSV export is Enterprise-only → not drawn on Hobby or Pro (non-enterprise).
 //   • Activity time windows older than the plan's retention prompt an upgrade INSTEAD of applying —
 //     and the filters must be provably untouched, which is a question for the URL, not the screen.
 //   • An unmatched search lands the feed on its empty state.
@@ -27,28 +27,21 @@ test.beforeEach(() => {
 });
 
 // ── Activity — export gating (Enterprise-only) ──────────────────────────────────────────────
+//
+// On a plan without export the button is NOT DRAWN (2026-12-31 design, Δ5): the Streaming card is
+// the page's one upsell and names CSV export, so the toolbar does not ask a second time. It used to
+// be drawn disabled with an "requires the Enterprise plan" description.
 test.describe("Activity — CSV export gating", () => {
-	test("Hobby org sees the Export CSV control disabled", async ({ owner }) => {
+	test("a Hobby org is not shown Export CSV", async ({ owner }) => {
 		await owner.page.goto(activityPath(owner.orgSlug));
-		const exportBtn = owner.page.getByRole("button", { name: /export csv/i });
-		await expect(exportBtn).toBeVisible({ timeout: 30_000 });
-		await expect(exportBtn).toBeDisabled();
+		await untilFilterBarHydrated(owner.page, /^Last 7 days$/i);
+		await expect(owner.page.getByRole("button", { name: /export csv/i })).toHaveCount(0);
 	});
 
-	test("Hobby Export CSV carries the Enterprise-upgrade hint", async ({ owner }) => {
-		await owner.page.goto(activityPath(owner.orgSlug));
-		const exportBtn = owner.page.getByRole("button", { name: /export csv/i });
-		await expect(exportBtn).toBeVisible({ timeout: 30_000 });
-		// The reason is the button's accessible DESCRIPTION (DisabledReason, CON-L10 / R6 E-09): a
-		// `title` on a disabled button is never shown to anyone, so it is no longer used.
-		await expect(exportBtn).toHaveAccessibleDescription(/enterprise plan/i);
-	});
-
-	test("Pro (non-Enterprise) org also sees Export CSV disabled", async ({ team }) => {
+	test("a Pro (non-Enterprise) org is not shown Export CSV either", async ({ team }) => {
 		await team.page.goto(activityPath(team.orgSlug));
-		const exportBtn = team.page.getByRole("button", { name: /export csv/i });
-		await expect(exportBtn).toBeVisible({ timeout: 30_000 });
-		await expect(exportBtn).toBeDisabled();
+		await untilFilterBarHydrated(team.page, /^Last 7 days$/i);
+		await expect(team.page.getByRole("button", { name: /export csv/i })).toHaveCount(0);
 	});
 });
 
@@ -102,8 +95,8 @@ test.describe("Activity — retention window gating (Hobby)", () => {
 		// only one of the four that is a DISCLOSURE control, and it carries `aria-expanded`
 		// because of what it is, not because of where the panel was portalled: the presets are
 		// plain `<button>`s without the attribute. Nothing else in the bar can collide — the
-		// other disclosure triggers label themselves "Member", "Project", "Events", or, for
-		// `DateRangeFilter`, with formatted dates (`formatRangeLabel`).
+		// other disclosure triggers label themselves "Member", "Project" and "Event type", and the
+		// "Custom range…" entry inside the panel matches no "Last N days".
 		//
 		// So NOT `.first()`, which would be an assertion about DOM ORDER — the same trap
 		// 2c9911d16 declined for the `getByRole` half of this lane. This resolves to exactly one
@@ -130,7 +123,7 @@ test.describe("Activity — retention window gating (Hobby)", () => {
 test.describe("Activity — empty state (owner)", () => {
 	test("an unmatched search narrows the feed to its empty state", async ({ owner }) => {
 		await owner.page.goto(activityPath(owner.orgSlug));
-		const search = owner.page.getByRole("textbox", { name: "Search actor, action or resource…", exact: true });
+		const search = owner.page.getByRole("textbox", { name: "Search events…", exact: true });
 		await expect(search).toBeVisible({ timeout: 30_000 });
 		// A unique token no seeded row can contain → server refetch returns nothing.
 		await search.fill(`zzz-nomatch-${Date.now()}`);
@@ -166,7 +159,7 @@ test.describe("Activity — project scope drops org-only affordances (owner)", (
 		await owner.page.goto(`/${owner.orgSlug}/${projectSlug}/settings/activity`);
 		// The reusable filter bar still renders (search present)…
 		await expect(
-			owner.page.getByRole("textbox", { name: "Search actor, action or resource…", exact: true }),
+			owner.page.getByRole("textbox", { name: "Search events…", exact: true }),
 		).toBeVisible({ timeout: 30_000 });
 		// …but the org-only Export + Project facet are gone when pinned to a project.
 		await expect(owner.page.getByRole("button", { name: /export csv/i })).toHaveCount(0);

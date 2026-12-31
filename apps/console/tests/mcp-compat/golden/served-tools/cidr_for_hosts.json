@@ -1,0 +1,71 @@
+{
+  "name": "cidr_for_hosts",
+  "title": "Size a network",
+  "description": "The smallest network CIDR that fits a number of hosts and that the target cloud accepts. Pass `cloud` when it is known; without it the answer is valid on every cloud.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "hosts": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      },
+      "base": {
+        "description": "Network address to use. Default 10.0.0.0.",
+        "type": "string"
+      },
+      "cloud": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "hosts"
+    ]
+  },
+  "annotations": {
+    "title": "Size a network",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "cidr": {
+        "type": "string"
+      },
+      "prefix": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "total_addresses": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "usable_hosts": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "cloud": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "cidr",
+      "prefix",
+      "total_addresses",
+      "usable_hosts",
+      "cloud"
+    ]
+  }
+}

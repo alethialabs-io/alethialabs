@@ -1,0 +1,188 @@
+{
+  "name": "create_environment",
+  "title": "Add an environment",
+  "description": "Add an environment to a project, as `alethia project env add` does. No cloud effect: it writes the environment's record, DRAFT until a plan is approved. A shared placement (namespace, the default, or vcluster) lands on the project's default Fabric unless fabric names another; dedicated provisions its own cluster when deployed. Safe to repeat: a name the project already has answers exists with that environment, and creates nothing. A problem you can fix is returned in errors.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The project's id, as list_resources returns it."
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "Normalized to a lowercase slug, as the CLI normalizes it."
+      },
+      "stage": {
+        "description": "Default development.",
+        "type": "string",
+        "enum": [
+          "development",
+          "staging",
+          "production"
+        ]
+      },
+      "region": {
+        "description": "Default: the project's region.",
+        "type": "string",
+        "minLength": 1
+      },
+      "placement_mode": {
+        "description": "Default namespace. dedicated owns a new cluster, which costs one when deployed.",
+        "type": "string",
+        "enum": [
+          "namespace",
+          "vcluster",
+          "dedicated"
+        ]
+      },
+      "fabric": {
+        "description": "The Fabric to place onto, by name. Ignored for dedicated.",
+        "type": "string",
+        "minLength": 1
+      },
+      "namespace": {
+        "description": "The destination namespace of a shared placement. Default: from the name.",
+        "type": "string",
+        "minLength": 1
+      },
+      "lifecycle": {
+        "description": "Default persistent.",
+        "type": "string",
+        "enum": [
+          "persistent",
+          "ephemeral"
+        ]
+      }
+    },
+    "required": [
+      "project_id",
+      "name"
+    ]
+  },
+  "annotations": {
+    "title": "Add an environment",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "created",
+          "exists",
+          "invalid"
+        ]
+      },
+      "environment": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "is_default": {
+                "type": "boolean"
+              },
+              "region": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "placement_mode": {
+                "type": "string"
+              },
+              "namespace": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fabric": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifecycle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "stage",
+              "status",
+              "is_default",
+              "region",
+              "placement_mode",
+              "namespace",
+              "fabric",
+              "lifecycle"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The environment created, or the one of that name the project already has."
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "JSON Pointer to the offending value in the design."
+            },
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "fix": {
+              "description": "A concrete correction, when one is known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "path",
+            "code",
+            "message",
+            "fix"
+          ]
+        }
+      }
+    },
+    "required": [
+      "status",
+      "environment",
+      "errors"
+    ]
+  }
+}

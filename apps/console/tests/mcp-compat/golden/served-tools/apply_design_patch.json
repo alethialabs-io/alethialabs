@@ -1,0 +1,159 @@
+{
+  "name": "apply_design_patch",
+  "title": "Change a design",
+  "description": "Apply JSON Patch operations to a project's design and save a new revision. No cloud effect. A stale base_revision is a conflict: read the design again and retry. In a git-managed project the change is opened as a pull request instead. To move an environment to another region, replace /project/region in that environment's design, then plan: on Azure, GCP and Hetzner the plan replaces each resource in the new region; on AWS and Alibaba the move is refused (status invalid) while the environment may hold resources, so destroy it first.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "environment_id": {
+        "description": "The environment whose design to change. Default: the project's own.",
+        "type": "string",
+        "minLength": 1
+      },
+      "base_revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991,
+        "description": "The revision the patch was written against."
+      },
+      "patch": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "add",
+                "remove",
+                "replace"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "description": "JSON Pointer (RFC 6901) into the design."
+            },
+            "value": {
+              "description": "Required for add and replace."
+            }
+          },
+          "required": [
+            "op",
+            "path"
+          ]
+        },
+        "description": "JSON Patch (RFC 6902) operations, applied in order, all or none."
+      },
+      "idempotency_key": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 128,
+        "description": "A key you choose for this action. Repeating the call with the same key returns the first result instead of acting again."
+      }
+    },
+    "required": [
+      "project_id",
+      "base_revision",
+      "patch",
+      "idempotency_key"
+    ]
+  },
+  "annotations": {
+    "title": "Change a design",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "applied",
+          "invalid",
+          "conflict",
+          "pull_request_opened"
+        ]
+      },
+      "revision": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The new revision."
+      },
+      "current_revision": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "On conflict: the revision to re-read."
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "JSON Pointer to the offending value in the design."
+            },
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "fix": {
+              "description": "A concrete correction, when one is known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "path",
+            "code",
+            "message",
+            "fix"
+          ]
+        }
+      },
+      "pull_request_url": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "status",
+      "revision",
+      "current_revision",
+      "errors",
+      "pull_request_url"
+    ]
+  }
+}

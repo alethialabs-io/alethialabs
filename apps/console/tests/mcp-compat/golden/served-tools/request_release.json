@@ -1,0 +1,113 @@
+{
+  "name": "request_release",
+  "title": "Request an environment release",
+  "description": "Release an environment: Alethia stops managing it and DESTROYS NOTHING, so its resources keep running, and billing, in the user's cloud. It cannot be undone. Use it only when the user asked for it, for example to unblock deleting a project while keeping what runs. It needs a person's approval. The first call releases nothing: it returns status pending, a link the user must open (they download the handover bundle there) and an 8-character digest of that bundle to compare. Show both, then call wait_for_job with the approval_id. Once it reports approved, call request_release again with the same environment: that call releases it and returns status consumed with released true. No tool approves.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "environment_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The environment to release."
+      },
+      "confirm": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The environment's reference, typed out: project/environment, as the console names them."
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500,
+        "description": "Why it is released. Recorded in the Activity log and shown to the approver as untrusted text."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "confirm",
+      "reason"
+    ]
+  },
+  "annotations": {
+    "title": "Request an environment release",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": true
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "approval_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "expired",
+          "superseded",
+          "consumed"
+        ]
+      },
+      "approve_url": {
+        "description": "Give this link to the user. Only a person can approve.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "digest_prefix": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 8,
+        "description": "First 8 characters of the handover bundle's sha256. The approval page shows the same value."
+      },
+      "expires_at": {
+        "description": "ISO 8601. An expired request counts as rejected.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "released": {
+        "type": "boolean",
+        "description": "True once Alethia no longer manages the environment. It cannot be undone."
+      },
+      "resources": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The managed resources handed over, left running in the cloud. Null until released."
+      }
+    },
+    "required": [
+      "approval_id",
+      "status",
+      "approve_url",
+      "digest_prefix",
+      "expires_at",
+      "released",
+      "resources"
+    ]
+  }
+}

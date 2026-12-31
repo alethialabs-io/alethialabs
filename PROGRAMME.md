@@ -312,7 +312,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 ## Beta predicates — B1 to B9
 
-**4 of 9 beta predicates are met.** 5 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-30T16:37:34Z**, over the 4 scored clouds: `aws`, `gcp`, `azure`, `hetzner`.
+**4 of 9 beta predicates are met.** 5 not met · 0 not measured. Evaluated on this tree at the snapshot instant **2026-12-31T16:49:42Z**, over the 4 scored clouds: `aws`, `gcp`, `azure`, `hetzner`.
 
 **Parked, not scored:** `alibaba` since 2026-12-26 — provider account pending; returns to the scored set when approved (founder ruling 2026-12-26: score four clouds). The catalog still offers it, so the organizations using it keep working, but it has no cell in any predicate below: a per-cloud predicate met on all 4 is not met on 5. It returns to the scored set when its line is deleted from `docs/beta/parked-clouds.json`.
 
@@ -367,19 +367,19 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - sealed register: ✅ met — `terms` is sealed at 2026-12-30; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
   - beta terms: ✅ met — `terms` 2026-12-30 carries the beta and no-SLA wording; `pnpm check:legal-set` holds its quotes to the source
 - **B7** ✅ met
-  - off-box backup: ✅ met — newest complete copy `20261230T023759Z` finished 2026-12-30T02:38:03Z, 13.9 h before 2026-12-30T16:37:34Z (backup-status.yml run 52698318240 at 2026-12-30T06:54:06Z)
+  - off-box backup: ✅ met — newest complete copy `20261231T023336Z` finished 2026-12-31T02:33:40Z, 14.2 h before 2026-12-31T16:49:42Z (backup-status.yml run 52919366565 at 2026-12-31T06:55:43Z)
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-28-restore-drill.md` (2026-12-28T17:15:19Z) · 183s · tombstones replayed
-  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-30T15:20:31.798Z, 0 d before 2026-12-30T16:37:34Z (deploy-console.yml run 52774920586 at 2026-12-30T15:20:36Z, ad2b0f4)
+  - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-31T14:55:23.689Z, 0 d before 2026-12-31T16:49:42Z (deploy-console.yml run 52982543736 at 2026-12-31T14:55:29Z, 53128b1)
 - **B8** ❌ not met
   - hosted: ❌ not met — derived from B2 and B7: B2 not met (clouds: aws unmet, gcp unmet, azure unmet)
   - enterprise: ✅ met — `docs/beta/evidence/b8/2026-12-15-enterprise.md` (2026-12-15T09:42:19Z)
   - self-hosted: ✅ met — `docs/beta/evidence/b8/2026-12-16-self-hosted.md` (2026-12-16T13:12:00Z)
 - **B9** ✅ met
-  - aws reaper: ✅ met — run 52777102975 at 2026-12-30T15:21:42Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean
-  - gcp reaper: ✅ met — run 52777102975 at 2026-12-30T15:21:42Z found no orphan runs and verified clean
-  - azure reaper: ✅ met — run 52777102975 at 2026-12-30T15:21:42Z found no orphan runs and verified clean
-  - hetzner reaper: ✅ met — run 52777102975 at 2026-12-30T15:21:42Z found no orphan runs and verified clean
-  - nightly 6 of 7: ✅ met — 6 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner — not green: 51563855621 (2026-12-24) azure CAPACITY
+  - aws reaper: ✅ met — run 52988875826 at 2026-12-31T15:38:38Z reclaimed 1 orphan run(s) / 2 resource(s), then verified clean
+  - gcp reaper: ✅ met — run 52988875826 at 2026-12-31T15:38:38Z found no orphan runs and verified clean
+  - azure reaper: ✅ met — run 52988875826 at 2026-12-31T15:38:38Z found no orphan runs and verified clean
+  - hetzner reaper: ✅ met — run 52988875826 at 2026-12-31T15:38:38Z found no orphan runs and verified clean
+  - nightly 6 of 7: ✅ met — 7 of the last 7 scheduled run(s) green on aws, gcp, azure, hetzner
 
 </details>
 
@@ -475,10 +475,10 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 
 | cloud | gate | state | evidence |
 |---|---|:---:|---|
-| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 52732986506 |
-| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 52732986506 |
-| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 52732986506 |
-| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 52732986506 |
+| **aws** | `E2E_AWS_ROLE_ARN` | ✅ wired | a leg reached the gate — run 52981958645 |
+| **gcp** | `E2E_GCP_WIF_PROVIDER` | ✅ wired | a leg reached the gate — run 52951038120 |
+| **azure** | `E2E_AZURE_CLIENT_ID` | ✅ wired | a leg reached the gate — run 52981963315 |
+| **hetzner** | `HCLOUD_TOKEN` | ✅ wired | a leg reached the gate — run 52951038120 |
 
 **Which dimensions can run.** A gate the nightly never mentions has no vehicle — setting a variable would not turn it on.
 
@@ -507,10 +507,10 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 
 | cloud | state | durable evidence |
 |---|:---:|---|
-| **aws** | ✅ clean | run 52777102975 at 2026-12-30T15:21:42Z reclaimed 1 orphan run(s) / 1 resource(s), then verified clean |
-| **gcp** | ✅ clean | run 52777102975 at 2026-12-30T15:21:42Z found no orphan runs and verified clean |
-| **azure** | ✅ clean | run 52777102975 at 2026-12-30T15:21:42Z found no orphan runs and verified clean |
-| **hetzner** | ✅ clean | run 52777102975 at 2026-12-30T15:21:42Z found no orphan runs and verified clean |
+| **aws** | ✅ clean | run 52988875826 at 2026-12-31T15:38:38Z reclaimed 1 orphan run(s) / 2 resource(s), then verified clean |
+| **gcp** | ✅ clean | run 52988875826 at 2026-12-31T15:38:38Z found no orphan runs and verified clean |
+| **azure** | ✅ clean | run 52988875826 at 2026-12-31T15:38:38Z found no orphan runs and verified clean |
+| **hetzner** | ✅ clean | run 52988875826 at 2026-12-31T15:38:38Z found no orphan runs and verified clean |
 
 ### Blocked on a human
 
@@ -570,7 +570,7 @@ Every number above is derived from these, and from nothing else:
 - `apps/console/docs/qa/prod-runs/`
 - `docs/beta/evidence/<record kind>/`
 
-Live board snapshot: taken **2026-12-30T16:37:34Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
+Live board snapshot: taken **2026-12-31T16:49:42Z** — refreshed by `.github/workflows/programme.yml`, which opens a PR rather than pushing. Warns past 48h, fails past 7 days.
 
 The timestamp is printed VERBATIM from the snapshot, never as an age. An age is computed from the current clock, so it would drift with no change to any input and make this diff-gated region stale an hour after every refresh — redding CI for everyone. The clock is only ever used to FAIL on a snapshot older than 7 days, which is a deliberate exception: a refresh that has silently stopped produces no other signal.
 
