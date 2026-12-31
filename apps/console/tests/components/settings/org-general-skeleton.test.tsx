@@ -26,12 +26,38 @@ vi.mock("@/app/server/actions/org-settings", () => ({
 vi.mock("@/lib/org-url", () => ({ orgHost: () => "alethialabs.io", orgUrl: (slug: string) => `alethialabs.io/${slug}` }));
 
 import { OrgGeneralSkeleton } from "@/components/settings/general/org-general-skeleton";
+import type { MemberRow } from "@/app/server/actions/members";
+import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 import { orpc } from "@/lib/rpc/client";
 import { ACME, EXCEPTION_POLICY, mountOrgGeneral, seededClient } from "../../support/general-settings";
 
 /** The owner's page, with the exception limit theirs to change. */
 function renderOwnerPage() {
 	const client = seededClient();
+	// The workspace context the [org] layout hydrates: the org resolved and the caller its owner, as on
+	// a real first load. Without it the page cannot name the org, and its Leave row says so ("Reload the
+	// page to leave this organization"), which no first load shows.
+	client.setQueryData(orpc.workspace.context.queryKey(), {
+		activeOrgId: "org-1",
+		organizations: [{ id: "org-1", name: "Acme", slug: "acme", logo: null, role: "owner", plan: "pro", status: "active" }],
+		entitlements: COMMUNITY_ENTITLEMENTS,
+		isHosted: true,
+	});
+	// The member list the route prefetches: another active owner, so Leave is open.
+	const owner = (id: string): MemberRow => ({
+		id,
+		userId: `u-${id}`,
+		name: id,
+		username: null,
+		email: `${id}@acme.test`,
+		image: null,
+		role: "owner",
+		joinedAt: "2026-01-01T00:00:00.000Z",
+		teams: [],
+		status: "active",
+		lastActiveAt: "2026-12-30T23:59:00.000Z",
+	});
+	client.setQueryData(orpc.members.list.queryKey({ input: undefined }), [owner("me"), owner("ana")]);
 	client.setQueryData(orpc.settings.org.queryKey(), { scope: "organization", settings: ACME });
 	client.setQueryData(orpc.evidence.exceptionPolicy.queryKey(), { ...EXCEPTION_POLICY, canManage: true });
 	return mountOrgGeneral(client);
