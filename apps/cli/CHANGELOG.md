@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.23.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.22.1...cli-v0.23.0) (2026-12-31)
+
+
+### Features
+
+* **access:** narrowing access writes work on every plan ([#10502](https://github.com/alethialabs-io/alethialabs/issues/10502)) ([d081ef5](https://github.com/alethialabs-io/alethialabs/commit/d081ef594be90f3ee0227128374405ce67e29143))
+* **alerts:** alerts with a lifecycle — 0223, every catalogue signal raises and resolves, triage, reminders, recommended rules, and the reads ([#10191](https://github.com/alethialabs-io/alethialabs/issues/10191)) ([518c45b](https://github.com/alethialabs-io/alethialabs/commit/518c45bf7478480592ea992229a3a436caa9df67))
+* **alerts:** alethia alerts activity lists the delivery history, read-only ([#10284](https://github.com/alethialabs-io/alethialabs/issues/10284)) ([1c3d7f3](https://github.com/alethialabs-io/alethialabs/commit/1c3d7f3d17c1f40710ba8ff26383fae0d149e975))
+* **alerts:** incident.io as an on-call destination ([#10256](https://github.com/alethialabs-io/alethialabs/issues/10256)) ([903a099](https://github.com/alethialabs-io/alethialabs/commit/903a0996434c931ea37942a205fd4812e8425449))
+* **authz:** durable tuple repair; role trims report propagating ([#10532](https://github.com/alethialabs-io/alethialabs/issues/10532)) ([98d5bfe](https://github.com/alethialabs-io/alethialabs/commit/98d5bfe165953843ca8873f6e117f2618e367082))
+* **authz:** member and team flows keep and guard deny grants ([#10533](https://github.com/alethialabs-io/alethialabs/issues/10533)) ([d80a63f](https://github.com/alethialabs-io/alethialabs/commit/d80a63f2aa755f95f48f7a8064545852d6fd36fd))
+* **authz:** repair team membership and hierarchy edges; park failing repairs; operator alert; CLI json state ([#10547](https://github.com/alethialabs-io/alethialabs/issues/10547)) ([f4c2bd5](https://github.com/alethialabs-io/alethialabs/commit/f4c2bd59a17fb3280e525a18e1cedd0b3a150b81))
+* **cli,mcp:** `alethia jobs rerun` — the Jobs page's Re-plan from the terminal and agents ([#10318](https://github.com/alethialabs-io/alethialabs/issues/10318)) ([f2383cb](https://github.com/alethialabs-io/alethialabs/commit/f2383cb0c91b3aa5be1fd4164d68f0cfcee4ee41))
+* **cli,mcp:** `jobs get` shows the job's chain, lineage and approval request ([#10317](https://github.com/alethialabs-io/alethialabs/issues/10317)) ([fc933b3](https://github.com/alethialabs-io/alethialabs/commit/fc933b3be954040d71cde34435dc204041349776))
+* **cli,mcp:** list and read approval requests — deciding stays in the console ([#10066](https://github.com/alethialabs-io/alethialabs/issues/10066)) ([0fe0e64](https://github.com/alethialabs-io/alethialabs/commit/0fe0e64e1a398eebce6c387dd5cd222c520241b5))
+* **cli,mcp:** list the jobs that need attention, and the drift checks that found drift ([#10316](https://github.com/alethialabs-io/alethialabs/issues/10316)) ([d8b541e](https://github.com/alethialabs-io/alethialabs/commit/d8b541e73ef5959fda6aab009148e007cd4221f0))
+* **cli:** `verify list` and `verify exceptions` — the Evidence page from the terminal, read-only ([#10321](https://github.com/alethialabs-io/alethialabs/issues/10321)) ([ee81247](https://github.com/alethialabs-io/alethialabs/commit/ee81247cd3e58a1268bbd58ccd4e8bfeaaf75867))
+* **cli:** alethia project create --template and --from-scan ([#10520](https://github.com/alethialabs-io/alethialabs/issues/10520)) ([ceb701d](https://github.com/alethialabs-io/alethialabs/commit/ceb701d46016d65752e0014b4e1e0d1477aad634))
+* **cli:** channel types follow the console, server-generated webhook signing secret, alert throttle ([#10096](https://github.com/alethialabs-io/alethialabs/issues/10096)) ([fdd3e5b](https://github.com/alethialabs-io/alethialabs/commit/fdd3e5b7888e986dbb019ce72b7f0e327676fe51))
+* **cli:** connector connect, rename and disconnect, and agent connections list and revoke ([#10071](https://github.com/alethialabs-io/alethialabs/issues/10071)) ([4c64802](https://github.com/alethialabs-io/alethialabs/commit/4c648020fd6012d9e81139b51e62d7156b98beb0))
+* **cli:** connector list shows every connection with its state; connector show ([#10065](https://github.com/alethialabs-io/alethialabs/issues/10065)) ([c37311a](https://github.com/alethialabs-io/alethialabs/commit/c37311ae734a137cd8c229ae21b1aa1b3a41b05d))
+* **cloud:** civo provisioning template + provider — managed Kubernetes, hidden until a floor proof ([#10058](https://github.com/alethialabs-io/alethialabs/issues/10058)) ([0a3b1ff](https://github.com/alethialabs-io/alethialabs/commit/0a3b1ffd216d86376b5db3ddaa7fc9438e33afaf))
+* **connectors:** a last-PASSED verification time beside last-checked (migration 0226) ([#10434](https://github.com/alethialabs-io/alethialabs/issues/10434)) ([89eed83](https://github.com/alethialabs-io/alethialabs/commit/89eed8381b09680370603444895e7d729381eee8))
+* **names:** new project slugs, name rule and slug-derived names, TS and Go together ([#10464](https://github.com/alethialabs-io/alethialabs/issues/10464)) ([06c4005](https://github.com/alethialabs-io/alethialabs/commit/06c4005383c13124c9f3cd85a6b90fdd8e56000b))
+* **runners:** rotate a registered runner's token ([#10302](https://github.com/alethialabs-io/alethialabs/issues/10302)) ([de27a85](https://github.com/alethialabs-io/alethialabs/commit/de27a853e1a5041df7b4d3aca9cb046d9b75a68b))
+* **runners:** the wake stream re-checks the runner's token on each heartbeat ([#10320](https://github.com/alethialabs-io/alethialabs/issues/10320)) ([6909a64](https://github.com/alethialabs-io/alethialabs/commit/6909a64eed9767936a8b45e36b19b2446463246c))
+* **verify:** check a receipt file without signing in, against published platform keys ([#10565](https://github.com/alethialabs-io/alethialabs/issues/10565)) ([8417717](https://github.com/alethialabs-io/alethialabs/commit/8417717ed492d3db5e4eb226df218776b6f5abe1))
+
+
+### Bug Fixes
+
+* **access,usage:** say what a deny does, and offer free self-hosted minutes only where the plan has own runners ([#10607](https://github.com/alethialabs-io/alethialabs/issues/10607)) ([aedecf7](https://github.com/alethialabs-io/alethialabs/commit/aedecf7dbf52a02c71e8b8ecace813dc4db398d8))
+* **cli:** cluster list and get report the cluster's own environment and region ([#10291](https://github.com/alethialabs-io/alethialabs/issues/10291)) ([5059cec](https://github.com/alethialabs-io/alethialabs/commit/5059cec83746f27ca50fcadc631d60723c6cc248))
+* **connectors:** retire the unfinished cloud event forwarder until it has per-connection credentials ([#10592](https://github.com/alethialabs-io/alethialabs/issues/10592)) ([fe6b862](https://github.com/alethialabs-io/alethialabs/commit/fe6b8628682caa27313f03e351a67e6a10e5dbaf))
+
 ## [0.22.1](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.22.0...cli-v0.22.1) (2026-12-24)
 
 
