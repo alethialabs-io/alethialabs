@@ -28,8 +28,8 @@ import {
 import {
 	type AddedEnvironmentPlacement,
 	addedEnvironmentPlacementSchema,
-	deriveDuplicateName,
-} from "@/lib/validations/project-form.schema";
+} from "@/lib/validations/added-environment-placement";
+import { deriveDuplicateName } from "@/lib/validations/project-form.schema";
 import { claimPlacementNamespace } from "@/lib/projects/placement-namespace-claim";
 import { effectivePlacementNamespace } from "@/lib/validations/placement-namespace";
 import { signedJob } from "@/lib/db/signed-job";

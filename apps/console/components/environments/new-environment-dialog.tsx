@@ -41,7 +41,7 @@ import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { ENVIRONMENT_STAGES } from "@/lib/environments/stages";
 import { orpc } from "@/lib/rpc/client";
-import { addedEnvironmentPlacementSchema } from "@/lib/validations/project-form.schema";
+import { addedEnvironmentPlacementSchema } from "@/lib/validations/added-environment-placement";
 import { type EnvironmentsT, envStageLabel } from "./environments-facets";
 import { settleFieldRefusal } from "./settle-action";
 
