@@ -10,15 +10,19 @@
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
 
-/** The arguments a "{names} … have it" message takes. */
-export interface HolderPhrase {
+/**
+ * The arguments a "{names} … have it" message takes. A type alias, not an interface: a translator's
+ * values are a `Record<string, …>`, which an alias satisfies and an interface (no index signature)
+ * does not.
+ */
+export type HolderPhrase = {
 	/** The names as one phrase: "Dana Okoye and Rafael Costa", or "A, B, C" when more follow. */
 	names: string;
 	/** How many more hold it than are named. */
 	more: number;
 	/** Everyone who holds it, for the verb's number ("has" / "have"). */
 	total: number;
-}
+};
 
 /**
  * The phrase for `holders`, or null when nobody can be named (the viewer may not see member names, or

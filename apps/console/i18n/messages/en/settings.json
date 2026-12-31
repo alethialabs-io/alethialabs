@@ -628,7 +628,7 @@
 	"tokens": {
 		"noAccessTitle": "Service tokens are managed by owners and admins",
 		"noAccessDescription": "Seeing and creating them needs the Manage tokens permission.",
-		"noAccessHolders": "{names}{more, plural, =0 {} one { and # other} other { and # others}} {total, plural, one {has} other {have}} it.",
+		"noAccessHolders": "{names}{more, plural, =0 {} one { and # other} other { and # others}} {total, plural, one {has it} other {have it}}.",
 		"description": "Tokens for CI pipelines and agents. Each acts in this organization as the person who created it.",
 		"revokedToast": "Token revoked",
 		"revokeTitle": "Revoke {name}?",
@@ -756,7 +756,7 @@
 			"waits": "Each deploy waits for a person.",
 			"legend": "Deploy without approval",
 			"hint": "Deploys to the environments you tick go ahead without a person approving each one. Use it for a pipeline that deploys to staging on every merge.",
-			"noManageNamed": "Choosing environments that deploy without approval needs the Manage agents permission, which {names}{more, plural, =0 {} one { and # other} other { and # others}} {total, plural, one {has} other {have}}.",
+			"noManageNamed": "Choosing environments that deploy without approval needs the Manage agents permission, which {names}{more, plural, =0 {} one { and # other} other { and # others}} {total, plural, one {has.} other {have.}}",
 			"noManage": "Choosing environments that deploy without approval needs the Manage agents permission. Owners have it, and an owner can grant it through a custom role.",
 			"allWait": "Every deploy this token asks for waits for a person.",
 			"keeps": "Deploys to {envs} go ahead without approval. Everything else this token asks to deploy waits for a person.",
