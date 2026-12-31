@@ -99,10 +99,9 @@ function isOffered(groups: AddCatalogueGroup[], title: string, row: AddCatalogue
  * through a second step first.
  *
  * WHAT IT LISTS comes from one function, `addCatalogue(provider, flags, governed)`
- * (`lib/canvas/store/add-catalogue.ts`), which the command palette reads too — the two used to
- * build their own lists and disagreed: this one had add-ons and roadmap rows, that one had the
- * bring-your-own sources, and neither had both. There is no list of clouds or of kinds in this
- * file.
+ * (`lib/canvas/store/add-catalogue.ts`). It and the board's old command palette used to build
+ * their own lists and disagreed; the palette is gone and this picker is the one way to add. There
+ * is no list of clouds or of kinds in this file.
  *
  * A row that cannot be added is LISTED, disabled, with the reason in the row. The picker asks the
  * catalogue twice: once for this board (its cloud, its flags, whether a bring-your-own IaC module

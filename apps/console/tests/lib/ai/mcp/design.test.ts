@@ -104,6 +104,40 @@ describe("validate_design", () => {
 	it("refuses an empty document", () => {
 		expect(validateDesign({}).ok).toBe(false);
 	});
+
+	it("refuses a second database on a cloud that builds only the first, at its JSON Pointer", async () => {
+		const d = deps({ cloudAccountProvider: vi.fn(async () => "aws" as const) });
+		const result = await createDesignHandlers(d).validate_design.call(
+			{ design: { ...DESIGN, databases: [{ name: "orders" }, { name: "billing" }] } },
+			CTX,
+		);
+		expect(result).toMatchObject({
+			valid: false,
+			errors: expect.arrayContaining([
+				expect.objectContaining({
+					path: "/databases/1",
+					code: "unsupported_on_cloud",
+					message: expect.stringContaining("AWS supports one database per environment today"),
+				}),
+			]),
+		});
+		expect(d.cloudAccountProvider).toHaveBeenCalledWith(DESIGN.project.cloud_identity_id);
+	});
+
+	it("does not limit a design with one of each, and asks no cloud for it", async () => {
+		const d = deps({ cloudAccountProvider: vi.fn(async () => "aws" as const) });
+		await createDesignHandlers(d).validate_design.call({ design: DESIGN }, CTX);
+		expect(d.cloudAccountProvider).not.toHaveBeenCalled();
+	});
+
+	it("accepts two caches on Hetzner, which builds each one", async () => {
+		const d = deps({ cloudAccountProvider: vi.fn(async () => "hetzner" as const) });
+		const result = await createDesignHandlers(d).validate_design.call(
+			{ design: { ...DESIGN, caches: [{ name: "sessions" }, { name: "rate" }] } },
+			CTX,
+		);
+		expect(result).toMatchObject({ errors: expect.not.arrayContaining([expect.objectContaining({ code: "unsupported_on_cloud" })]) });
+	});
 });
 
 describe("apply_design_patch", () => {

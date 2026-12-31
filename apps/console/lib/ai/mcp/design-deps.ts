@@ -10,6 +10,7 @@ import { getProjectAsFormData, updateProjectDesign } from "@/app/server/actions/
 import { tryCreateProjectForCaller } from "@/lib/projects/create-for-caller";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
+import { DataServiceLimitRefusedError } from "@/lib/cloud-providers/data-service-limits-store";
 import { z } from "zod";
 import { authorize } from "@/lib/authz/guard";
 import { changeRefusalText } from "@/lib/git/change-pr/refusal-message";
@@ -59,6 +60,7 @@ export const defaultDesignDeps: DesignDeps = {
 			if (
 				err instanceof CredentialKnobRefusedError ||
 				err instanceof CloudIdentityRefusedError ||
+				err instanceof DataServiceLimitRefusedError ||
 				err instanceof GitManagedWriteRefusedError ||
 				err instanceof RegionMoveRefusedError
 			) {

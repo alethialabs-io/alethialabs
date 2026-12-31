@@ -137,7 +137,7 @@ export function IacScanCard() {
 			<SheetCard title="IaC safety scan" eyebrow="External IaC" onClose={closeCard}>
 				<EmptyState
 					title="No IaC source is attached to this environment"
-					description="Attach a bring-your-own OpenTofu module from the command palette to scan it."
+					description="Attach a bring-your-own OpenTofu module from the Add picker's Sources to scan it."
 				/>
 			</SheetCard>
 		);

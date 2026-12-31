@@ -34,6 +34,7 @@ import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import type { Actor } from "@/lib/authz/types";
 import { assertNoNewCredentials } from "@/lib/cloud-providers/credential-knobs";
 import { assertDesignIdentitiesUsable } from "@/lib/cloud-providers/design-identities";
+import { assertDataServiceLimits } from "@/lib/cloud-providers/data-service-limits-store";
 import { insertCreateTimeClusters, type CreateClusterShape } from "@/lib/cli/create-cluster-shape";
 import { type Tx, withScope } from "@/lib/db";
 import { cloudIdentities, projectEnvironments, projects } from "@/lib/db/schema";
@@ -216,6 +217,8 @@ export async function createProjectFromRequest(
 					orgId: actor.orgId,
 					personalAuthorId: personalIdentityAuthor(actor),
 				});
+				// One database and one cache on the clouds that build only the first.
+				await assertDataServiceLimits(tx, request.design);
 			}
 			// The region must be one the account's cloud can plan a project in (a known region of some
 			// cloud without an account): a typed refusal now, not a failed plan later

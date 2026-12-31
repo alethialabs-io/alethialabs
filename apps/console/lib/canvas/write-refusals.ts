@@ -15,6 +15,7 @@ import "server-only";
 
 import { ActionRefusal, FieldRefusal } from "@/lib/actions/result";
 import { UsageLimitError } from "@/lib/billing/usage-guard";
+import { DataServiceLimitRefusedError } from "@/lib/cloud-providers/data-service-limits-store";
 import { RegionMoveRefusedError } from "@/lib/projects/region-move";
 import { ProjectOrgRefusalError } from "@/lib/projects/refuse-other-org";
 import { sentence } from "@/i18n/sentences";
@@ -45,7 +46,11 @@ export async function refusingCanvasWrite<T>(run: () => Promise<T>): Promise<T> 
 				? new ActionRefusal("entitlement", error.message, JOB_QUOTA_FEATURE)
 				: new ActionRefusal("conflict", error.message);
 		}
-		if (error instanceof ProjectOrgRefusalError || error instanceof RegionMoveRefusedError) {
+		if (
+			error instanceof ProjectOrgRefusalError ||
+			error instanceof RegionMoveRefusedError ||
+			error instanceof DataServiceLimitRefusedError
+		) {
 			throw new ActionRefusal("conflict", error.message);
 		}
 		if (error instanceof Error && error.message === NO_DEFAULT_ENVIRONMENT) {

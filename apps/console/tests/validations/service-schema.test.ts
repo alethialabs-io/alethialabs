@@ -139,3 +139,22 @@ describe("service form-fragment (W1 seam)", () => {
 		).toBe(false);
 	});
 });
+
+// Only a Deployment renders (lib/validations/service-workload-types.ts). The other enum values still
+// parse as values — a stored design holding one is read — but the design is refused at the service's
+// Type with the reason, on the board, the CLI design route and MCP alike (they share this schema).
+describe("service workload types that render nothing", () => {
+	it.each(["job", "cronjob", "statefulset"])("refuses a %s at its Type, with the reason", (type) => {
+		const r = withServices([{ ...fullService, type }]);
+		expect(r.success).toBe(false);
+		const issue = r.error?.issues.find((i) => i.path.join(".") === "services.0.type");
+		expect(issue?.message).toMatch(/workloads are not deployed yet — only Deployment runs today/);
+	});
+
+	it("still defaults an absent type to a deployment, which is accepted", () => {
+		const { type: _type, ...untyped } = fullService;
+		const r = withServices([untyped]);
+		expect(r.success).toBe(true);
+		if (r.success) expect(r.data.services[0].type).toBe("deployment");
+	});
+});

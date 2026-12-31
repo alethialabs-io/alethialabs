@@ -58,7 +58,6 @@ const NOTHING_TO_FIT = EN_MESSAGES.design.reasons.nothingToFit;
 function handlers() {
 	return {
 		onAdd: vi.fn(),
-		onOpenPalette: vi.fn(),
 		onShowShortcuts: vi.fn(),
 		onUndo: vi.fn(),
 		onRedo: vi.fn(),
@@ -77,7 +76,6 @@ function renderToolbar(overrides: Partial<CanvasToolbarProps> = {}) {
 			environmentId="env-1"
 			governed={false}
 			addOpen={false}
-			paletteOpen={false}
 			shortcutsOpen={false}
 			sourcesOpen={false}
 			{...spies}
@@ -120,7 +118,6 @@ describe("what is on the toolbar", () => {
 			"Fit view",
 			"Run",
 			"Sources",
-			"Command palette",
 			"Keyboard shortcuts",
 			"More",
 		]);
@@ -142,7 +139,7 @@ describe("what is on the toolbar", () => {
 		renderToolbar();
 		// jsdom reports no platform, so the modifier is Control.
 		const keys = Object.fromEntries(
-			["Select", "Hand tool (pan)", "Add", "Command palette", "Fit view", "Keyboard shortcuts"].map(
+			["Select", "Hand tool (pan)", "Add", "Fit view", "Keyboard shortcuts"].map(
 				(name) => [name, tool(name).getAttribute("aria-keyshortcuts")],
 			),
 		);
@@ -150,7 +147,6 @@ describe("what is on the toolbar", () => {
 			Select: "V",
 			"Hand tool (pan)": "H",
 			Add: "A",
-			"Command palette": "Control+K",
 			"Fit view": "Shift+1",
 			"Keyboard shortcuts": "?",
 		});
@@ -246,8 +242,7 @@ describe("a tool that cannot be used stays on the toolbar and says why", () => {
 					environmentId="env-1"
 					governed={false}
 					addOpen={false}
-					paletteOpen={false}
-					shortcutsOpen={false}
+							shortcutsOpen={false}
 					sourcesOpen={false}
 					{...handlers()}
 				/>
@@ -320,8 +315,7 @@ describe("the toolbar by keyboard", () => {
 					environmentId="env-1"
 					governed={false}
 					addOpen={false}
-					paletteOpen={false}
-					shortcutsOpen={false}
+							shortcutsOpen={false}
 					sourcesOpen={false}
 					{...handlers()}
 				/>
