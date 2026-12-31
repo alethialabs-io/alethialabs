@@ -18,10 +18,10 @@ provisioned.
 | Cloud | knobs | reachable | settable (offered) | declared-and-dead |
 |---|---:|---:|---:|---:|
 | alibaba | 67 | 46 | 11 | 1 |
-| aws | 172 | 135 | 64 | 0 |
+| aws | 174 | 137 | 66 | 0 |
 | azure | 104 | 77 | 36 | 1 |
 | civo | 18 | 16 | 2 | 1 |
-| gcp | 112 | 92 | 40 | 0 |
+| gcp | 114 | 94 | 42 | 0 |
 | hetzner | 40 | 30 | 8 | 1 |
 
 **knobs** = root variables the root module declares, plus the object attributes a leaf component's item
@@ -38,7 +38,7 @@ by no resource or module argument — the shape a raw variable count cannot tell
 | bucket | 0 / 2 | 3 / 16 | 1 / 9 | 1 / 3 | 5 / 12 | 0 / 9 |
 | cache | 0 / 6 | 5 / 18 | 3 / 6 | — | 3 / 11 | — |
 | cluster | 9 / 18 | 21 / 32 | 17 / 25 | 0 / 6 | 15 / 25 | 6 / 15 |
-| database | 0 / 8 | 4 / 11 | 8 / 16 | — | 10 / 17 | — |
+| database | 0 / 8 | 6 / 13 | 8 / 16 | — | 12 / 19 | — |
 | dns | 1 / 5 | 7 / 16 | 4 / 8 | 1 / 4 | 3 / 7 | 2 / 5 |
 | network | 1 / 6 | 3 / 6 | 0 / 5 | 0 / 4 | 2 / 7 | 0 / 6 |
 | nosql | 0 / 2 | 8 / 20 | 1 / 10 | — | 2 / 4 | — |

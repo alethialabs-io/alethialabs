@@ -358,8 +358,9 @@ run "the_root_default_call_keeps_every_deployed_setting" {
       admin_user                            = "postgres"
       iam_database_authentication_enabled   = false
       retention_period                      = 5
-      deletion_protection                   = false
-      skip_final_snapshot                   = true
+      deletion_protection                   = true
+      skip_final_snapshot                   = false
+      final_snapshot_identifier             = "rds-ue1-production-alethia-nl-final-${random_id.final_snapshot.hex}"
       rds_monitoring_interval               = 10
       enhanced_monitoring_role_enabled      = true
       performance_insights_enabled          = true
@@ -720,5 +721,156 @@ run "the_root_exports_the_database_it_builds" {
       output.rds_extra_credentials_secret_arn != null,
     ])
     error_message = "With a database every provider-computed output must resolve."
+  }
+}
+
+# Destroying an environment must not delete its database without a snapshot, and a production
+# database must refuse deletion until protection is turned off with a reviewed apply.
+run "a_production_database_is_protected_and_keeps_a_final_snapshot" {
+  command = plan
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region          = "us-east-1"
+    aws_region_code     = "ue1"
+    environment         = "production"
+    project_name        = "alethia-nl"
+    aws_account_id      = "270587882865"
+    rds_vpc_id          = "vpc-0123456789abcdef0"
+    rds_subnets         = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_security_groups = ["sg-0123456789abcdef0"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = ""
+    }
+    rds_scaling_config = {
+      min_capacity = 0.5
+      max_capacity = 2.0
+    }
+    rds_instance_type           = "db.serverless"
+    rds_iam_auth_enabled        = false
+    rds_default_username        = "postgres"
+    rds_logs_exports            = ["postgresql"]
+    rds_tags                    = { team = "platform" }
+    rds_backup_retention_period = 5
+    rds_cluster_parameters      = []
+  }
+
+  assert {
+    condition     = local.cluster.deletion_protection == true && local.cluster.skip_final_snapshot == false
+    error_message = "A production-stage database must have deletion protection on and take a final snapshot when deleted."
+  }
+
+  # The snapshot name is the cluster identifier, "-final-" and the per-cluster random suffix, so a
+  # re-created cluster of the same name gets a different one. It must also be a valid RDS snapshot
+  # identifier: a letter first, letters, digits and single hyphens, at most 255 characters.
+  assert {
+    condition = alltrue([
+      startswith(local.cluster.final_snapshot_identifier, "rds-ue1-production-alethia-nl-final-"),
+      local.cluster.final_snapshot_identifier == "rds-ue1-production-alethia-nl-final-${random_id.final_snapshot.hex}",
+      random_id.final_snapshot.byte_length == 4,
+      random_id.final_snapshot.keepers["cluster"] == "rds-ue1-production-alethia-nl",
+    ])
+    error_message = "The final snapshot must be named <cluster identifier>-final-<random_id hex>, the suffix kept per cluster identifier."
+  }
+}
+
+# Outside production, protection is off by default so a teardown needs no extra step, and the
+# final snapshot is still taken.
+run "a_non_production_database_is_unprotected_and_still_keeps_a_final_snapshot" {
+  command = plan
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region          = "us-east-1"
+    aws_region_code     = "ue1"
+    environment         = "staging"
+    project_name        = "alethia-nl"
+    aws_account_id      = "270587882865"
+    rds_vpc_id          = "vpc-0123456789abcdef0"
+    rds_subnets         = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_security_groups = ["sg-0123456789abcdef0"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = ""
+    }
+    rds_scaling_config = {
+      min_capacity = 0.5
+      max_capacity = 2.0
+    }
+    rds_instance_type           = "db.serverless"
+    rds_iam_auth_enabled        = false
+    rds_default_username        = "postgres"
+    rds_logs_exports            = ["postgresql"]
+    rds_tags                    = { team = "platform" }
+    rds_backup_retention_period = 5
+    rds_cluster_parameters      = []
+  }
+
+  assert {
+    condition     = local.cluster.deletion_protection == false && local.cluster.skip_final_snapshot == false
+    error_message = "A non-production database must have deletion protection off by default and still take a final snapshot."
+  }
+}
+
+# The reviewed step before a teardown of a protected database: the caller sets it false and applies.
+run "the_caller_turns_protection_off_for_a_teardown" {
+  command = plan
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region          = "us-east-1"
+    aws_region_code     = "ue1"
+    environment         = "production"
+    project_name        = "alethia-nl"
+    aws_account_id      = "270587882865"
+    rds_vpc_id          = "vpc-0123456789abcdef0"
+    rds_subnets         = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_security_groups = ["sg-0123456789abcdef0"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = ""
+    }
+    rds_scaling_config = {
+      min_capacity = 0.5
+      max_capacity = 2.0
+    }
+    rds_instance_type           = "db.serverless"
+    rds_iam_auth_enabled        = false
+    rds_default_username        = "postgres"
+    rds_logs_exports            = ["postgresql"]
+    rds_tags                    = { team = "platform" }
+    rds_backup_retention_period = 5
+    rds_cluster_parameters      = []
+    rds_deletion_protection     = false
+  }
+
+  assert {
+    condition     = local.cluster.deletion_protection == false
+    error_message = "rds_deletion_protection = false must turn protection off, whatever the stage."
   }
 }

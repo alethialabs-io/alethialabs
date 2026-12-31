@@ -16,9 +16,9 @@
 			"dead": 1
 		},
 		"aws": {
-			"declared": 172,
-			"reachable": 135,
-			"settable": 64,
+			"declared": 174,
+			"reachable": 137,
+			"settable": 66,
 			"dead": 0
 		},
 		"azure": {
@@ -34,9 +34,9 @@
 			"dead": 1
 		},
 		"gcp": {
-			"declared": 112,
-			"reachable": 92,
-			"settable": 40,
+			"declared": 114,
+			"reachable": 94,
+			"settable": 42,
 			"dead": 0
 		},
 		"hetzner": {
@@ -2920,6 +2920,27 @@
 		{
 			"cloud": "aws",
 			"component": "database",
+			"name": "rds_deletion_protection",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "Whether the database refuses deletion. Null (the default) turns it on when environment is production and off otherwise. To tear down a protected database, set it false and apply first; a destroy is refused while it is on.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/aws/variables.tf",
+			"readBy": [
+				"aws",
+				"aws/modules/rds"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": null
+		},
+		{
+			"cloud": "aws",
+			"component": "database",
 			"name": "rds_extra_credentials",
 			"kind": "object",
 			"typeExpr": "object({\n    username = string\n    password = optional(string)\n    database = string\n  })",
@@ -3032,6 +3053,27 @@
 				"min_capacity": 0.5,
 				"max_capacity": 2
 			}
+		},
+		{
+			"cloud": "aws",
+			"component": "database",
+			"name": "rds_skip_final_snapshot",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "Whether deleting the database skips its final snapshot. False by default: a destroy or a replacement keeps a final snapshot, named after the cluster with a per-cluster suffix, until someone deletes it.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/aws/variables.tf",
+			"readBy": [
+				"aws",
+				"aws/modules/rds"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": false
 		},
 		{
 			"cloud": "aws",
@@ -8655,6 +8697,27 @@
 		{
 			"cloud": "gcp",
 			"component": "database",
+			"name": "cloud_sql_deletion_protection",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "Whether the Cloud SQL instance refuses deletion. Null (the default) turns it on when environment is production and off otherwise. To tear down a protected instance, set it false and apply first; a destroy is refused while it is on.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
+			"readBy": [
+				"gcp",
+				"gcp/modules/cloud-sql"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": null
+		},
+		{
+			"cloud": "gcp",
+			"component": "database",
 			"name": "cloud_sql_disk_size",
 			"kind": "number",
 			"typeExpr": "number",
@@ -8735,6 +8798,27 @@
 			"ownedByProvider": false,
 			"typed": true,
 			"default": "16"
+		},
+		{
+			"cloud": "gcp",
+			"component": "database",
+			"name": "cloud_sql_final_backup_retention_days",
+			"kind": "number",
+			"typeExpr": "number",
+			"required": false,
+			"description": "Days Cloud SQL keeps the final backup it takes when the instance is deleted, from 1 to 365; 0 takes none. The backup costs storage until it expires.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
+			"readBy": [
+				"gcp",
+				"gcp/modules/cloud-sql"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": 30
 		},
 		{
 			"cloud": "gcp",

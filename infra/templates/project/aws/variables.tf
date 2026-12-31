@@ -717,6 +717,18 @@ variable "rds_backup_retention_period" {
   description = "Days of automated database backups to keep, from 1 to 35."
 }
 
+variable "rds_deletion_protection" {
+  type        = bool
+  default     = null
+  description = "Whether the database refuses deletion. Null (the default) turns it on when environment is production and off otherwise. To tear down a protected database, set it false and apply first; a destroy is refused while it is on."
+}
+
+variable "rds_skip_final_snapshot" {
+  type        = bool
+  default     = false
+  description = "Whether deleting the database skips its final snapshot. False by default: a destroy or a replacement keeps a final snapshot, named after the cluster with a per-cluster suffix, until someone deletes it."
+}
+
 variable "rds_cluster_parameters" {
   type = list(object({
     name         = string

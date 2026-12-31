@@ -363,6 +363,23 @@ variable "cloud_sql_backup_retention_days" {
   description = "Number of days to retain Cloud SQL backups"
 }
 
+variable "cloud_sql_deletion_protection" {
+  type        = bool
+  default     = null
+  description = "Whether the Cloud SQL instance refuses deletion. Null (the default) turns it on when environment is production and off otherwise. To tear down a protected instance, set it false and apply first; a destroy is refused while it is on."
+}
+
+variable "cloud_sql_final_backup_retention_days" {
+  type        = number
+  default     = 30
+  description = "Days Cloud SQL keeps the final backup it takes when the instance is deleted, from 1 to 365; 0 takes none. The backup costs storage until it expires."
+
+  validation {
+    condition     = var.cloud_sql_final_backup_retention_days >= 0 && var.cloud_sql_final_backup_retention_days <= 365 && floor(var.cloud_sql_final_backup_retention_days) == var.cloud_sql_final_backup_retention_days
+    error_message = "cloud_sql_final_backup_retention_days must be a whole number of days from 0 to 365."
+  }
+}
+
 variable "cloud_sql_iam_auth" {
   type        = bool
   default     = false
