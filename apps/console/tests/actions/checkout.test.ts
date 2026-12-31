@@ -222,6 +222,22 @@ describe("startCheckout — routing", () => {
 		expect(h.assertGate).not.toHaveBeenCalled();
 	});
 
+	it("refuses a fully configured live sale when no first sale day is set — the paid launch is held", async () => {
+		vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_unit");
+		vi.stubEnv("STRIPE_CARD_CHECKOUT", "1");
+		vi.stubEnv("NRA_ESHOP_NUMBER", "RF0001234");
+		vi.stubEnv("STRIPE_TAX_ENABLED", "true");
+		vi.stubEnv("DIRECT_SALE_OPENS_ON", "");
+		h.providerForOrg.mockReturnValue("stripe");
+		const res = await startCheckout({ item: { kind: "plan", plan: "pro" } });
+		vi.unstubAllEnvs();
+		expect(res).toMatchObject({
+			ok: false,
+			error: { kind: "conflict", message: DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE, code: "sale_day_unset" },
+		});
+		expect(h.assertGate).not.toHaveBeenCalled();
+	});
+
 	it("refuses a Stripe-routed org while direct card checkout is off, with a closed-set code", async () => {
 		vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_unit");
 		vi.stubEnv("STRIPE_CARD_CHECKOUT", "");
