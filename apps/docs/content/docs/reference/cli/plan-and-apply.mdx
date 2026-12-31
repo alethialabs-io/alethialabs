@@ -363,7 +363,7 @@ project's cloud is refused, whether you name it or pick it: it would never claim
 | Manifest     | The alethia.yaml to apply (default: ./alethia.yaml)                                                                        | `--file`             |
 | Runner       | Runner to deploy with, by NAME or id. Omitted: the only online runner that takes this cloud's jobs, or asked on a terminal | `--runner`           |
 | Environments | Only deploy these environments (repeatable; default: every environment in the file)                                        | `--env`              |
-| Confirm      | Apply without asking (required with --no-input)                                                                            | `--yes`              |
+| Confirm      | Apply without asking (required with --no-input, except for an agent with a sign-in: the console approval confirms)         | `--yes`              |
 | Wait         | Queue the deploys and return instead of waiting for them or for a person's approval (exits 9 when one is needed)           | `--no-wait`          |
 | Timeout      | Stop waiting after this long, for example 30m (the deploys keep running; exits 12). Omitted or 0: wait without a limit     | `--timeout`          |
 
