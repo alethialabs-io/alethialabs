@@ -1,0 +1,77 @@
+{
+  "name": "list_scim_connection_events",
+  "title": "List a SCIM connection's events",
+  "description": "List the newest events of one of the organization's SCIM connections: created, credential issued, rotated, revoked, decommissioned. A connection of another organization answers with no events.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "connection_id": {
+        "type": "string",
+        "pattern": "^ba_scim_connection_[A-Za-z0-9_-]{1,200}$",
+        "description": "The connection's id (ba_scim_connection_…), from list_scim_connections."
+      }
+    },
+    "required": [
+      "connection_id"
+    ]
+  },
+  "annotations": {
+    "title": "List a SCIM connection's events",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "events": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "sequence": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "type": {
+              "type": "string"
+            },
+            "actor_id": {
+              "type": "string"
+            },
+            "actor_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "credential_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "created_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "sequence",
+            "type",
+            "actor_id",
+            "actor_name",
+            "credential_id",
+            "created_at"
+          ]
+        }
+      }
+    },
+    "required": [
+      "events"
+    ]
+  }
+}

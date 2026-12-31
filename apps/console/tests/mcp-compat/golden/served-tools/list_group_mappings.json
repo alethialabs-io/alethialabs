@@ -1,0 +1,113 @@
+{
+  "name": "list_group_mappings",
+  "title": "List group mappings",
+  "description": "List the organization's group mappings, oldest first: the group each one reads (a claim group or a SCIM group) and the team it links or the member role it gives.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "List group mappings",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "mappings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "source_kind": {
+              "type": "string",
+              "enum": [
+                "claim",
+                "scim"
+              ]
+            },
+            "source_id": {
+              "type": "string"
+            },
+            "source_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "claim_value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "target_kind": {
+              "type": "string",
+              "enum": [
+                "team",
+                "role"
+              ]
+            },
+            "team_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "team_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "admin",
+                    "member"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "people": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "created_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "source_kind",
+            "source_id",
+            "source_name",
+            "claim_value",
+            "target_kind",
+            "team_id",
+            "team_name",
+            "role",
+            "people",
+            "created_at"
+          ]
+        }
+      }
+    },
+    "required": [
+      "mappings"
+    ]
+  }
+}

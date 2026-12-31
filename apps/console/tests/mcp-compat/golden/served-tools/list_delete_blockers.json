@@ -1,0 +1,202 @@
+{
+  "name": "list_delete_blockers",
+  "title": "List what blocks a delete",
+  "description": "Read what blocks deleting a project, an environment or the organization, or disconnecting a cloud account: the same list the console's delete dialog shows. Each row says what it holds, why it blocks, how it can be resolved (destroy, release, or wait for a running job) and whether the user may do that. A delete is refused while the list is not empty. Call it to explain a refused delete before asking the user to destroy or release anything. Changes nothing.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "project",
+          "environment",
+          "organization",
+          "cloud_account"
+        ],
+        "description": "The delete to ask about. cloud_account is disconnecting a connected cloud account."
+      },
+      "project_id": {
+        "description": "For project and environment.",
+        "type": "string",
+        "minLength": 1
+      },
+      "environment_id": {
+        "description": "For environment.",
+        "type": "string",
+        "minLength": 1
+      },
+      "cloud_identity_id": {
+        "description": "For cloud_account: the cloud identity's id.",
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "annotations": {
+    "title": "List what blocks a delete",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "project",
+          "environment",
+          "organization",
+          "cloud_account"
+        ]
+      },
+      "subject_id": {
+        "type": "string",
+        "description": "The project, organization or cloud identity the list is about."
+      },
+      "blocked": {
+        "type": "boolean",
+        "description": "True while anything is listed: the delete is refused until the list is empty."
+      },
+      "message": {
+        "description": "The sentence a delete is refused with now. Null when nothing blocks.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "blockers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "environment",
+                "runner"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "description": "project/environment for an environment, the runner's name for a runner."
+            },
+            "project_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "project_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "environment_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "environment_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "runner_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "description": "The environment's status. Null for a runner.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resources": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Managed resources in its state. Null when they could not be counted."
+            },
+            "resolve": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "destroy",
+                  "release",
+                  "wait"
+                ]
+              },
+              "description": "How it can be resolved. wait: a job holds it; nothing can be done until that job ends."
+            },
+            "facts": {
+              "type": "string",
+              "description": "What it holds, as the console shows it."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why it blocks and what to do, as the console shows it."
+            },
+            "may_destroy": {
+              "description": "Whether the user may destroy it. Null for a runner.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "may_release": {
+              "description": "Whether the user may release it. Null for a runner.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "ref",
+            "project_id",
+            "project_name",
+            "environment_id",
+            "environment_name",
+            "runner_id",
+            "status",
+            "resources",
+            "resolve",
+            "facts",
+            "reason",
+            "may_destroy",
+            "may_release"
+          ]
+        }
+      }
+    },
+    "required": [
+      "kind",
+      "subject_id",
+      "blocked",
+      "message",
+      "blockers"
+    ]
+  }
+}

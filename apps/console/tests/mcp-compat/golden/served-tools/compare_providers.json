@@ -1,0 +1,114 @@
+{
+  "name": "compare_providers",
+  "title": "Compare cloud costs",
+  "description": "What a scanned stack would cost per month on each cloud, cheapest first. Works without a cloud account. The figures are a list-price estimate in each cloud's default region, not a quote; leaves_out names what they do not count. not_estimated lists the clouds left out because a part has no known price, and names the part. Needs a finished scan (scan_repo, then wait_for_job).",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "scan_job_id": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "scan_job_id"
+    ]
+  },
+  "annotations": {
+    "title": "Compare cloud costs",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "costs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string"
+            },
+            "region": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "monthly": {
+              "type": "object",
+              "properties": {
+                "amount_minor": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "currency": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "amount_minor",
+                "currency"
+              ]
+            }
+          },
+          "required": [
+            "provider",
+            "region",
+            "monthly"
+          ]
+        }
+      },
+      "basis": {
+        "type": "string",
+        "const": "list_price_estimate"
+      },
+      "leaves_out": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "not_estimated": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string"
+            },
+            "region": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "provider",
+            "region",
+            "missing"
+          ]
+        }
+      }
+    },
+    "required": [
+      "costs",
+      "basis",
+      "leaves_out",
+      "not_estimated"
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "name": "scan_repo",
+  "title": "Scan a repository",
+  "description": "Queue a scan that infers the infrastructure a git repository needs. The repository is cloned and parsed, never executed. Follow the job with wait_for_job, then read get_resource with kind scan.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "repo": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Git repository URL."
+      },
+      "idempotency_key": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 128,
+        "description": "A key you choose for this action. Repeating the call with the same key returns the first result instead of acting again."
+      }
+    },
+    "required": [
+      "repo",
+      "idempotency_key"
+    ]
+  },
+  "annotations": {
+    "title": "Scan a repository",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "job_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "job_id"
+    ]
+  }
+}

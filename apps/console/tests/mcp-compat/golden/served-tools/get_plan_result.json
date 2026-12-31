@@ -1,0 +1,274 @@
+{
+  "name": "get_plan_result",
+  "title": "Read a plan result",
+  "description": "Read what a plan job would do: resources added, changed and destroyed, the monthly cost change, the verify verdict, the plan digest, and the OpenTofu engine it asked for, ran and why, with any engine warning. Call it after plan and before request_apply.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "job_id": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "job_id"
+    ]
+  },
+  "annotations": {
+    "title": "Read a plan result",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "job_id": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "error": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "adds": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "changes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "destroys": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "monthly_cost_delta": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "amount_minor": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "currency": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount_minor",
+              "currency"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "cost_unpriced_reason": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "no_pricing_key",
+              "estimate_failed",
+              "no_result"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Why the plan has no cost: the runner has no pricing key, the estimate failed (the plan log says why), or it returned nothing. Null when it was priced or the plan predates the record."
+      },
+      "verify_verdict": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "verify_result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "description": "Any JSON value."
+            }
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The per-control verify report, at most 64 KB: when verify_result_truncated is true, its controls are the failing ones first and the rest left out."
+      },
+      "verify_result_truncated": {
+        "type": "boolean",
+        "description": "True when the document was over 64 KB and its lists were cut to fit: read console_url for all of it."
+      },
+      "verify_result_omitted": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991,
+        "description": "How many controls were left out."
+      },
+      "console_url": {
+        "description": "The plan job's console page, with the whole report. Null when nothing was left out.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "plan_sha256": {
+        "description": "Null until the plan has a verify receipt.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "output_keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "iac_engine": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "requested": {
+                "type": "string"
+              },
+              "resolved": {
+                "type": "string"
+              },
+              "ran": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "pin",
+                      "version_file",
+                      "required_version",
+                      "default",
+                      "held",
+                      "plan"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "raised": {
+                "type": "boolean"
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": "string",
+                      "enum": [
+                        "warning",
+                        "notice"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "level",
+                    "message"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "requested",
+              "resolved",
+              "ran",
+              "step",
+              "reason",
+              "raised",
+              "warnings"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The OpenTofu engine this plan asked for, the one it ran, and why."
+      }
+    },
+    "required": [
+      "job_id",
+      "status",
+      "error",
+      "adds",
+      "changes",
+      "destroys",
+      "monthly_cost_delta",
+      "cost_unpriced_reason",
+      "verify_verdict",
+      "verify_result",
+      "verify_result_truncated",
+      "verify_result_omitted",
+      "console_url",
+      "plan_sha256",
+      "output_keys",
+      "iac_engine"
+    ]
+  }
+}
