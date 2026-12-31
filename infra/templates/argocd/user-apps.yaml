@@ -40,4 +40,72 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+---
+# ONE ARGO CD APPLICATION PER SERVICE (#10677).
+#
+# Alethia renders each service into its own directory under <apps_path>/alethia/services/<service>/
+# (packages/core/provisioner/manifests_gen.go), and this ApplicationSet turns each of those
+# directories into its own Application, `svc-<service>`, so one service can be synced, rolled back
+# and shown on its own. Project-wide objects that no single service owns (the keyless bootstrap Jobs,
+# the registry refresher, an object two services would both declare) live in
+# <apps_path>/alethia/shared/ and get the Application `apps-shared`. The root `apps` Application above
+# is NOT recursive (a directory Application reads only the files at the root of its path, Argo CD
+# user guide "Directory"), so it never sees the owned tree: the root stays the customer's.
+#
+# preserveResourcesOnDeletion: when a service directory disappears the ApplicationSet deletes that
+# service's Application, and this field keeps the controller from adding the resources finalizer,
+# so the running workload is left in place rather than deleted with it (Argo CD operator manual,
+# ApplicationSet "Application Deletion"). Removing a running workload is a decision for a person,
+# not a side effect of a directory going away; the deploy reports what it left running.
+#
+# The paths are the Go constants argocd.OwnedServicesDir / argocd.OwnedSharedDir joined onto the
+# validated apps_path (argocd.OwnedRepoPath); render_test.go asserts the two agree. Argo CD's own
+# placeholders are emitted LITERALLY (backtick-escaped) for Argo CD to evaluate.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: apps-services
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  generators:
+    - git:
+        repoURL: {{ .AppsDestinationRepo }}
+        revision: HEAD
+        directories:
+          - path: '{{ if .AppsPath }}{{ .AppsPath }}/{{ end }}alethia/services/*'
+        values:
+          unit: service
+    - git:
+        repoURL: {{ .AppsDestinationRepo }}
+        revision: HEAD
+        directories:
+          - path: '{{ if .AppsPath }}{{ .AppsPath }}/{{ end }}alethia/shared'
+        values:
+          unit: shared
+  template:
+    metadata:
+      name: '{{ `{{ if eq .values.unit "shared" }}apps-shared{{ else }}svc-{{ .path.basename }}{{ end }}` }}'
+      labels:
+        alethia.io/apps-unit: '{{ `{{ .values.unit }}` }}'
+        {{- range $k, $v := .Labels }}
+        {{ $k }}: "{{ $v }}"
+        {{- end }}
+    spec:
+      project: apps
+      source:
+        repoURL: {{ .AppsDestinationRepo }}
+        targetRevision: HEAD
+        path: '{{ `{{ .path.path }}` }}'
+      destination:
+        server: https://kubernetes.default.svc
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
 {{- end }}
