@@ -17,8 +17,14 @@ const DISPLAY_NAMES: Readonly<Record<CloudProviderSlug, string>> = {
 	alibaba: "Alibaba Cloud",
 };
 
-/** The clouds in the order a list of them is drawn: the approved designs' order. */
-export const CLOUD_DISPLAY_ORDER: readonly CloudProviderSlug[] = ["aws", "azure", "gcp", "hetzner", "alibaba"];
+/** Where each cloud sits when a list of them is drawn: the approved designs' order. */
+const DISPLAY_RANK: Readonly<Record<CloudProviderSlug, number>> = {
+	aws: 0,
+	azure: 1,
+	gcp: 2,
+	hetzner: 3,
+	alibaba: 4,
+};
 
 /** The name a person reads for a cloud ("Google Cloud", not "GCP" or "Google Cloud Platform"). */
 export function cloudDisplayName(slug: CloudProviderSlug): string {
@@ -31,7 +37,7 @@ export function cloudDisplayNameOf(slug: string): string | undefined {
 	return Object.hasOwn(byString, slug) ? byString[slug] : undefined;
 }
 
-/** Sorts clouds into {@link CLOUD_DISPLAY_ORDER}. */
+/** Sorts clouds into the approved designs' order (AWS, Azure, Google Cloud, Hetzner, Alibaba Cloud). */
 export function byCloudDisplayOrder(a: CloudProviderSlug, b: CloudProviderSlug): number {
-	return CLOUD_DISPLAY_ORDER.indexOf(a) - CLOUD_DISPLAY_ORDER.indexOf(b);
+	return DISPLAY_RANK[a] - DISPLAY_RANK[b];
 }
