@@ -246,7 +246,12 @@ describe("AgentPolicyPage — Proposed (on, Enterprise, a manager)", () => {
 		fireEvent.click(within(dialog).getByRole("button", { name: "Turn off agent access" }));
 		expect((await within(dialog).findByRole("alert")).textContent).toContain("Only someone with Manage agents can do this.");
 		expect(screen.getByRole("alertdialog")).toBeTruthy();
-		await waitFor(() => expect(switchNamed("Let agents work in Acme Cloud").getAttribute("aria-checked")).toBe("true"));
+		// The page behind the open dialog is inert (aria-hidden), so the switch is found with `hidden`.
+		await waitFor(() =>
+			expect(screen.getByRole("switch", { name: "Let agents work in Acme Cloud", hidden: true }).getAttribute("aria-checked")).toBe(
+				"true",
+			),
+		);
 	});
 
 	it("cancelling the confirmation changes nothing", async () => {

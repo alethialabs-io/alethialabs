@@ -186,7 +186,7 @@ entries:
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/i18n/messages/en/agent.json
     phrase: "team"
-    count: 3
+    count: 2
     reason: "the Teams object as a share target, and teams across time zones: people, not tenancy"
   - file: apps/console/i18n/messages/en/agent.json
     phrase: "workspace"

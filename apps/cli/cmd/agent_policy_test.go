@@ -6,12 +6,16 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/clierr"
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/utils/ui"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
+	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
 // fakeAgentPolicy answers `agent policy`'s one read.
@@ -120,6 +124,12 @@ func TestAgentPolicy(t *testing.T) {
 }
 
 func TestAgentPolicy_Words(t *testing.T) {
+	if apOnOff(true) != "On" || apOnOff(false) != "Off" {
+		t.Errorf("apOnOff = %q/%q", apOnOff(true), apOnOff(false))
+	}
+	if apEnterpriseControls(true) != "Included in the plan" || apEnterpriseControls(false) != "Not in this plan" {
+		t.Errorf("apEnterpriseControls = %q/%q", apEnterpriseControls(true), apEnterpriseControls(false))
+	}
 	for minutes, want := range map[int]string{15: "15 min", 30: "30 min", 60: "1 hour", 240: "4 hours", 1440: "24 hours", 90: "90 min"} {
 		if got := apRequestLifetime(minutes); got != want {
 			t.Errorf("apRequestLifetime(%d) = %q, want %q", minutes, got, want)
@@ -153,4 +163,61 @@ func TestAgentPolicy_IsReadOnly(t *testing.T) {
 	if agentPolicyCmd.LocalFlags().HasFlags() {
 		t.Error("agent policy has flags of its own; it only reads")
 	}
+}
+
+// The command end to end: signed in, it reads GET /api/cli/agent-policy and prints the record;
+// refused, it exits with the refusal; signed out, it never asks.
+func TestAgentPolicyCmd_EndToEnd(t *testing.T) {
+	e := &approvalsEnv{t: t, status: http.StatusOK}
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		if e.status != http.StatusOK {
+			w.WriteHeader(e.status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "Forbidden"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"policy": map[string]any{
+			"organization": "Acme Cloud", "agent_access_enabled": false, "agents_kept_off_production": true,
+			"approval_ttl_minutes": 60, "enterprise_controls": false, "can_manage": false,
+			"managed_by": map[string]any{"names": []string{"Dana Okoye"}, "more": 0},
+			"updated_at": nil, "updated_by": nil,
+		}})
+	}))
+	t.Cleanup(srv.Close)
+	credsPath := isolatedHome(t)
+	t.Setenv("ALETHIA_WEB_ORIGIN", srv.URL)
+	t.Setenv("ALETHIA_NO_UPDATE_CHECK", "1")
+
+	t.Run("signed out: exits without asking", func(t *testing.T) {
+		_, _, code := e.run("agent", "policy", "--no-input")
+		if code == 0 || len(paths) != 0 {
+			t.Errorf("exit %d, requests %v", code, paths)
+		}
+	})
+
+	if err := saveCredentials(credsPath, types.ExchangeResponse{AccessToken: makeToken(t, time.Now().Add(time.Hour)), RefreshToken: "r"}); err != nil {
+		t.Fatalf("saveCredentials: %v", err)
+	}
+
+	t.Run("signed in: the record", func(t *testing.T) {
+		out, errOut, code := e.run("agents", "policy", "--no-input", "-o", "json")
+		if code != 0 {
+			t.Fatalf("exit %d\n%s", code, errOut)
+		}
+		if paths[len(paths)-1] != "GET /api/cli/agent-policy" {
+			t.Errorf("asked %v", paths)
+		}
+		if !strings.Contains(out, `"organization": "Acme Cloud"`) || !strings.Contains(out, `"can_manage": false`) {
+			t.Errorf("json = %s", out)
+		}
+	})
+
+	t.Run("refused: a non-zero exit", func(t *testing.T) {
+		e.status = http.StatusForbidden
+		_, _, code := e.run("agent", "policy", "--no-input")
+		if code == 0 {
+			t.Error("a refusal exited 0")
+		}
+	})
 }

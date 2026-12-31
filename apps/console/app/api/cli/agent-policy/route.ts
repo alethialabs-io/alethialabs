@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { NextResponse } from "next/server";
-import { UnauthorizedError } from "@/lib/auth/errors";
 import { authorizeCli } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
 import { cliJson } from "@/lib/cli/respond";
@@ -30,9 +29,6 @@ export async function GET(req: Request) {
 	} catch (err: unknown) {
 		if (err instanceof ForbiddenError) {
 			return NextResponse.json({ error: "You don't have permission to do that.", code: "forbidden" }, { status: 403 });
-		}
-		if (err instanceof UnauthorizedError) {
-			return NextResponse.json({ error: "Sign in again: run `alethia login`." }, { status: 401 });
 		}
 		log.error("cli/agent-policy: request failed", { err_name: err instanceof Error ? err.name : typeof err });
 		return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
