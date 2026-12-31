@@ -2,12 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
+import { PageToolbar } from "@repo/ui/page-toolbar";
 import { Skeleton } from "@repo/ui/skeleton";
+import { useTranslations } from "next-intl";
 
-/** The service tokens route's instant skeleton: the one toolbar row (search, Status, Create token) and three table rows. */
+/**
+ * The service tokens route's instant skeleton: the page's description line, which is known before
+ * any read (so it is the real text, and nothing moves when the page lands), the one toolbar row
+ * (search, Status, Create token) and three table rows.
+ */
 export function TokensSkeleton() {
+	const t = useTranslations("settings.tokens");
 	return (
 		<div className="space-y-6" aria-busy="true" aria-label="Loading service tokens">
+			<PageToolbar description={t("description")} />
 			<ListToolbarSkeleton facets={1} actions={1} />
 			<div className="rounded-sm border border-border">
 				{[0, 1, 2].map((row) => (

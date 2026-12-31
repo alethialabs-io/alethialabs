@@ -2,16 +2,27 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The service tokens list's two renderings of one row (AGT-L2 design §4): the desktop table's
-// columns, and the phone's stacked item with the same fields. Both read the row the keyset page
-// carries; neither holds state.
+// The service tokens list's two renderings of one row (AGT-L2 design §4; org settings design
+// 2026-12-31, Δ2–Δ4): the desktop table's columns, and the phone's stacked item with the same fields.
+// The prefix sits under the name (it only tells two tokens apart), each row says when it expires, and
+// Edit and Revoke live in the row's menu. Both read the row the keyset page carries; neither holds state.
 
 import type { ColumnDef } from "@tanstack/react-table";
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { ServiceTokenListItem } from "@/lib/queries/service-tokens";
+import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@repo/ui/dropdown-menu";
 import { StatusBadge } from "@repo/ui/status-badge";
+import { MoreHorizontal } from "lucide-react";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { scopeWords, TOKEN_STATUS } from "./token-vocab";
 import { useRelativeTime } from "@/components/time/relative-time";
 
@@ -54,19 +65,60 @@ function LastUsedCell({ token }: { token: ServiceTokenListItem }) {
 	return <>{lastUsed(token, t, rel)}</>;
 }
 
-/** The Edit and Revoke buttons, for an active token only: a revoked or expired one has nothing to change. */
+/**
+ * The row's menu: Edit, then Revoke behind a rule, for an active token only — a revoked or expired one
+ * has nothing to change, so its row has no menu (as before the redesign).
+ */
 function RowActions({ token, actions }: { token: ServiceTokenListItem; actions: TokenRowActions }) {
 	const t = useTranslations("settings.tokens");
 	if (token.status !== "active") return null;
 	return (
-		<div className="flex flex-nowrap justify-end gap-1">
-			<Button type="button" variant="ghost" size="sm" onClick={() => actions.onEdit(token)} aria-label={t("editLabel", { name: token.name })}>
-				{t("edit")}
-			</Button>
-			<Button type="button" variant="ghost" size="sm" onClick={() => actions.onRevoke(token)} aria-label={t("revokeLabel", { name: token.name })}>
-				{t("revoke")}
-			</Button>
+		<div className="flex justify-end">
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					render={
+						<Button variant="ghost" size="icon-sm" aria-label={t("rowMenuLabel", { name: token.name })}>
+							<MoreHorizontal aria-hidden />
+						</Button>
+					}
+				/>
+				<DropdownMenuContent align="end" className="min-w-40">
+					<DropdownMenuItem onSelect={() => actions.onEdit(token)}>{t("edit")}</DropdownMenuItem>
+					<DropdownMenuSeparator />
+					<DropdownMenuItem variant="destructive" onSelect={() => actions.onRevoke(token)}>
+						{t("revoke")}
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
 		</div>
+	);
+}
+
+/**
+ * When the token stops working: its expiry date, or "Never". The date is rendered in UTC, which reads
+ * no clock, so the server's render and the browser's agree; a revoked token keeps the expiry it had.
+ */
+export function useExpiresText(): (token: Pick<ServiceTokenListItem, "expiresAt">) => string {
+	const t = useTranslations("settings.tokens");
+	const locale = useFormatLocale();
+	return (token) => (token.expiresAt ? formatDate(token.expiresAt, "date", "UTC", locale) : t("never"));
+}
+
+/** The "Expires" cell. */
+function ExpiresCell({ token }: { token: ServiceTokenListItem }) {
+	const expires = useExpiresText();
+	return <span className="whitespace-nowrap text-text-secondary">{expires(token)}</span>;
+}
+
+/** The token's name, with its prefix under it in mono: the prefix tells two tokens apart, nothing more. */
+function NameCell({ token }: { token: ServiceTokenListItem }) {
+	return (
+		<span className="grid min-w-0 gap-0.5">
+			<span className="whitespace-normal break-words font-medium text-text-primary">{token.name}</span>
+			<span className="block max-w-44 truncate font-mono text-ui-xs text-text-tertiary" title={`${token.tokenPrefix}…`}>
+				{token.tokenPrefix}…
+			</span>
+		</span>
 	);
 }
 
@@ -87,9 +139,9 @@ function AutoApproveCell({ token }: { token: ServiceTokenListItem }) {
 
 /**
  * Lets a cell's text wrap. Table cells default to `whitespace-nowrap` and the table's wrapper clips
- * its overflow, so with eight columns the widest text pushed the Edit and Revoke buttons past the
- * clipped edge at a laptop width: they rendered but could not be clicked. The free-text columns
- * wrap instead, so the table fits its container.
+ * its overflow, so the widest text once pushed the row's actions past the clipped edge at a laptop
+ * width: they rendered but could not be clicked (#7713). The free-text columns wrap instead, so the
+ * table fits its container; the headers stay on one line.
  */
 function Wraps({ children }: { children: ReactNode }) {
 	return <span className="whitespace-normal">{children}</span>;
@@ -101,28 +153,16 @@ export function buildTokenColumns(
 	t: TokensT,
 ): ColumnDef<ServiceTokenListItem>[] {
 	return [
-		{
-			id: "name",
-			header: t("columns.name"),
-			cell: ({ row }) => <span className="whitespace-normal break-words font-medium text-text-primary">{row.original.name}</span>,
-		},
-		{
-			id: "token",
-			header: t("columns.token"),
-			cell: ({ row }) => <span className="font-mono text-ui-sm text-text-secondary">{row.original.tokenPrefix}…</span>,
-		},
+		{ id: "name", header: t("columns.name"), cell: ({ row }) => <NameCell token={row.original} /> },
 		{ id: "scopes", header: t("columns.scopes"), cell: ({ row }) => <Wraps>{scopesPhrase(row.original, t)}</Wraps> },
 		{ id: "projects", header: t("columns.projects"), cell: ({ row }) => <Wraps>{projectsPhrase(row.original, t)}</Wraps> },
-		{
-			id: "autoApprove",
-			header: () => <Wraps>{t("columns.autoApprove")}</Wraps>,
-			cell: ({ row }) => <AutoApproveCell token={row.original} />,
-		},
+		{ id: "autoApprove", header: t("columns.autoApprove"), cell: ({ row }) => <AutoApproveCell token={row.original} /> },
 		{
 			id: "lastUsed",
 			header: t("columns.lastUsed"),
-			cell: ({ row }) => <span className="text-text-secondary"><LastUsedCell token={row.original} /></span>,
+			cell: ({ row }) => <span className="whitespace-nowrap text-text-secondary"><LastUsedCell token={row.original} /></span>,
 		},
+		{ id: "expires", header: t("columns.expires"), cell: ({ row }) => <ExpiresCell token={row.original} /> },
 		{ id: "status", header: t("columns.status"), cell: ({ row }) => <TokenStatus token={row.original} /> },
 		{
 			id: "actions",
@@ -136,13 +176,17 @@ export function buildTokenColumns(
 export function TokenStackedList({ rows, actions }: { rows: readonly ServiceTokenListItem[]; actions: TokenRowActions }) {
 	const t = useTranslations("settings.tokens");
 	const rel = useRelativeTime();
+	const expires = useExpiresText();
 	return (
 		<ul aria-label={t("listLabel")} className="divide-y divide-border rounded-sm border border-border">
 			{rows.map((token) => (
 				<li key={token.id} className="grid gap-1 px-3 py-3 text-ui-sm">
 					<div className="flex items-center justify-between gap-2">
 						<span className="truncate text-ui-md font-medium text-text-primary">{token.name}</span>
-						<TokenStatus token={token} />
+						<span className="flex shrink-0 items-center gap-1">
+							<TokenStatus token={token} />
+							<RowActions token={token} actions={actions} />
+						</span>
 					</div>
 					<span className="font-mono text-text-secondary">{token.tokenPrefix}…</span>
 					<span className="text-text-secondary">
@@ -155,8 +199,9 @@ export function TokenStackedList({ rows, actions }: { rows: readonly ServiceToke
 								: t("noneLower"),
 						})}
 					</span>
-					<span className="text-text-tertiary">{t("stackedLastUsed", { when: lastUsed(token, t, rel) })}</span>
-					<RowActions token={token} actions={actions} />
+					<span className="text-text-tertiary">
+						{t("stackedLastUsed", { when: lastUsed(token, t, rel) })} · {t("stackedExpires", { when: expires(token) })}
+					</span>
 				</li>
 			))}
 		</ul>
