@@ -48,9 +48,10 @@ func TestPlanAppsMigration_StepOrder(t *testing.T) {
 	if len(pos[StepPush]) != 1 {
 		t.Fatalf("the repository change must be pushed exactly once, got %d", len(pos[StepPush]))
 	}
-	if !(last(StepPin) < first(StepPush) && first(StepPush) < first(StepRefresh) &&
+	inOrder := last(StepPin) < first(StepPush) && first(StepPush) < first(StepRefresh) &&
 		first(StepRefresh) < first(StepAwaitAdoption) && first(StepAwaitAdoption) < first(StepUnpin) &&
-		last(StepUnpin) < first(StepReleaseAppsPrune)) {
+		last(StepUnpin) < first(StepReleaseAppsPrune)
+	if !inOrder {
 		t.Errorf("steps out of order: %v", kinds(steps))
 	}
 	if last(StepReleaseAppsPrune) != len(steps)-1 {

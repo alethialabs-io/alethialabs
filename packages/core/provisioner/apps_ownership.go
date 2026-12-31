@@ -450,7 +450,7 @@ func classifyAppsDir(appsDir string, legacyNames map[string]bool) (repoState, []
 	var foreign []string
 	for _, e := range entries {
 		n := strings.ToLower(e.Name())
-		if e.IsDir() || !(strings.HasSuffix(n, ".yaml") || strings.HasSuffix(n, ".yml")) {
+		if e.IsDir() || (!strings.HasSuffix(n, ".yaml") && !strings.HasSuffix(n, ".yml")) {
 			continue
 		}
 		b, rerr := os.ReadFile(filepath.Join(appsDir, e.Name()))
