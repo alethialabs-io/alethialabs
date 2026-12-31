@@ -7,6 +7,7 @@ import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatDuration } from "@repo/format";
+import { ConnectorIcon } from "@/components/connectors/connector-icon";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 
 import { startRepoScan } from "@/app/server/actions/scanner";
@@ -55,6 +56,20 @@ export function rowRef(repo: ImportedRepo, scan: RepoScan | undefined): string {
 export function rowLabel(repo: ImportedRepo, unnamed: string, scan?: RepoScan): string {
 	const url = rowRepoUrl(repo, scan);
 	return url ? repoLabel(url) : unnamed;
+}
+
+/** The git host's mark for a repository URL: GitHub's, GitLab's or Bitbucket's; null for another host. */
+export function hostMark(url: string): { src: string; name: string } | null {
+	let host = "";
+	try {
+		host = new URL(url).hostname.toLowerCase();
+	} catch {
+		return null;
+	}
+	if (host === "github.com") return { src: "/icons/github/GitHub_Invertocat_Black.png", name: "GitHub" };
+	if (host === "gitlab.com") return { src: "/icons/gitlab/gitlab-32x32.png", name: "GitLab" };
+	if (host === "bitbucket.org") return { src: "/icons/bitbucket/bitbucket-tile-light.svg", name: "Bitbucket" };
+	return null;
 }
 
 /** The reads a new scan changes: the shell's job feed and the jobs lists. */
@@ -110,7 +125,18 @@ function listPaths(paths: readonly string[], locale: string): string {
 }
 
 /** The line under a row's name: what its scan is doing, in a sentence. */
-function RowDetail({ scan, now, orgSlug }: { scan: RepoScan; now: number; orgSlug: string }) {
+function RowDetail({
+	scan,
+	now,
+	orgSlug,
+	proposed,
+}: {
+	scan: RepoScan;
+	now: number;
+	orgSlug: string;
+	/** The components the proposal shows for this row's scan, when the table is this row's alone. */
+	proposed: number | null;
+}) {
 	const t: ReposT = useTranslations("projects.create.repos");
 	const locale = useFormatLocale();
 	switch (scan.status) {
@@ -133,9 +159,12 @@ function RowDetail({ scan, now, orgSlug }: { scan: RepoScan; now: number; orgSlu
 			if (scan.services && scan.services.length >= 2) {
 				return t("detail.monorepo", { count: scan.services.length, paths: listPaths(scan.services, locale) });
 			}
-			return typeof scan.seconds === "number"
+			if (typeof scan.seconds !== "number") {
+				return proposed === null ? t("detail.scanned") : t("detail.scannedProposed", { count: proposed });
+			}
+			return proposed === null
 				? t("detail.scannedIn", { elapsed: formatDuration(scan.seconds * 1000, locale) })
-				: t("detail.scanned");
+				: t("detail.scannedInProposed", { elapsed: formatDuration(scan.seconds * 1000, locale), count: proposed });
 		case "FAILED":
 			if (scan.reason) return t("detail.stopped", { reason: scan.reason.replace(/[.\s]+$/, "") });
 			// A job that SUCCEEDED but left no result is a failed scan too; "did not finish (success)"
@@ -223,6 +252,8 @@ export function RepoList({
 	const linked = useLinkedGitProviders();
 	const now = useSecondTick(repos.some((r) => scans.get(r.scanJobId)?.status === "SCANNING"));
 	const [picked, setPicked] = useState<string | undefined>(undefined);
+	// Once a repository is in, the list closes to its rows and "Add another repository" opens it again.
+	const [adding, setAdding] = useState(false);
 	const [refusal, setRefusal] = useState<string | null>(null);
 	// Scans started from this page since it read the allowance: the count goes down as they start.
 	const [started, setStarted] = useState(0);
@@ -245,6 +276,7 @@ export function RepoList({
 		onEntitlement: (_feature, message) => setRefusal(message),
 		onSuccess: ({ jobId }, variables) => {
 			setPicked(undefined);
+			setAdding(false);
 			setStarted((n) => n + 1);
 			onAdd({ repoUrl: variables.repoUrl, ref: variables.ref ?? "", scanJobId: jobId });
 		},
@@ -287,39 +319,46 @@ export function RepoList({
 			return status === "FAILED" || status === "NOT_FOUND";
 		});
 
+	const pickerOpen = repos.length === 0 || adding;
+	// One repository's table is that repository's: its row says how many components it proposed. With
+	// several, the merged table counts them once (a database two of them need is one row).
+	const proposed = repos.length === 1 && found ? found.rows.length : null;
+
 	return (
 		<div className="space-y-3" data-testid="repo-list">
 			{repos.length > 0 ? (
 				<div className="border border-border bg-card">
-				<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-					<span className="vx-eyebrow text-muted-foreground">{t("heading")}</span>
-					<span className="text-ui-sm text-muted-foreground">{t("subheading")}</span>
-				</div>
-				<ul aria-label={t("heading")} className="border-t border-border">
+				<ul aria-label={t("heading")}>
 					{repos.map((repo) => {
 						const scan: RepoScan = scans.get(repo.scanJobId) ?? { status: "SCANNING", jobStatus: null };
 						const label = rowLabel(repo, t("unnamed"), scan);
 						const repoUrl = rowRepoUrl(repo, scan);
 						const ref = rowRef(repo, scan);
 						const failed = scan.status === "FAILED";
+						const mark = repoUrl ? hostMark(repoUrl) : null;
 						return (
 							<li
 								key={repo.scanJobId}
 								data-list-item=""
-								className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-2 first:border-t-0"
+								className="flex min-h-12 items-start gap-3 border-t border-border px-3 py-2 first:border-t-0"
 							>
-								<span className="w-24 shrink-0">
-									<RowState scan={scan} />
+								<span className="mt-0.5 flex size-5 shrink-0 items-center justify-center">
+									{mark ? <ConnectorIcon src={mark.src} name={mark.name} size={18} /> : null}
 								</span>
-								<span className="min-w-0 truncate font-mono text-ui-md text-foreground">{label}</span>
-								<span className="font-mono text-ui-sm text-muted-foreground">{ref || t("defaultBranch")}</span>
-								<span
-									role={failed || scan.status === "NOT_FOUND" ? "alert" : undefined}
-									className="min-w-0 basis-full text-ui-sm text-muted-foreground sm:flex-1 sm:basis-auto"
-								>
-									<RowDetail scan={scan} now={now} orgSlug={orgSlug} />
+								<span className="flex min-w-0 flex-1 flex-col gap-1">
+									<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+										<span className="min-w-0 truncate font-mono text-ui-md text-foreground">{label}</span>
+										<span className="font-mono text-ui-sm text-muted-foreground">{ref || t("defaultBranch")}</span>
+										<RowState scan={scan} />
+									</span>
+									<span
+										role={failed || scan.status === "NOT_FOUND" ? "alert" : undefined}
+										className="text-ui-sm text-muted-foreground"
+									>
+										<RowDetail scan={scan} now={now} orgSlug={orgSlug} proposed={proposed} />
+									</span>
 								</span>
-								<span className="ml-auto flex items-center gap-1">
+								<span className="flex shrink-0 items-center gap-1">
 									{failed && repoUrl ? (
 										<Button
 											type="button"
@@ -358,22 +397,34 @@ export function RepoList({
 				{found && found.rows.length > 0 ? (
 					<div className="border-t border-border">
 						<FoundTable rows={found.rows} pricing={found.pricing} />
-						<p className="border-t border-border px-3 py-2 text-ui-sm text-muted-foreground">{t("found.note")}</p>
 					</div>
 				) : null}
+				{pickerOpen ? null : (
+					<div className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border px-3 py-2">
+						<Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => setAdding(true)}>
+							<Plus aria-hidden="true" />
+							{t("addAnother")}
+						</Button>
+						{found && found.rows.length > 0 ? (
+							<span className="text-ui-sm text-muted-foreground">{t("found.note")}</span>
+						) : null}
+					</div>
+				)}
 				</div>
 			) : null}
 
 			<div className="space-y-2">
-				<RepoPicker
-					providerAvailability={providerAvailability}
-					linkedProviders={linked.data}
-					onImport={addRepository}
-					onManualAdd={(url) => addRepository(url, "")}
-					allowance={allowance}
-					onUseTemplate={onUseTemplate}
-					busy={pending || add.isPending}
-				/>
+				{pickerOpen ? (
+					<RepoPicker
+						providerAvailability={providerAvailability}
+						linkedProviders={linked.data}
+						onImport={addRepository}
+						onManualAdd={(url) => addRepository(url, "")}
+						allowance={allowance}
+						onUseTemplate={onUseTemplate}
+						busy={pending || add.isPending}
+					/>
+				) : null}
 				{add.isPending ? (
 					<p role="status" className="flex items-center gap-2 text-ui-sm text-muted-foreground">
 						<Plus aria-hidden="true" className="size-3.5" />
