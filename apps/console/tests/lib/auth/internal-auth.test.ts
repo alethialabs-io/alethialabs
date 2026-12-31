@@ -64,7 +64,7 @@ describe("isInternalAuthorized", () => {
 	// backed up by timingSafeStrEqual's own `!b` guard: with the secret unset, the template
 	// `Bearer ${secret}` interpolates to the literal — and TRUTHY — string "Bearer undefined",
 	// which timingSafeStrEqual would happily compare as a real expected value. Drop the guard
-	// and `Authorization: Bearer undefined` AUTHORIZES every cron/cloud-events route. The
+	// and `Authorization: Bearer undefined` AUTHORIZES every cron route. The
 	// generic "Bearer anything" cases above do NOT catch that (the mutant survives them), so
 	// pin the exact interpolation.
 	it("fail-closed: the literal interpolation of an unset secret must not authorize", () => {
