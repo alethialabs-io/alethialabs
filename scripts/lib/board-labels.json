@@ -88,6 +88,9 @@
 		{ "name": "wave:beta-release", "kind": "wave", "color": "0052cc", "description": "beta 2027-01-31: release readiness, billing go-live, operations" },
 		{ "name": "wave:beta-exercise", "kind": "wave", "color": "0052cc", "description": "beta 2027-01-31: the product exercise (PX) — every surface and state machine exercised and measured" },
 		{ "name": "wave:beta-legal", "kind": "wave", "color": "0052cc", "description": "beta 2027-01-31: legal set — terms, privacy, data export, records of processing" },
+		{ "name": "wave:beta-w0", "kind": "wave", "color": "0e8a16", "description": "final beta wave 0: truth, safety and the seams" },
+		{ "name": "wave:beta-w1", "kind": "wave", "color": "0e8a16", "description": "final beta wave 1: the app really runs, ship on push, agent surface" },
+		{ "name": "wave:beta-w2", "kind": "wave", "color": "0e8a16", "description": "final beta wave 2: day 2 and the team, previews, Hetzner HA" },
 
 		{ "name": "lane:schema", "kind": "lane", "color": "5319e7", "description": "file-ownership lane: schema" },
 		{ "name": "lane:server", "kind": "lane", "color": "5319e7", "description": "file-ownership lane: server" },
