@@ -101,6 +101,26 @@ describe("QuickRangeFilter", () => {
 
 	// 2026-12-31 Activity design, Δ1: ONE range control. "Custom range…" ends the preset list and
 	// turns the same popover into the precise picker, so no calendar button sits beside it.
+	it("offers an unbounded first entry that reports itself and closes the popover", async () => {
+		const user = userEvent.setup();
+		const onSelect = vi.fn();
+		const onChange = vi.fn();
+		render(
+			<QuickRangeFilter
+				label="Last 7 days"
+				value={presetRange("7d")}
+				onChange={onChange}
+				unbounded={{ label: "All time", onSelect }}
+			/>,
+		);
+		await user.click(screen.getByRole("button", { name: /last 7 days/i }));
+		expect(screen.getByRole("button", { name: "All time" })).toHaveAttribute("aria-pressed", "false");
+		await user.click(screen.getByRole("button", { name: "All time" }));
+		expect(onSelect).toHaveBeenCalledTimes(1);
+		expect(onChange).not.toHaveBeenCalled();
+		await waitFor(() => expect(screen.queryByRole("button", { name: "All time" })).not.toBeInTheDocument());
+	});
+
 	describe("custom range", () => {
 		/** Renders the filter with a custom entry and opens it. */
 		async function openCustom(user: ReturnType<typeof userEvent.setup>, active = false) {

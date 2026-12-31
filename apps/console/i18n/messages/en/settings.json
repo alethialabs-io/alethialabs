@@ -38,7 +38,7 @@
 		"rangePresets": "Presets",
 		"today": "Today",
 		"yesterday": "Yesterday",
-		"readerNotice": "<strong>You can read the activity log.</strong> {names} can export it and manage streaming.",
+		"readerNotice": "<strong>You can read the activity log.</strong> {names} {count, plural, one {can} other {can}} export it and manage streaming.",
 		"readerNoticeAsk": "<strong>You can read the activity log.</strong> An owner or an admin can export it and manage streaming.",
 		"readerNoticeMore": "{count, plural, one {# other} other {# others}}",
 		"groups": {

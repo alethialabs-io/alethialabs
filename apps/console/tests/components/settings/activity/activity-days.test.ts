@@ -63,7 +63,9 @@ describe("groupByDay", () => {
 			locale: "bg-BG",
 			words: { today: "Днес", yesterday: "Вчера" },
 		});
-		expect(groups.map((g) => g.label)).toEqual(["Днес · чт, 31.12.", "Вчера · ср, 30.12."]);
+		// ICU builds differ on the abbreviated date's closing dot ("31.12" in CI, "31.12." on macOS).
+		const labels = groups.map((g) => g.label.replace(/\.$/, ""));
+		expect(labels).toEqual(["Днес · чт, 31.12", "Вчера · ср, 30.12"]);
 	});
 
 	it("keeps a day that comes back after another as its own bucket, in the order given", () => {
