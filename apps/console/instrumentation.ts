@@ -116,6 +116,10 @@ export async function register() {
 	// In-app alert-delivery retry sweep (self-hostable; no external cron).
 	const { startAlertScheduler } = await import("@/lib/alerts/scheduler");
 	startAlertScheduler();
+	// The alert delivery gate hears billing and entitlements-ledger changes (a staff switch-off
+	// included) and re-reads that organization at once, instead of up to a minute later.
+	const { listenForPlanChanges } = await import("@/lib/alerts/plan-gate");
+	listenForPlanChanges();
 	// In-app connection sweep: keeps cloud health + the asset-inventory baseline fresh and backfills
 	// never-synced connections (self-hostable; no external cron — the /api route stays for hosted).
 	const { startConnectionSweeper } = await import("@/lib/cloud-providers/sweep");

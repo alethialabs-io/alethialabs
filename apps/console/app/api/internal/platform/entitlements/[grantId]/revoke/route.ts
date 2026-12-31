@@ -15,7 +15,9 @@ const REFUSAL_STATUS = { not_found: 404, already_revoked: 409, notice_required: 
 
 /**
  * Body: `{ reason, ownerNotice? }` (`ownerNotice` is required when the grant is a switch-off: the
- * owners are told the feature is back). Answers `{ grant, ownersEmailed }`, or 400 / 404 / 409.
+ * owners are told the feature is back). Answers `{ grant, ownersEmailed, stillOff }`, or 400 / 404 /
+ * 409. A non-empty `stillOff` names the other switch-offs of the same feature still in force: the
+ * feature is still off, and the owners were NOT told it is back (`ownersEmailed` null).
  */
 export async function POST(req: Request, { params }: { params: Promise<{ grantId: string }> }): Promise<NextResponse> {
 	const body: unknown = await req.json().catch(() => null);
@@ -28,5 +30,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ grantId
 	}
 	const result = await revokeLedgerGrant(parsed.data, caller.email, new Date());
 	if (!result.ok) return fresh({ error: result.reason }, REFUSAL_STATUS[result.reason]);
-	return fresh({ grant: result.grant, ownersEmailed: result.ownersEmailed });
+	return fresh({ grant: result.grant, ownersEmailed: result.ownersEmailed, stillOff: result.stillOff });
 }

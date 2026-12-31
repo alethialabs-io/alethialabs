@@ -602,6 +602,7 @@ function LoadedPane({
 						jobId={job.id}
 						stream={log.state}
 						onReconnect={log.reconnect}
+						heldByIncident={job.held_by_incident}
 					/>
 				</TabsContent>
 				<TabsContent value="approval" className={cn("min-h-0 px-5 py-4", WORKSPACE_SCROLL)} data-jobs-reading="">

@@ -161,8 +161,8 @@ describe("the identity gate: no grant in force ⇒ exactly today's entitlements"
 });
 
 describe("the routed switches", () => {
-  it("are exactly teams and alerting", () => {
-    expect([...LEDGER_SWITCH_KEYS]).toEqual(["teams", "alerting"]);
+  it("are exactly teams, alerting and bring-your-own runners", () => {
+    expect([...LEDGER_SWITCH_KEYS]).toEqual(["teams", "alerting", "byoRunners"]);
   });
 
   it("are the same list the console's write path accepts (lib/entitlements/routed.ts)", () => {
@@ -180,9 +180,9 @@ describe("the routed switches", () => {
   it("include no protected feature, and none with a reader outside the resolver", () => {
     for (const key of PROTECTED_FEATURE_KEYS) expect(isLedgerSwitchKey(key)).toBe(false);
     expect(isLedgerSwitchKey("organizations")).toBe(false);
-    // The job claim admits bring-your-own runners in SQL from the plan; nothing reads managedPools.
-    expect(isLedgerSwitchKey("byoRunners")).toBe(false);
+    // Nothing reads managedPools. byoRunners is routed: the job claim reads the same grants in SQL.
     expect(isLedgerSwitchKey("managedPools")).toBe(false);
+    expect(isLedgerSwitchKey("byoRunners")).toBe(true);
     expect(isLedgerSwitchKey("runner.includedMinutes")).toBe(false);
   });
 });

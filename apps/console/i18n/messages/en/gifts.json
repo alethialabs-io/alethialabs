@@ -40,7 +40,7 @@
 		"readOnlyItems": {
 			"members": "Members other than the owner can view everything but can't change anything.",
 			"alerts": "Alert policies and other Pro settings are kept, view-only, and come back when you restore Pro.",
-			"runners": "Your own runners still plan and tear down. New deploys on them follow Hobby's limits."
+			"runners": "Your own runners still plan and tear down, unless Alethia pauses them during a security incident. New deploys on them follow Hobby's limits."
 		},
 		"dismiss": "Dismiss",
 		"readOnlyTitle": "Read-only on Hobby",

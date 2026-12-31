@@ -15,6 +15,7 @@
 
 import type { CloudAccountStatus, ConnectorGroup, ConnectorWithConnection } from "@/app/server/actions/connectors";
 import type { ConnectedAgent } from "@/lib/agents/grants";
+import { cloudDisplayNameOf } from "@/lib/cloud-providers/display-name";
 
 /**
  * The kinds of connection, in the order the list shows them. Registries and chart repositories are
@@ -133,23 +134,13 @@ function linkExpired(i: ConnectorWithConnection): boolean {
 	return i.token_health === "expired" || i.token_health === "refresh_failed";
 }
 
-/**
- * The short name a cloud's rows lead with (connectors redesign A: "AWS staging", "Azure prod"): the
- * catalogue's full name ("Amazon Web Services") pushed the account name — the part that tells two
- * rows apart — into truncation at 1280. The full name stays searchable (`ConnectionRow.fullTitle`).
- */
-const CLOUD_TITLE: Readonly<Record<string, string>> = {
-	aws: "AWS",
-	gcp: "Google Cloud",
-	azure: "Azure",
-	hetzner: "Hetzner",
-	alibaba: "Alibaba Cloud",
-};
 
 /** The rows one catalogue connector contributes: none when nothing is connected. */
 function connectorRows(i: ConnectorWithConnection): ConnectionRow[] {
 	const kind = connectionKindOf(i.group);
-	const short = i.category === "cloud" ? CLOUD_TITLE[i.slug] : undefined;
+	// The short name a cloud's rows lead with (connectors redesign A: "AWS staging"): the catalogue's
+	// full name pushed the account name into truncation at 1280. The full name stays searchable.
+	const short = i.category === "cloud" ? cloudDisplayNameOf(i.slug) : undefined;
 	const base = {
 		kind,
 		slug: i.slug,
