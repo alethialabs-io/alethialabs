@@ -4,7 +4,7 @@
 // The public documents an AI agent probes a site for, served by the console without a session:
 //
 //   /llms.txt              an index (https://llmstxt.org) pointing at the docs, MCP, CLI, API and pricing
-//   /AGENTS.md             how an agent works with this control plane
+//   /AGENTS.md             how an agent works with this deployment
 //   /.well-known/mcp.json  the MCP server card (server-card.ts)
 //
 // Before these existed the three paths fell through to the console's `/{org}` wildcard and
@@ -54,6 +54,18 @@ export function offeredCloudNames(): string[] {
 		.map((slug) => PROVIDERS[slug].name);
 }
 
+/**
+ * Clouds a newcomer can connect that public product copy does not name (founder ruling: the copy
+ * names AWS, Azure and Hetzner). Google Cloud keeps working, and the product's own output, such as
+ * the `catalog` tool's result, still lists it.
+ */
+const UNNAMED_IN_PUBLIC_COPY: ReadonlySet<string> = new Set([PROVIDERS.gcp.name]);
+
+/** The clouds these documents name: the offered ones, less those public copy does not name. */
+export function publicCopyCloudNames(): string[] {
+	return offeredCloudNames().filter((name) => !UNNAMED_IN_PUBLIC_COPY.has(name));
+}
+
 /** `a`, `a and b`, `a, b and c`. */
 function inProse(items: readonly string[]): string {
 	if (items.length <= 1) return items.join("");
@@ -84,7 +96,14 @@ export function renderRootLlmsTxt(origins: DiscoveryOrigins): string {
 	return `${[
 		"# Alethia",
 		"",
-		`> Alethia is a multi-cloud Kubernetes control plane: design infrastructure, review a verified plan, and apply it to ${inProse(offeredCloudNames())} through a runner. A person approves every apply and destroy.`,
+		"> Let your coding agent build your cloud. You approve every apply. Kubernetes in your own cloud account, from your repo. Only a person can apply. Each apply leaves a signed receipt.",
+		"",
+		`Alethia is a software product made by Alethia Labs, a software company. It is sold by subscription, with a free plan: Hobby is free, Pro is priced per seat, and Enterprise is sold by contract. Its core is open source under AGPL-3.0, and you can run it yourself. It works with ${inProse(publicCopyCloudNames())}.`,
+		"",
+		`- [Plans and pricing](${PUBLIC_SITE}/pricing)`,
+		`- [Sign up](${PUBLIC_SITE}/signup)`,
+		`- [Documentation](${DOCS})`,
+		`- [Source code on GitHub](${REGISTRY_LISTING.repository.url})`,
 		"",
 		`Read ${origins.origin}/AGENTS.md first: it says how an agent should work here.`,
 		"",
@@ -107,10 +126,6 @@ export function renderRootLlmsTxt(origins: DiscoveryOrigins): string {
 		"## API",
 		"",
 		`- OpenAPI 3.1 document: ${origins.origin}/api/openapi.json`,
-		"",
-		"## Pricing",
-		"",
-		`- [Plans and pricing](${PUBLIC_SITE}/pricing)`,
 	].join("\n")}\n`;
 }
 
@@ -127,7 +142,7 @@ export function renderAgentsMd(origins: DiscoveryOrigins): string {
 	return `${[
 		"# Alethia for AI agents",
 		"",
-		`Alethia designs, plans and runs cloud infrastructure on ${inProse(offeredCloudNames())}. An agent works with it in two ways, and in both it acts as the person who signed it in: it reaches only what that person's role allows.`,
+		`Alethia is a software product from Alethia Labs, sold by subscription with a free plan. It designs, plans and runs cloud infrastructure on ${inProse(publicCopyCloudNames())}; the \`catalog\` tool lists every cloud this deployment offers. An agent works with it in two ways, and in both it acts as the person who signed it in: it reaches only what that person's role allows.`,
 		"",
 		"## Connect",
 		"",

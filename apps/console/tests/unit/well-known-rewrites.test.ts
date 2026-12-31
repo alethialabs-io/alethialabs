@@ -96,12 +96,13 @@ describe("every other well-known path", () => {
 		for (const { index } of specific) expect(index).toBeLessThan(at);
 	});
 
-	it("routes the AI Catalog and the OpenAI domain challenge to their documents, before the fallback", async () => {
+	it("routes the AI Catalog, the OpenAI domain challenge and security.txt to their documents, before the fallback", async () => {
 		const rewrites = await beforeFileRewrites();
 		const at = rewrites.findIndex((rule) => rule.source === "/.well-known/:path*");
 		for (const rule of [
 			{ source: "/.well-known/ai-catalog.json", destination: "/api/agent-discovery/ai-catalog" },
 			{ source: "/.well-known/openai-apps-challenge", destination: "/api/agent-discovery/openai-apps-challenge" },
+			{ source: "/.well-known/security.txt", destination: "/api/agent-discovery/security.txt" },
 		]) {
 			expect(rewrites).toContainEqual(rule);
 			expect(rewrites.findIndex((r) => r.source === rule.source)).toBeLessThan(at);
