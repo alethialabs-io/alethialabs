@@ -3,27 +3,29 @@ SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# Paid go-live, January 2027: the runbook
+# Paid go-live: the runbook
 
 This runbook opens direct card sales of Pro on the hosted service. Alethia Labs is the seller and
 Stripe is the card processor (Payment Element, card only). The steps are in the order they run.
 
-The code lands now and the checkout opens by itself on the **first sale day**: 00:00 in Sofia on
-`DIRECT_SALE_OPENS_ON`, or on **2 January 2027** while that key is unset. Before that day every live
-card sale is refused (`sale_not_started`), whatever else the vault holds. So:
+**The paid launch is held.** Pro is not on sale and no date is announced (maintainer ruling,
+31 December 2026). There is **no default first sale day** in the code: a live card sale is refused
+until the vault names one in `DIRECT_SALE_OPENS_ON`, whatever else it holds (`sale_day_unset`). Once a
+day is set, the checkout opens by itself at 00:00 in Sofia on it, and is refused before then
+(`sale_not_started`). So:
 
-- **Now, and any day before the first sale day.** The code and every vault key can be in place. The
-  card checkout stays **closed**.
+- **Now, and while `DIRECT_SALE_OPENS_ON` is unset.** The code and every other vault key can be in
+  place. The card checkout stays **closed**, on every day.
 - **Once the maintainer says "go".** The maintainer confirms that the company preconditions for
-  opening sales are met (capital paid, IP pack signed). Only then is `STRIPE_CARD_CHECKOUT=1` written,
-  followed by a redeploy. It can be written before the first sale day: the date gate holds it.
+  opening sales are met. Only then is `STRIPE_CARD_CHECKOUT=1` written, and only then is a first sale
+  day chosen and written, each followed by a redeploy.
 - **The first sale day, 00:00 Sofia.** The checkout opens without a deploy. The console reads the
   clock on every request.
 
-**Moving the first sale day** is one vault key and a redeploy, never a code change:
-`DIRECT_SALE_OPENS_ON=<YYYY-MM-DD>`. Only the maintainer decides it. A value that is not a real day
-refuses every live sale; it never falls back to the default. The web site's pricing page has its own
-copy of the day (see "Known gaps").
+**Setting or moving the first sale day** is one vault key and a redeploy, never a code change:
+`DIRECT_SALE_OPENS_ON=<YYYY-MM-DD>`. Only the maintainer decides it. Unset or blank holds every live
+sale; a value that is not a real day refuses every live sale too (`sale_day_malformed`). The web
+site's pricing page has its own copy of the day (see "Known gaps").
 
 The e-shop number (RF0008781) is already published in `packages/legal/src/entity.ts`, so nothing
 else is a code change.
@@ -32,16 +34,16 @@ else is a code change.
 
 Every gate is read at runtime. None of them is a code flag that is flipped on the day.
 
-| Gate | Where | State until the first sale day |
+| Gate | Where | State while the launch is held |
 |---|---|---|
 | `STRIPE_CARD_CHECKOUT` is exactly `1` | `apps/console/lib/billing/provider/direct-card.ts` (`directCardCheckoutStatus`) | unset until the maintainer's "go"; may then be set ahead of the day |
-| Today's Sofia day is on or after the first sale day | same file (`directSaleOpensOn`, `directSaleStarted`): `DIRECT_SALE_OPENS_ON`, default `DEFAULT_DIRECT_SALE_OPENS_ON` = `2027-01-02` | not yet, so every live sale is refused (`sale_not_started`) |
+| A first sale day is set, and today's Sofia day is on or after it | same file (`directSaleOpensOnSetting`, `directSaleStarted`): `DIRECT_SALE_OPENS_ON`, with **no default** | unset, so every live sale is refused (`sale_day_unset`); a malformed value is `sale_day_malformed`, a day still ahead `sale_not_started` |
 | `NRA_ESHOP_NUMBER` has the right shape (1–10 letters, digits or `-`) | same file (`nraEshopNumber`) | `RF0008781`, already in the vault |
 | `NRA_ESHOP_NUMBER` equals `LEGAL_ENTITY.eShopRegistrationNumber` (the number the imprint shows) | same file (`nra_eshop_number_unpublished`) | equal |
 | `STRIPE_TAX_ENABLED` is exactly `true` | `apps/console/lib/billing/stripe-tax-switch.ts` | set after the Stripe live check (step 1) |
 | The buyer's market cell is open for a Stripe sale | `packages/legal/src/commerce.ts` (`directSaleCell`), asked by `apps/console/lib/billing/eligibility.ts` (`marketOpen`) only when every gate above passes | EU consumers, Bulgarian organizations, EU organizations with a VAT number, and organizations outside the EU |
 | The sales provider is Stripe | `BILLING_PROVIDER`, which defaults to `stripe` in `scripts/ci/deploy-console-assemble-env.sh` | `stripe` |
-| Sales are made as a VAT-registered supplier | `apps/console/lib/billing/seller-vat.ts` (`sellerVatRegistered`): the registration date (01.12.2026) has passed **and** a live sale is configured (the keys **and** the first sale day) | false, so an EU business with a VAT number is offered complimentary Early Access |
+| Sales are made as a VAT-registered supplier | `apps/console/lib/billing/seller-vat.ts` (`sellerVatRegistered`): the registration date (01.12.2026) has passed **and** a live sale is configured (the keys **and** a first sale day that is set and has come) | false, so an EU business with a VAT number is offered complimentary Early Access |
 
 The card-less Pro trial opens at the same moment as paid checkout. `trialSalesOpen` is
 `paidSalesOpen` (`apps/console/lib/billing/trial/index.ts`).
@@ -78,8 +80,8 @@ carries it.
 
 ## Step 1: now, deploy with the checkout closed
 
-1. **This PR lands now.** It is safe before the first sale day: the date gate refuses every live sale
-   until then. Mergify merges it into `dev`.
+1. **The code lands with the checkout closed.** With `DIRECT_SALE_OPENS_ON` unset the date gate
+   refuses every live sale. Mergify merges it into `dev`.
 2. **Check the Stripe live account.** Every line must pass:
 
    ```bash
@@ -116,18 +118,18 @@ carries it.
    ```
 
    `status` must show `RF0008781`, `true`, `STRIPE_CARD_CHECKOUT (unset)` and
-   `DIRECT_SALE_OPENS_ON (unset: 2027-01-02, the default)`. The number must be exactly
+   `DIRECT_SALE_OPENS_ON (unset: no live sale — there is no default day)`. The number must be exactly
    `LEGAL_ENTITY.eShopRegistrationNumber`, or the checkout stays closed (`nra_eshop_number_unpublished`).
 5. **Redeploy** with `gh workflow run deploy-console.yml --ref main`, and wait for it to go green.
 6. **Confirm it is still closed.** Sign in at `https://alethialabs.io` with an organization and open
    Upgrade to Pro. The sheet must say Pro is not on sale yet. Then open
    `https://alethialabs.io/imprint`. It must show the e-shop registration number.
 
-## Step 2: arm the switch, then the first sale day opens it
+## Step 2: arm the switch, set the first sale day, and that day opens it
 
-1. **Get the maintainer's go-ahead.** The maintainer confirms that the company preconditions for
-   opening sales are met. This cannot be checked from the repository. Do not go on without an
-   explicit "go". The go may come any day before the first sale day.
+1. **Get the maintainer's go-ahead and the day.** The maintainer confirms that the company
+   preconditions for opening sales are met and names the first sale day. This cannot be checked from
+   the repository. Do not go on without an explicit "go".
 2. **Arm the switch:**
 
    ```bash
@@ -136,11 +138,20 @@ carries it.
    gh workflow run deploy-console.yml --ref main
    ```
 
-   Wait for the deploy to go green. Before the first sale day, repeat step 1's item 6: the checkout
-   must still say Pro is not on sale (`sale_not_started`).
-3. **On the first sale day, after 00:00 Sofia,** open Upgrade to Pro. The checkout must now be
+   Wait for the deploy to go green, and repeat step 1's item 6: with no first sale day set, the
+   checkout must still say Pro is not on sale (`sale_day_unset`).
+3. **Set the first sale day** the maintainer named:
+
+   ```bash
+   bash scripts/ops/paid-golive-vault.sh set DIRECT_SALE_OPENS_ON=<YYYY-MM-DD> --dry-run
+   bash scripts/ops/paid-golive-vault.sh set DIRECT_SALE_OPENS_ON=<YYYY-MM-DD>
+   gh workflow run deploy-console.yml --ref main
+   ```
+
+   Before that day, the checkout must still say Pro is not on sale (`sale_not_started`).
+4. **On the first sale day, after 00:00 Sofia,** open Upgrade to Pro. The checkout must now be
    offered. No deploy is needed.
-4. **Smoke test: a real purchase, then a refund.** The maintainer does this on production, with a
+5. **Smoke test: a real purchase, then a refund.** The maintainer does this on production, with a
    real card:
    1. In an organization, open Upgrade to Pro. Declare yourself as an individual (consumer) with a
       billing address in Bulgaria. Tick the box that asks for the service to start now. A consumer
@@ -160,7 +171,7 @@ carries it.
       Billing. If the console refunds less, refund the rest in the Stripe dashboard. That also issues
       a credit note, through the `charge.refunded` webhook.
    6. The order and its refund go into January's e-shop report (Наредба Н-18 Прил. 38).
-5. **Check the other cells.** With a second organization, declare an organization in Germany with a
+6. **Check the other cells.** With a second organization, declare an organization in Germany with a
    VAT number. Checkout must now be offered (reverse charge). Until the first sale day it was routed
    to complimentary Early Access. Stop before paying.
 
@@ -174,8 +185,9 @@ gh workflow run deploy-console.yml --ref main
 ```
 
 New card sales are then refused (`card_checkout_disabled`), and the trial is no longer offered.
-Before the first sale day, `set DIRECT_SALE_OPENS_ON=<a later day>` and a redeploy also postpones the
-opening without disarming the switch. An EU
+Before the first sale day, `set DIRECT_SALE_OPENS_ON=<a later day>` (or `unset DIRECT_SALE_OPENS_ON`,
+which holds the launch with no day at all) and a redeploy also postpones the opening without disarming
+the switch. An EU
 business with a VAT number is routed back to complimentary Early Access.
 
 **Leave `NRA_ESHOP_NUMBER` and `STRIPE_TAX_ENABLED` set.** A subscription that already exists keeps
@@ -190,13 +202,13 @@ either. Close the checkout first if the bad code is on the payment path.
 **Refund a customer** with a consumer withdrawal in the console, or with a refund in the Stripe
 dashboard. Either one issues the credit note.
 
-## Known gaps on 2 January
+## Known gaps
 
-- **The web site's pricing page keeps its own copy of the first sale day.** Since web#86 it reads the
-  console's keys from the box `.env` (`apps/marketing/lib/billing/paid-availability.ts`), which this
-  PR now emits, but its day is the constant `DIRECT_SALE_OPENS_ON = "2027-01-02"` in that repo. If
-  the vault's `DIRECT_SALE_OPENS_ON` moves the day, the pricing page does not follow until the web
-  site reads the same key (this PR emits it into the same `.env`) or its constant is changed.
-- **`PAID_LAUNCH_ANNOUNCED_FOR`** (`packages/legal/src/launch.ts`) is `null`. Setting it to
-  `"2027-01-02"` would make every surface that reads the launch state say "available from 2 Jan 2027"
-  during December. That is a public promise, so only the maintainer decides it.
+- **The web site's pricing page keeps its own copy of the first sale day.** It reads the console's
+  keys from the box `.env` (`apps/marketing/lib/billing/paid-availability.ts` in the web repo), but
+  its day is a constant in that repo, not the vault's `DIRECT_SALE_OPENS_ON`. Until the web site reads
+  the same key (the deploy emits it into the same `.env`), an unset `DIRECT_SALE_OPENS_ON` does not
+  hold the pricing page: keep `STRIPE_CARD_CHECKOUT` unset while the launch is held.
+- **`PAID_LAUNCH_ANNOUNCED_FOR`** (`packages/legal/src/launch.ts`) is `null`, and stays `null` while
+  the launch is held. A date there makes every surface that reads the launch state say "available
+  from" that day. That is a public promise, so only the maintainer decides it.

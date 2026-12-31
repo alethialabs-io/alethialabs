@@ -9,7 +9,7 @@
 // `notFound()`, stress test R4); the resolved actor is bound for the reader (`runWithActor`); a
 // preset range is resolved on the server; and every procedure in the router is a GET read (R12).
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -21,7 +21,7 @@ const { currentActor, getJobsPage, hasAcceptedCurrentDocuments } = vi.hoisted(()
 vi.mock("@/lib/billing/eligibility", () => ({ hasAcceptedCurrentDocuments }));
 vi.mock("@/lib/authz/guard", () => ({ currentActor }));
 
-import { createORPCClient, isDefinedError } from "@orpc/client";
+import { createORPCClient, isDefinedError, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { RouterClient } from "@orpc/server";
 import { GET, POST } from "@/app/(private)/[org]/~/rpc/[[...rest]]/route";
@@ -29,6 +29,7 @@ import { getInjectedActor } from "@/lib/authz/actor-context";
 import { ForbiddenError } from "@/lib/authz/types";
 import { ActionRefusal } from "@/lib/actions/result";
 import { UnauthorizedError } from "@/lib/auth/errors";
+import { log, type Logger } from "@/lib/observability/log";
 import { jobsReaders } from "@/lib/rpc/procedures/jobs";
 import { router, type AppRouter } from "@/lib/rpc/router";
 
@@ -182,6 +183,55 @@ describe("a reader's refusal reaches the browser as a TYPED error, not an empty 
 		const error = await refusalOf(new Error("relation \"jobs\" does not exist"));
 		expect(isDefinedError(error)).toBe(false);
 		expect(JSON.stringify(error)).not.toContain("relation");
+	});
+});
+
+describe("an unexpected failure is logged, and the browser gets the log line's reference", () => {
+	let logged: MockInstance<Logger["error"]>;
+	beforeEach(() => {
+		logged = vi.spyOn(log, "error").mockImplementation(() => {});
+	});
+	afterEach(() => {
+		logged.mockRestore();
+	});
+
+	it("logs the procedure's path and a reference id, and returns the same reference", async () => {
+		currentActor.mockResolvedValue(ACME);
+		getJobsPage.mockRejectedValue(new Error('password authentication failed for user "alethia_app"'));
+		const error = await clientFor("http://console.test/acme/~/rpc")
+			.jobs.page({ range: { preset: "7d" } })
+			.then(() => "resolved", (e: unknown) => e);
+
+		expect(error).toBeInstanceOf(ORPCError);
+		if (!(error instanceof ORPCError)) return;
+		expect(error.status).toBe(500);
+		expect(error.code).toBe("INTERNAL_SERVER_ERROR");
+		expect(isDefinedError(error)).toBe(false);
+		// The error's own text stays on the server.
+		expect(JSON.stringify(error)).not.toContain("password");
+
+		expect(logged).toHaveBeenCalledTimes(1);
+		const fields = logged.mock.calls[0]?.[1];
+		expect(fields).toMatchObject({ procedure: "jobs.page" });
+		const ref = fields?.ref;
+		expect(ref).toMatch(/^[0-9a-f]{8}$/);
+		expect(logged.mock.calls[0]?.[0]).toBe(`[rpc] unexpected error ref=${String(ref)}`);
+		expect(error.data).toEqual({ ref });
+		expect(error.message).toContain(String(ref));
+		// The request's input is not part of the log line.
+		expect(JSON.stringify(Object.keys(fields ?? {}))).not.toContain("input");
+	});
+
+	it("does not log a typed refusal or a caller's bad input", async () => {
+		currentActor.mockResolvedValue(ACME);
+		getJobsPage.mockRejectedValue(new ForbiddenError("view", { type: "job" }));
+		const client = clientFor("http://console.test/acme/~/rpc");
+		await client.jobs.page({ range: { preset: "7d" } }).catch(() => undefined);
+		await client.jobs
+			// @ts-expect-error — an unknown preset is the caller's mistake, answered 400
+			.page({ range: { preset: "forever" } })
+			.catch(() => undefined);
+		expect(logged).not.toHaveBeenCalled();
 	});
 });
 

@@ -15,7 +15,9 @@ import "server-only";
 //   · serviceTokens — needs `org:manage_tokens`; one keyset page of the org's tokens under the
 //                     list's filters, with the facets on the first page (lib/queries/service-tokens.ts).
 //                     The picker's `org:manage_agents` flag is `readServiceTokenPermissions`, asked by
-//                     the route, because a keyset page carries rows and facets only.
+//                     the route, because a keyset page carries rows and facets only. When the viewer
+//                     lacks a verb, the same read names who holds it (`decidersFor`, the PDP asked per
+//                     member, names only to a viewer who may see members) so the page can say who can help.
 //   · tokenEnvironments — needs `org:manage_tokens`.
 //   · connected     — needs `org:view`; only the person's own grants, plus the app catalogue.
 
@@ -30,6 +32,7 @@ import { decidersFor } from "@/lib/approvals/deciders";
 import { getPdp } from "@/lib/authz";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorizeQuiet } from "@/lib/authz/guard";
+import type { Action } from "@/lib/authz/registry";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb, withActorScope } from "@/lib/db";
 import { organization } from "@/lib/db/schema";
@@ -73,6 +76,19 @@ export interface ServiceTokenPermissions {
 	canManageTokens: boolean;
 	/** The viewer holds `org:manage_agents`: the auto-approve picker is editable. */
 	canManageAgents: boolean;
+	/** Who holds `org:manage_tokens`, asked only when the viewer does not; null otherwise. */
+	manageTokensHolders: PermissionHolders | null;
+	/** Who holds `org:manage_agents`, asked only when the viewer does not; null otherwise. */
+	manageAgentsHolders: PermissionHolders | null;
+}
+
+/**
+ * The people who hold a permission the viewer lacks: up to three names, and how many more. `names` is
+ * empty when the viewer may not see member names (then `more` is the whole count) or nobody holds it.
+ */
+export interface PermissionHolders {
+	names: string[];
+	more: number;
 }
 
 /** The connected-agents board's answer. */
@@ -100,7 +116,24 @@ export async function readServiceTokenPermissions(): Promise<ServiceTokenPermiss
 		pdp.can(actor, "manage_tokens", { type: "org" }),
 		pdp.can(actor, "manage_agents", { type: "org" }),
 	]);
-	return { canManageTokens: tokens.allowed, canManageAgents: agents.allowed };
+	// Only the verbs the viewer lacks are asked about, and only what the page will say: a viewer
+	// without manage_tokens sees the no-access render alone, so the agents question is not asked.
+	const ask: Action[] = !tokens.allowed ? ["manage_tokens"] : !agents.allowed ? ["manage_agents"] : [];
+	const answers = await decidersFor(
+		actor,
+		ask.map((action) => ({ key: action, action, resource: { type: "org" }, exclude: null })),
+	);
+	/** The answer for one asked verb, as the page uses it; null when it was not asked. */
+	const holders = (key: string): PermissionHolders | null => {
+		const d = answers.get(key);
+		return d ? { names: d.names, more: d.more } : null;
+	};
+	return {
+		canManageTokens: tokens.allowed,
+		canManageAgents: agents.allowed,
+		manageTokensHolders: holders("manage_tokens"),
+		manageAgentsHolders: holders("manage_agents"),
+	};
 }
 
 /**

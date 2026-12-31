@@ -154,6 +154,10 @@ entries:
     rule: cloud-list
     lists: 1
     reason: "capability: the clouds an add-on fixture is generated for (the e2e provider matrix over infra/templates/project/); kept by ALI-L1"
+  - file: apps/console/lib/addons/catalog.ts
+    rule: cloud-list
+    lists: 1
+    reason: "capability: VELERO_PROVIDER_IDS are velero's own object-store plugin ids (BackupStorageLocation.spec.provider), the three upstream plugins that ship a workload-identity path; they name plugins, not offered clouds, and reach no cloud picker (#10668)"
   - file: apps/console/scripts/gen-offer-surface.ts
     rule: cloud-list
     lists: 1
