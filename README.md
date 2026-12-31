@@ -30,6 +30,9 @@ Alethia is made by Alethia Labs. The product is Alethia; the company is Alethia 
 **Hosted.** Sign in at [alethialabs.io](https://alethialabs.io) and follow
 [Get started](https://alethialabs.io/docs/get-started).
 
+**No cloud account.** [Scan a public repository](https://alethialabs.io/docs/get-started/quickstart-no-cloud)
+and compare its estimated monthly cost on each cloud, in about five minutes.
+
 **From your coding agent, over MCP.** The server is `https://alethialabs.io/api/mcp`. In Claude
 Code:
 
