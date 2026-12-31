@@ -108,15 +108,15 @@ describe.each(["self-managed", "hosted"])("the shell's reads with billing unconf
 	}
 
 	it("workspace.projects answers", async () => {
-		await expect(client().workspace.projects()).resolves.toEqual([]);
+		await expect(client().workspace.projects()).resolves.toHaveLength(0);
 	});
 
 	it("workspace.recentJobs answers", async () => {
-		await expect(client().workspace.recentJobs()).resolves.toEqual([]);
+		await expect(client().workspace.recentJobs()).resolves.toHaveLength(0);
 	});
 
 	it("workspace.supportCases answers", async () => {
-		await expect(client().workspace.supportCases()).resolves.toEqual([]);
+		await expect(client().workspace.supportCases()).resolves.toHaveLength(0);
 	});
 
 	it("approvals.bell answers", async () => {

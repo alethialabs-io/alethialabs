@@ -212,11 +212,12 @@ describe("an unexpected failure is logged, and the browser gets the log line's r
 
 		expect(logged).toHaveBeenCalledTimes(1);
 		const fields = logged.mock.calls[0]?.[1];
-		expect(fields).toMatchObject({ component: "rpc", procedure: "jobs.page" });
-		const reference = fields?.reference;
-		expect(typeof reference).toBe("string");
-		expect(error.data).toEqual({ reference });
-		expect(error.message).toContain(String(reference));
+		expect(fields).toMatchObject({ procedure: "jobs.page" });
+		const ref = fields?.ref;
+		expect(ref).toMatch(/^[0-9a-f]{8}$/);
+		expect(logged.mock.calls[0]?.[0]).toBe(`[rpc] unexpected error ref=${String(ref)}`);
+		expect(error.data).toEqual({ ref });
+		expect(error.message).toContain(String(ref));
 		// The request's input is not part of the log line.
 		expect(JSON.stringify(Object.keys(fields ?? {}))).not.toContain("input");
 	});

@@ -15,8 +15,8 @@
 // no billing capability — so this is where the claim is measured:
 //   · each of the four reads answers 200 when asked directly, as the browser asks; and
 //   · loading the org overview produces no 5xx from the read router at all, for any procedure.
-// A 500 answers with a reference id (lib/rpc/unexpected-error.ts); it is in the failure message, and
-// the console's log line for the failure carries the same one.
+// A 500 answers with a reference (`ref`, lib/rpc/unexpected-error.ts); it is in the failure message,
+// and the console's `[rpc] unexpected error ref=…` log line carries the same one.
 
 import { expect, test } from "@playwright/test";
 import { resolveOrgSlug } from "./context";

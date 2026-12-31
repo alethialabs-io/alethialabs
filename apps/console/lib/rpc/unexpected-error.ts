@@ -23,8 +23,8 @@ import { log } from "@/lib/observability/log";
 
 /** The `data` an unexpected read failure carries to the client. */
 interface UnexpectedReadFailure {
-	/** Matches the `reference` field of the server's log line for this failure. */
-	reference: string;
+	/** Matches the `ref` field of the server's log line for this failure. */
+	ref: string;
 }
 
 /**
@@ -56,16 +56,13 @@ export async function reportUnexpectedReadFailure<T>(options: {
 	} catch (error) {
 		unstable_rethrow(error);
 		if (isIntendedAnswer(error)) throw error;
-		const reference = randomUUID();
-		log.error("read procedure failed", {
-			component: "rpc",
-			procedure: options.path.join("."),
-			reference,
-			err: error,
-		});
-		const data: UnexpectedReadFailure = { reference };
+		// The same reference shape and log line as a server action's unexpected error
+		// (lib/actions/define-action.ts), so one search finds either.
+		const ref = randomUUID().slice(0, 8);
+		log.error(`[rpc] unexpected error ref=${ref}`, { ref, procedure: options.path.join("."), err: error });
+		const data: UnexpectedReadFailure = { ref };
 		throw new ORPCError("INTERNAL_SERVER_ERROR", {
-			message: `Something went wrong reading this. Reference: ${reference}`,
+			message: `Something went wrong reading this. Reference: ${ref}`,
 			data,
 			cause: error,
 		});
