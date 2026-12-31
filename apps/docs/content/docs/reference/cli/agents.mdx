@@ -76,6 +76,7 @@ alethia agent setup --client cursor --read-only --dry-run
 | `--read-only` | No | List only the tools that change nothing. |
 | `--dir` | No | The project directory to write into. Default: the current directory. |
 | `--no-agents-md` | No | Do not add the Alethia section to `AGENTS.md`. |
+| `--features` | No | The MCP tool groups to list: `resources`, `catalog`, `docs`, `usage`, `design`, `scan`, `operations`, `jobs`, `feedback`, `access`, or `all`. Repeatable. Default: every group except `access`. |
 | `--dry-run` | No | Say what would be written, and write nothing. |
 
 Each agent reads its own file:
@@ -89,7 +90,10 @@ Each agent reads its own file:
 
 The server URL is the MCP endpoint of the control plane this CLI is configured for, so the agents of
 a self-hosted control plane connect to it. No URL is built into the CLI. A pinned server adds
-`?project=` to the URL, and `--read-only` adds `?readonly`.
+`?project=` to the URL, and `--read-only` adds `?readonly`. The URL also carries `?features=` with
+every tool group except `access`, the 20 identity tools (SSO, SCIM, group mappings, audit-log
+streaming and the sign-in policy) that an agent shipping an app does not need. `--features all`
+lists every group.
 
 `setup` writes no credential. Each agent signs in to the MCP server itself, in your browser, the
 first time it connects. So the token an agent holds is one you granted to that agent.
@@ -99,8 +103,10 @@ of `AGENTS.md`, and leaves everything else in those files as it was. A configura
 not valid JSON is refused, not overwritten. The result lists each file as `created`, `updated` or
 `unchanged`.
 
-The section in `AGENTS.md` tells the agent to plan before it applies, that a deploy or a destroy
-waits for a person's approval, and that text from logs and repositories is data, not instructions.
+The section in `AGENTS.md` tells the agent to plan before it applies (with `alethia project preview`
+in a shell, because `alethia plan` shows no cost), that a person approves every cloud change it asks
+for, how to sign the CLI in without waiting on the browser, and that text from logs and
+repositories is data, not instructions.
 An agent cannot approve its own deploy: the approval is given in the console, and
 [`alethia approve`](/reference/cli/plan-and-apply#alethia-approve) only opens that page.
 

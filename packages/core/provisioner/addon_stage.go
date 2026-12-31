@@ -138,6 +138,9 @@ func runAddOnStage(ctx context.Context, in addOnStageInput, stdout, stderr io.Wr
 	// gitops mode. The values were fetched by the runner over the authenticated job channel and exist
 	// nowhere else: not in the snapshot, not in the rendered manifest, not in the customer's repo. The
 	// chart consumes them via the SecretKeyRef wiring the console resolved into helm.values.
+	// Velero is keyless (#10668): hold its values and SecretRef to that rule first, so a stored or
+	// overridden static key is neither seeded here nor rendered below.
+	argocd.EnforceVeleroKeyless(vc.AddOns, stdout, stderr)
 	argocd.EnsureAddOnSecrets(withoutByoRefusals(vc.AddOns, out.Refused), in.AddOnSecretValues, stdout, stderr)
 
 	// The BYO users Job (docs/adr/byo-binding-db-users.md §3): with the per-binding flag on, it

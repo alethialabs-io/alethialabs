@@ -10,11 +10,14 @@
 // that don't flow through the PDP (custom roles, access grants, member lifecycle) call
 // `recordActivity` directly. Personal-scope mutations (agent threads, provider-token
 // unlink) are intentionally NOT logged here — they aren't org activity.
+//
+// Every row goes through the event contract's one writer (lib/events/record.ts, #10665): it carries the
+// typed actor (person, agent for a person, token and its minter, git, system, staff), the surface, the
+// place (project, environment, job, approval, component) and the catalogued event name.
 
 import { and, eq, isNull, or, type SQL, sql } from "drizzle-orm";
 import { emitActionEvent } from "@/lib/alerts/emit";
-import { getServiceDb } from "@/lib/db";
-import { authzActivityLog, cloudIdentities, projects, role, runners } from "@/lib/db/schema";
+import { cloudIdentities, projects, role, runners } from "@/lib/db/schema";
 import type { Action } from "@/lib/authz/registry";
 import {
 	type ResolvedScope,
@@ -23,7 +26,10 @@ import {
 	type ResourceRef,
 } from "@/lib/authz/types";
 import { log } from "@/lib/observability/log";
-import { SYSTEM_ACTOR_ID } from "@/lib/authz/system-actor";
+import { actorFromScope, systemActor, type EventActorOverride } from "@/lib/events/actor";
+import { recordActivityEvent, type EventPlace } from "@/lib/events/record";
+import type { EventDetails } from "@/types/jsonb.types";
+import type { EventVia } from "@/lib/events/kinds";
 
 // Successful reads are not recorded (they fire on every page load and would flood the
 // log); their DENIALS still are. Everything else is recorded on allow.
@@ -60,10 +66,31 @@ function liveNameOf(orgId: string, type: string, id: string): SQL | null {
 	}
 }
 
+/** What a recording call may say beyond the actor, the action and the resource. */
+export interface RecordActivityOptions {
+	decision?: boolean;
+	reason?: string;
+	resourceName?: string | null;
+	/** The catalogued event name (lib/events/catalogue.json); omitted, the legacy `<type>.<action>`. */
+	event?: string;
+	/** Where it happened and what it links to; a project, job or environment resource is its own place. */
+	place?: EventPlace;
+	details?: EventDetails | null;
+	/**
+	 * What the caller knows about the actor that the scope does not carry: the agent client's name, a
+	 * token's name, the surface, the request id (lib/events/actor.ts `actorFromScope`).
+	 */
+	actor?: EventActorOverride;
+}
+
 /**
  * Fire-and-forget Activity record; never blocks the request. Free-form `action`/`type`
  * so non-registry governance events (role / grant / member) can be logged alongside the
  * PDP-enforced ones. `decision` defaults to true (an allowed action).
+ *
+ * The actor is TYPED from the scope (lib/events/actor.ts `actorFromScope`): its credential kind makes
+ * it a person, an agent for that person, or a token minted by that person, and `opts.actor` adds what
+ * the scope cannot know. `actor_id` stays the accountable person in every case.
  *
  * The resource's display name is recorded WITH the event (#6735), so the line still names the
  * thing once it is gone. `opts.resourceName` is the caller's own copy and wins; a caller recording
@@ -74,30 +101,29 @@ export function recordActivity(
 	actor: ResolvedScope,
 	action: string,
 	resource: { type: string; id?: string | null },
-	opts?: { decision?: boolean; reason?: string; resourceName?: string | null },
+	opts?: RecordActivityOptions,
 ): void {
 	const resourceId = resource.id ?? null;
 	const resourceName =
 		opts?.resourceName ??
 		(resourceId ? liveNameOf(actor.orgId, resource.type, resourceId) : null);
-	void getServiceDb()
-		.insert(authzActivityLog)
-		.values({
-			org_id: actor.orgId,
-			actor_id: actor.userId,
-			action,
-			resource_type: resource.type,
-			resource_id: resourceId,
-			resource_name: resourceName,
-			decision: opts?.decision ?? true,
-			reason: opts?.reason ?? null,
-		})
-		.catch((err) => log.error("[authz] activity write failed", { err }));
+	void recordActivityEvent({
+		orgId: actor.orgId,
+		actor: actorFromScope(actor, opts?.actor),
+		action,
+		resource: { type: resource.type, id: resourceId },
+		event: opts?.event,
+		resourceName,
+		place: opts?.place,
+		decision: opts?.decision ?? true,
+		reason: opts?.reason ?? null,
+		details: opts?.details ?? null,
+	}).catch((err) => log.error("[authz] activity write failed", { err }));
 }
 
 /**
- * Records an event Alethia observed on its own, with nobody acting (#6736) — the actor is
- * {@link SYSTEM_ACTOR_ID}. AWAITED, unlike {@link recordActivity}: a caller that dedupes on the row
+ * Records an event Alethia observed on its own, with nobody acting (#6736) — the actor is the system
+ * actor (`actor_kind = system`). AWAITED, unlike {@link recordActivity}: a caller that dedupes on the row
  * (lib/clusters/missing.ts) must know it was written before it notifies, or a re-posted reading
  * could notify twice. Throws on a failed write; the caller decides what that means for it.
  */
@@ -105,20 +131,20 @@ export async function recordSystemActivity(
 	orgId: string,
 	action: string,
 	resource: { type: string; id: string },
-	opts: { reason: string; resourceName: string | null },
+	opts: { reason: string; resourceName: string | null; event?: string; place?: EventPlace; via?: EventVia; details?: EventDetails | null },
 ): Promise<void> {
-	await getServiceDb()
-		.insert(authzActivityLog)
-		.values({
-			org_id: orgId,
-			actor_id: SYSTEM_ACTOR_ID,
-			action,
-			resource_type: resource.type,
-			resource_id: resource.id,
-			resource_name: opts.resourceName,
-			decision: true,
-			reason: opts.reason,
-		});
+	await recordActivityEvent({
+		orgId,
+		actor: systemActor(opts.via ?? "schedule"),
+		action,
+		resource,
+		event: opts.event,
+		resourceName: opts.resourceName,
+		place: opts.place,
+		decision: true,
+		reason: opts.reason,
+		details: opts.details ?? null,
+	});
 }
 
 /**
@@ -131,10 +157,14 @@ export function recordAllowed(
 	actor: ResolvedScope,
 	action: Action,
 	resource: ResourceRef,
-	opts?: { resourceName?: string | null; recordAs?: string },
+	opts?: { resourceName?: string | null; recordAs?: string } & Pick<RecordActivityOptions, "event" | "place" | "details" | "actor">,
 ): void {
 	recordActivity(actor, opts?.recordAs ?? action, resource, {
 		resourceName: opts?.resourceName,
+		event: opts?.event,
+		place: opts?.place,
+		details: opts?.details,
+		actor: opts?.actor,
 	});
 	emitActionEvent(actor, action, resource, true);
 }

@@ -50,7 +50,9 @@ Ask Claude Code to list your Alethia projects. It calls `list_resources`. The
 Claude Code sets `CLAUDECODE` in the shells it starts. The CLI reads it and switches to agent mode:
 no prompts, no colour, and JSON output. You do not need to configure anything.
 
-Claude Code runs the CLI with your stored sign-in, so it can do what you can do. Claude Code asks you
+Claude Code runs the CLI with your stored sign-in, so it can do what you can do. If you are not
+signed in, Claude Code runs `alethia login --no-wait` and gives you a link and a code. Approve the
+sign-in in your browser, and Claude Code finishes it with `alethia login --poll`. Claude Code asks you
 before it runs a shell command, unless you have allowed that command. Do not allow
 `alethia apply` or `alethia project destroy` without review. See [the CLI for agents](/agents/cli).
 

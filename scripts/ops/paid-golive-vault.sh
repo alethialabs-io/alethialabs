@@ -10,7 +10,7 @@
 #   paid-golive-vault.sh set NRA_ESHOP_NUMBER=<number> [--dry-run]
 #   paid-golive-vault.sh set STRIPE_TAX_ENABLED=true [--dry-run]
 #   paid-golive-vault.sh set STRIPE_CARD_CHECKOUT=1 [--dry-run]
-#   paid-golive-vault.sh set DIRECT_SALE_OPENS_ON=<YYYY-MM-DD> [--dry-run]  # moves the first sale day
+#   paid-golive-vault.sh set DIRECT_SALE_OPENS_ON=<YYYY-MM-DD> [--dry-run]  # sets the first sale day (opens sales)
 #   paid-golive-vault.sh unset STRIPE_CARD_CHECKOUT [--dry-run]             # the rollback
 #   paid-golive-vault.sh --self-test                                        # hermetic: stub aws, no vault
 #
@@ -26,17 +26,18 @@
 #   · a value of the wrong shape: STRIPE_CARD_CHECKOUT only "1", STRIPE_TAX_ENABLED only "true",
 #     NRA_ESHOP_NUMBER only ≤10 letters, digits or hyphens (direct-card.ts NRA_ESHOP_NUMBER_SHAPE),
 #     DIRECT_SALE_OPENS_ON only a real calendar day written YYYY-MM-DD (direct-card.ts
-#     `directSaleOpensOn`, which refuses every live sale on anything else);
+#     `directSaleOpensOnSetting`, which refuses every live sale on anything else);
 #   · STRIPE_CARD_CHECKOUT=1 while the vault does not already hold a well-formed NRA_ESHOP_NUMBER and
 #     STRIPE_TAX_ENABLED=true — the console would refuse every sale anyway, and the order in the runbook
 #     is what keeps the switch the last key.
 #
 # WHAT IT NO LONGER REFUSES: the switch before the first sale day. The DATE is the console's gate now
-# (direct-card.ts `sale_not_started`): a live sale is refused before DIRECT_SALE_OPENS_ON, or
-# 2027-01-02 in Sofia when that is unset, whatever the vault holds. So the switch can be written ahead
-# of the day and the checkout opens at Sofia midnight by itself. The founder's preconditions (capital
-# paid, IP pack signed) are NOT checkable here; the runbook asks for an explicit "go" before the
-# switch is written, and before the day is moved.
+# (direct-card.ts): a live sale is refused while DIRECT_SALE_OPENS_ON is unset or blank
+# (`sale_day_unset` — there is no default day, the paid launch is held until it is set), and before
+# that day in Sofia once it is set (`sale_not_started`), whatever else the vault holds. So the switch
+# can be written ahead and the checkout opens at Sofia midnight on the set day by itself. The
+# maintainer's preconditions are NOT checkable here; the runbook asks for an explicit "go" before the
+# switch is written, and before the day is set or moved.
 # Unsetting is never refused: switching the checkout off must always be possible.
 #
 # A changed vault reaches the console only on the next deploy (the box's .env is assembled from it by
@@ -55,9 +56,6 @@ AWS_BIN="aws"
 readonly KEYS_RE='^(STRIPE_CARD_CHECKOUT|STRIPE_TAX_ENABLED|NRA_ESHOP_NUMBER|DIRECT_SALE_OPENS_ON)$'
 readonly ESHOP_RE='^[0-9A-Za-z-]{1,10}$'
 readonly DAY_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-# The console's first sale day when DIRECT_SALE_OPENS_ON is unset (direct-card.ts
-# DEFAULT_DIRECT_SALE_OPENS_ON). Shown by `status`; never used to decide anything here.
-readonly DEFAULT_OPENS_ON="2027-01-02"
 
 # Prints a refusal and exits 3. Never given a secret value.
 refuse() {
@@ -141,13 +139,13 @@ check_checkout_preconditions() {
 	[ "$(key_value "$secret" STRIPE_TAX_ENABLED)" = "true" ] || refuse "set STRIPE_TAX_ENABLED=true first (docs/releases/paid-golive-2027.md)"
 }
 
-# Prints the four keys as the vault holds them; an unset first sale day names the console's default.
+# Prints the four keys as the vault holds them; an unset first sale day says no live sale opens.
 cmd_status() {
 	local secret="" key value
 	read_secret secret
 	for key in NRA_ESHOP_NUMBER STRIPE_TAX_ENABLED STRIPE_CARD_CHECKOUT DIRECT_SALE_OPENS_ON; do
 		value="$(key_value "$secret" "$key")"
-		if [ -z "$value" ] && [ "$key" = DIRECT_SALE_OPENS_ON ]; then value="(unset: $DEFAULT_OPENS_ON, the default)"; fi
+		if [ -z "$value" ] && [ "$key" = DIRECT_SALE_OPENS_ON ]; then value="(unset: no live sale — there is no default day)"; fi
 		printf '%-22s %s\n' "$key" "${value:-(unset)}"
 	done
 }
@@ -230,7 +228,7 @@ STUB
 	expect "$(jq -r '.OTHER_SECRET' "$tmp/store.json")" keep-me "other keys are carried through"
 	expect "$(run unset STRIPE_CARD_CHECKOUT 0)" 0 "the rollback unsets the switch"
 	expect "$(jq -r '.STRIPE_CARD_CHECKOUT // "absent"' "$tmp/store.json")" absent "the switch is gone"
-	expect "$(run unset DIRECT_SALE_OPENS_ON 0)" 0 "the day can be unset (back to the default)"
+	expect "$(run unset DIRECT_SALE_OPENS_ON 0)" 0 "the day can be unset (holds every live sale)"
 	expect "$(jq -r '.DIRECT_SALE_OPENS_ON // "absent"' "$tmp/store.json")" absent "the day is gone"
 	printf '%s' '{"NRA_ESHOP_NUMBER":"RF0001234"}' >"$tmp/store.json"
 	expect "$(run set STRIPE_CARD_CHECKOUT=1 0)" 3 "the switch is refused without Stripe Tax"
