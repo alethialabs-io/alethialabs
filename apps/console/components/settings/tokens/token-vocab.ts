@@ -9,8 +9,12 @@ import type { ServiceTokenStatus } from "@/lib/agents/service-tokens";
 import type { AgentScope } from "@/lib/approvals/scopes";
 import type { StatusTier } from "@repo/ui/status-badge";
 
-/** The scopes a new token starts with: it can read, plan and ask to deploy. */
-export const DEFAULT_SCOPES: AgentScope[] = ["read", "plan", "apply"];
+/**
+ * The scopes a new token starts with: Read, and nothing more. Least privilege is the default; every
+ * further verb (Plan, Design, Deploy, Destroy) is a box the person ticks on purpose. The mockup's
+ * Create shot (05) draws a form already FILLED for a deploy pipeline, not the blank state.
+ */
+export const DEFAULT_SCOPES: AgentScope[] = ["read"];
 
 /**
  * A token's scopes as the list shows them: "Read, Plan, Deploy". Each scope's name is the

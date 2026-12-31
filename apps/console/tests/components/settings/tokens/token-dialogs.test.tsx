@@ -62,20 +62,22 @@ beforeEach(() => {
 });
 
 describe("Create a service token", () => {
-	it("is a modal dialog named by its title, starting as a read/plan/deploy token on every project", async () => {
+	it("is a modal dialog named by its title, starting as a Read-only token on every project (least privilege)", async () => {
 		const { sheet } = renderCreate();
 		expect(sheet).toHaveTextContent("The token is shown once, right after you create it.");
 		// A framed 680px modal: header, a body that scrolls on its own, a footer bar.
 		expect(sheet).toHaveAttribute("data-framed");
 		expect(sheet.querySelector('[data-slot="dialog-body"]')).not.toBeNull();
 		expect(within(sheet).getByRole("checkbox", { name: "Read" })).toHaveAttribute("aria-checked", "true");
-		expect(within(sheet).getByRole("checkbox", { name: "Deploy" })).toHaveAttribute("aria-checked", "true");
-		expect(within(sheet).getByRole("checkbox", { name: "Destroy" })).toHaveAttribute("aria-checked", "false");
+		for (const more of ["Design", "Plan", "Deploy", "Destroy"]) {
+			expect(within(sheet).getByRole("checkbox", { name: more })).toHaveAttribute("aria-checked", "false");
+		}
 		expect(within(sheet).getByRole("radio", { name: /All projects/ })).toBeChecked();
-		// Every project's environments are offered, production disabled.
-		expect(await within(sheet).findByRole("checkbox", { name: "staging payments-api" })).not.toHaveAttribute(
-			"aria-disabled",
-		);
+		// A token that cannot ask to deploy has nothing to deploy without approval: the picker waits.
+		expect(await within(sheet).findByRole("checkbox", { name: "staging payments-api" })).toHaveAttribute("aria-disabled", "true");
+		// Ticking Deploy offers every project's environments, production still disabled.
+		await userEvent.setup().click(within(sheet).getByRole("checkbox", { name: "Deploy" }));
+		expect(within(sheet).getByRole("checkbox", { name: "staging payments-api" })).not.toHaveAttribute("aria-disabled");
 		expect(within(sheet).getByRole("checkbox", { name: "production web" })).toHaveAttribute("aria-disabled", "true");
 	});
 
@@ -90,6 +92,7 @@ describe("Create a service token", () => {
 	it("No Deploy permission: unticking Deploy disables the picker and clears its choice", async () => {
 		const user = userEvent.setup();
 		const { sheet } = renderCreate();
+		await user.click(within(sheet).getByRole("checkbox", { name: "Deploy" }));
 		await user.click(await within(sheet).findByRole("checkbox", { name: "staging web" }));
 		await user.click(within(sheet).getByRole("checkbox", { name: "Deploy" }));
 		expect(within(sheet).getByText("Needs the Deploy permission")).toBeInTheDocument();
@@ -138,6 +141,8 @@ describe("Create a service token", () => {
 		const user = userEvent.setup();
 		const { sheet } = renderCreate(true, onCreated);
 		await user.type(within(sheet).getByRole("textbox", { name: "Name" }), "ci-deploy");
+		await user.click(within(sheet).getByRole("checkbox", { name: "Plan" }));
+		await user.click(within(sheet).getByRole("checkbox", { name: "Deploy" }));
 		await user.click(within(sheet).getByRole("radio", { name: /Only these projects/ }));
 		// Nothing chosen yet: the picker asks for a project first.
 		expect(within(sheet).getByText("Choose at least one project first.")).toBeInTheDocument();
