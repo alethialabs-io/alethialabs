@@ -84,10 +84,12 @@ import { defaultSource, templateChoices } from "./source-options";
 import {
 	type AccountPrice,
 	type RepoScan,
+	type ScansComparison,
 	useAccountPrices,
 	useLinkedGitProviders,
 	useNameAvailability,
 	useRepoScans,
+	useScansComparison,
 	useScansProposal,
 } from "./use-create-project-reads";
 
@@ -494,6 +496,8 @@ export function CreateProjectScreen({
 					.filter((label) => label !== ""),
 			})
 		: null;
+	// With no account there is no placement to price, but every cloud has list prices.
+	const comparison = useScansComparison(jobIds, !chosenAccount && proposal?.state === "ready");
 	const estimatePlacement = chosenAccount
 		? `${PROVIDERS[values.provider].shortName} · ${chosenAccount.name} · ${values.region}`
 		: null;
@@ -1072,6 +1076,7 @@ export function CreateProjectScreen({
 								scansRunning={source === "import" && !allScanned}
 								price={values.identityId ? prices.get(values.identityId) : undefined}
 								placement={estimatePlacement}
+								comparison={source === "import" ? comparison : null}
 							/>
 						</FieldRow>
 					) : null}
@@ -1155,25 +1160,27 @@ function foundOf(
 /**
  * The Estimate row of an import (GIT-A2): what the merged proposal would cost where it is placed, in
  * the words the board uses — "live prices" or "built-in prices". Not priced while scans run, and not
- * priced without an account: the proposal is then attached unpriced and the board asks for one.
+ * placed without an account: each cloud's list-price estimate is shown instead ({@link CloudEstimates}),
+ * the proposal is attached unpriced and the board asks for an account.
  */
 function EstimateLine({
 	proposalReady,
 	scansRunning,
 	price,
 	placement,
+	comparison,
 }: {
 	proposalReady: boolean;
 	scansRunning: boolean;
 	price: AccountPrice | undefined;
 	placement: string | null;
+	/** Null for a described project: it has no scan to compare. */
+	comparison: ScansComparison | null;
 }) {
 	const t = useTranslations("projects.create.estimate");
 	const line = (text: string) => <p className="pt-2 text-ui-sm text-muted-foreground">{text}</p>;
-	if (placement === null) {
-		return line(t("needsAccount"));
-	}
 	if (scansRunning || !proposalReady) return line(t("afterScans"));
+	if (placement === null) return comparison ? <CloudEstimates comparison={comparison} /> : line(t("needsAccount"));
 	if (price === undefined || price.status === "PRICING") {
 		return (
 			<div className="space-y-1 pt-2" role="status" aria-label={t("pricingOn", { placement })}>
@@ -1200,6 +1207,45 @@ function EstimateLine({
 					{t("fallbackNote")}
 				</p>
 			) : null}
+		</div>
+	);
+}
+
+/**
+ * What the scanned stack would cost on each cloud with no account chosen: list prices, cheapest
+ * first, labelled as an estimate with what they leave out. A cloud with a part nobody has a price
+ * for is named without a figure, never ranked.
+ */
+function CloudEstimates({ comparison }: { comparison: ScansComparison }) {
+	const t = useTranslations("projects.create.estimate");
+	if (comparison.status === "PRICING") {
+		return (
+			<div className="space-y-1 pt-2" role="status" aria-label={t("comparing")}>
+				<Skeleton className="h-5 w-48" />
+			</div>
+		);
+	}
+	if (comparison.status === "ERROR") {
+		return <p className="pt-2 text-ui-sm text-muted-foreground">{t("notCompared")}</p>;
+	}
+	const { ranked, notEstimated } = comparison.comparison;
+	return (
+		<div className="space-y-2 pt-2">
+			<dl aria-label={t("perCloud")} className="grid w-fit grid-cols-2 gap-x-6 gap-y-1 text-ui-sm">
+				{ranked.map((cost) => (
+					<div key={cost.provider} className="contents">
+						<dt className="text-muted-foreground">{PROVIDERS[cost.provider].shortName}</dt>
+						<dd className="font-mono text-foreground">{formatMonthlyRate(cost.monthly)}</dd>
+					</div>
+				))}
+				{notEstimated.map((cloud) => (
+					<div key={cloud.provider} className="contents">
+						<dt className="text-muted-foreground">{PROVIDERS[cloud.provider].shortName}</dt>
+						<dd className="text-muted-foreground">{t("notEstimated")}</dd>
+					</div>
+				))}
+			</dl>
+			<p className="text-ui-xs text-muted-foreground">{t("listPrices")}</p>
 		</div>
 	);
 }

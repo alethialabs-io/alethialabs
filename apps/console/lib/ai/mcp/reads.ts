@@ -328,8 +328,6 @@ async function consoleUrl(deps: ReadDeps, ctx: HandlerContext, target: ConsolePa
 const NO_COMPARISON_STEP = {
 	scan_not_ready: "Call wait_for_job with the scan's job id, then call compare_providers again.",
 	scan_failed: "Call scan_repo again with a new idempotency_key.",
-	cloud_account_required:
-		"Do not wait or retry. Ask the user to connect a cloud account in the console, then call compare_providers again; the scan does not have to run again.",
 } as const;
 
 /** The refusal an id that does not resolve answers with. */
@@ -800,6 +798,8 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 					region: c.region ?? null,
 					monthly: usdMinor(c.monthly),
 				})),
+				basis: compared.basis,
+				leaves_out: compared.leaves_out,
 				not_estimated: compared.not_estimated,
 			};
 		}),
