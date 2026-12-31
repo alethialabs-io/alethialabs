@@ -1632,6 +1632,13 @@
       "when": 1798667327029,
       "tag": "0232_sloppy_daredevil",
       "breakpoints": true
+    },
+    {
+      "idx": 233,
+      "version": "7",
+      "when": 1798667809917,
+      "tag": "0233_yummy_steel_serpent",
+      "breakpoints": true
     }
   ]
 }
