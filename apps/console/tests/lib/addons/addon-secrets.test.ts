@@ -315,18 +315,23 @@ describe("secret-bearing add-on knobs (#644)", () => {
 		expect(spec?.values.existingSecretAdminPasswordKey).toBe("adminPassword");
 	});
 
-	it("velero: credentials.existingSecret with the chart-fixed `cloud` key", async () => {
+	it("velero: the Hetzner key pair rides credentials.extraSecretRef, never the chart's credentials Secret", async () => {
 		const spec = await resolveWithSecret("velero", {
 			provider: "aws",
 			bucket: "backups",
-			cloud: `[default]\naws_access_key_id=${SENTINEL}\naws_secret_access_key=${SENTINEL}`,
+			region: "fsn1",
+			s3Url: "https://fsn1.your-objectstorage.com",
+			AWS_ACCESS_KEY_ID: SENTINEL,
+			AWS_SECRET_ACCESS_KEY: SENTINEL,
 		});
-		expect(spec?.secretRef?.keys).toEqual(["cloud"]);
+		expect(spec?.secretRef?.keys).toEqual(["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]);
 		expect(spec?.values.credentials).toEqual({
-			existingSecret: "alethia-addon-velero",
+			useSecret: false,
+			extraSecretRef: "alethia-addon-velero",
 		});
 		// The old plaintext path must never come back.
 		expect(JSON.stringify(spec?.values)).not.toContain("secretContents");
+		expect(JSON.stringify(spec?.values)).not.toContain("existingSecret");
 	});
 
 	it("no stored secret ⇒ no wiring for any of the four", async () => {
