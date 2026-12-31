@@ -7,12 +7,12 @@
 
 
 # COMPAT-001 (epic #1186, block-at-apply): the EKS Kubernetes minor must sit inside the AWS support
-# window (matrix.json k8s_cloud.aws = 1.33-1.35). A `check` block only WARNS, so the hard gate is the
+# window (matrix.json k8s_cloud.aws = 1.35). A `check` block only WARNS, so the hard gate is the
 # terraform_data precondition below; this check surfaces the same violation loudly at plan time.
 check "compat_k8s_supported" {
   assert {
-    condition     = !var.provision_eks || (local.eks_k8s_major == 1 && local.eks_k8s_minor >= 33 && local.eks_k8s_minor <= 35)
-    error_message = "COMPAT: EKS Kubernetes '${var.eks_cluster_version}' is outside the AWS-supported window 1.33-1.35 (packages/core/compat/matrix.json k8s_cloud.aws); terraform_data.compat_k8s_guard blocks apply."
+    condition     = !var.provision_eks || (local.eks_k8s_major == 1 && local.eks_k8s_minor >= 35 && local.eks_k8s_minor <= 35)
+    error_message = "COMPAT: EKS Kubernetes '${var.eks_cluster_version}' is outside the AWS-supported window 1.35 (packages/core/compat/matrix.json k8s_cloud.aws); terraform_data.compat_k8s_guard blocks apply."
   }
 }
 
@@ -24,8 +24,8 @@ check "compat_k8s_supported" {
 resource "terraform_data" "compat_k8s_guard" {
   lifecycle {
     precondition {
-      condition     = !var.provision_eks || (local.eks_k8s_major == 1 && local.eks_k8s_minor >= 33 && local.eks_k8s_minor <= 35)
-      error_message = "COMPAT-001: EKS Kubernetes '${var.eks_cluster_version}' is outside the AWS-supported window 1.33-1.35 (SSOT: packages/core/compat/matrix.json k8s_cloud.aws). Apply blocked fail-closed — align eks_cluster_version and the matrix in lockstep."
+      condition     = !var.provision_eks || (local.eks_k8s_major == 1 && local.eks_k8s_minor >= 35 && local.eks_k8s_minor <= 35)
+      error_message = "COMPAT-001: EKS Kubernetes '${var.eks_cluster_version}' is outside the AWS-supported window 1.35 (SSOT: packages/core/compat/matrix.json k8s_cloud.aws). Apply blocked fail-closed — align eks_cluster_version and the matrix in lockstep."
     }
   }
 }

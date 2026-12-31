@@ -150,9 +150,15 @@ func TestK8sCloudUnsupported(t *testing.T) {
 	if findControl(t, fail, "COMPAT-K8S-CLOUD-HETZNER").Status != StatusFail {
 		t.Error("hetzner on 1.34 should fail (only 1.35 supported)")
 	}
-	pass := Evaluate(Subject{Providers: []string{"aws"}, K8sVersion: "1.34"})
+	pass := Evaluate(Subject{Providers: []string{"aws"}, K8sVersion: "1.35"})
 	if findControl(t, pass, "COMPAT-K8S-CLOUD-AWS").Status != StatusPass {
-		t.Error("aws on 1.34 should pass")
+		t.Error("aws on 1.35 should pass")
+	}
+	// 1.34 left EKS standard support on 2026-12-02; the matrix no longer offers it, so a cluster
+	// asking for it fails rather than being created on the paid extended-support tier.
+	extended := Evaluate(Subject{Providers: []string{"aws"}, K8sVersion: "1.34"})
+	if findControl(t, extended, "COMPAT-K8S-CLOUD-AWS").Status != StatusFail {
+		t.Error("aws on 1.34 should fail (past EKS standard support)")
 	}
 }
 
