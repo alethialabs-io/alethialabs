@@ -514,7 +514,7 @@ Log:
 - Note: The organization's agent policy.
 - CLI: `agent policy`
 - MCP (remote): none
-- MCP (local): none
+- MCP (local): `agent_policy`
 - Design: management/design/org-settings-2026-12-31/agents (Proposed: one sentence per row, Enterprise rows hidden until their write path, no off banner, shorter turn-off confirm, read-only names who can change it) · Measurements: not measured · Tutorial: not written
 
 Parity gaps:
