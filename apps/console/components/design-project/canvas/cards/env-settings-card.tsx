@@ -138,8 +138,10 @@ export function EnvSettingsCard({
 
 	const cluster = nodes.find((n) => n.data.kind === "cluster");
 	const network = nodes.find((n) => n.data.kind === "network");
-	const clusterSchema = getKindConfig("cluster");
-	const networkSchema = getKindConfig("network");
+	// Asked with the stack's cloud (cluster and network are core, so they run on it) so the generated
+	// Advanced section — every template variable they can still set there — is part of the card.
+	const clusterSchema = useMemo(() => getKindConfig("cluster", provider), [provider]);
+	const networkSchema = useMemo(() => getKindConfig("network", provider), [provider]);
 
 	// Cluster and network are env-level singletons, but each resolves through its OWN node so a
 	// per-resource placement override is honoured rather than silently reading the project's account.

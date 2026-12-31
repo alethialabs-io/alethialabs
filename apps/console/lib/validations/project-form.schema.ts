@@ -432,6 +432,20 @@ export const environmentMatrixSchema = z
 		if (dup) ctx.addIssue({ code: "custom", path: [dup.index, "namespace"], message: dup.message });
 	});
 
+/**
+ * Where an environment ADDED to an existing project runs, as the console offers it: in its own
+ * namespace on the cluster the project already has (`namespace`), or on a cluster of its own
+ * (`dedicated`). The console's new-environment dialog and its two server actions share it. `vcluster`
+ * is a stored placement but is not offered here: no console surface explains what it costs or does.
+ *
+ * `namespace` is the default, as it is for `alethia project env add`: the expensive placement (a
+ * whole new cluster) should be the one the person chose, not the one they got for saying nothing.
+ */
+export const addedEnvironmentPlacementSchema = z.enum(["namespace", "dedicated"]).default("namespace");
+
+/** An added environment's placement, after the default is applied. */
+export type AddedEnvironmentPlacement = z.output<typeof addedEnvironmentPlacementSchema>;
+
 const projectSchema = projectsInsert
 	.omit({
 		...autoFields,

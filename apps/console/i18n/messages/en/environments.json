@@ -399,6 +399,12 @@
 		"emptyDescription": "An empty environment with no services or variables included.",
 		"stage": "Stage",
 		"stagePlaceholder": "Select a stage",
+		"placement": "Runs on",
+		"placementNamespace": "A namespace on the project's cluster",
+		"placementDedicated": "Its own cluster",
+		"placementNamespaceDescription": "Shares the cluster the {environment} environment runs on. No new cluster is created.",
+		"placementNamespaceDescriptionNoHost": "Shares the cluster the project already has. No new cluster is created.",
+		"placementDedicatedDescription": "Deploying it creates a new cluster for this environment alone, billed by its cloud.",
 		"cancel": "Cancel",
 		"creating": "Creating…",
 		"submit": "Create environment"

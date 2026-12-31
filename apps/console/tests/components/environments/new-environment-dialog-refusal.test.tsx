@@ -83,7 +83,7 @@ describe("NewEnvironmentDialog — a refused name", () => {
 		expect(alert).toHaveTextContent(TAKEN);
 		expect(field).toHaveAttribute("aria-invalid", "true");
 		expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
-		expect(duplicateEnvironment).toHaveBeenCalledWith("p1", "env-1", "Staging");
+		expect(duplicateEnvironment).toHaveBeenCalledWith("p1", "env-1", "Staging", "namespace");
 		expect(toastError).not.toHaveBeenCalled();
 		expect(onCreated).not.toHaveBeenCalled();
 		expect(onOpenChange).not.toHaveBeenCalledWith(false);
@@ -106,6 +106,7 @@ describe("NewEnvironmentDialog — a refused name", () => {
 		expect(addEnvironment).toHaveBeenCalledWith("p1", {
 			name: "settings",
 			stage: "development",
+			placement: "namespace",
 		});
 
 		await user.type(field, "-2");
@@ -185,7 +186,7 @@ describe("NewEnvironmentDialog — a form", () => {
 		const { onCreated } = renderIt();
 		await user.type(screen.getByLabelText("Environment name"), "qa{Enter}");
 		await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("qa"));
-		expect(duplicateEnvironment).toHaveBeenCalledWith("p1", "env-1", "qa");
+		expect(duplicateEnvironment).toHaveBeenCalledWith("p1", "env-1", "qa", "namespace");
 	});
 
 	it("a duplicate picks a base; an empty environment picks a stage instead", async () => {
@@ -197,6 +198,14 @@ describe("NewEnvironmentDialog — a form", () => {
 		await user.click(screen.getByRole("button", { name: /empty environment/i }));
 		expect(screen.getByRole("combobox", { name: "Stage" })).toBeInTheDocument();
 		expect(screen.queryByRole("combobox", { name: "Base environment" })).toBeNull();
+	});
+
+	it("asks where the environment runs, and defaults to a namespace on the existing cluster", () => {
+		renderIt();
+		const placement = screen.getByRole("combobox", { name: "Runs on" });
+		expect(placement).toHaveTextContent("A namespace on the project's cluster");
+		// Names the cluster it shares, by the environment that already runs on it.
+		expect(screen.getByText(/Shares the cluster the production environment runs on/)).toBeInTheDocument();
 	});
 
 	it("closes itself once the environment is created", async () => {
@@ -248,7 +257,7 @@ describe("NewEnvironmentDialog — the base an opening seeds", () => {
 		await user.type(screen.getByLabelText("Environment name"), "qa");
 		await user.click(screen.getByRole("button", { name: "Create environment" }));
 
-		await vi.waitFor(() => expect(duplicateEnvironment).toHaveBeenCalledWith("p1", "env-2", "qa"));
+		await vi.waitFor(() => expect(duplicateEnvironment).toHaveBeenCalledWith("p1", "env-2", "qa", "namespace"));
 	});
 });
 

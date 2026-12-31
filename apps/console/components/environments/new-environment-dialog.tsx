@@ -12,7 +12,15 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@repo/ui/dialog";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
+import {
+	Form,
+	FormControl,
+	FormDescription,
+	FormField,
+	FormItem,
+	FormLabel,
+	FormMessage,
+} from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
 import {
 	Select,
@@ -33,6 +41,7 @@ import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { ENVIRONMENT_STAGES } from "@/lib/environments/stages";
 import { orpc } from "@/lib/rpc/client";
+import { addedEnvironmentPlacementSchema } from "@/lib/validations/project-form.schema";
 import { type EnvironmentsT, envStageLabel } from "./environments-facets";
 import { settleFieldRefusal } from "./settle-action";
 
@@ -42,6 +51,8 @@ const ENV_DOCS_HREF = "/docs/concepts/domain-model#environments";
 /**
  * What the dialog collects. A duplicate names its base and takes the base's stage; an empty
  * environment names its own stage — it used to be created as Development whatever it was called.
+ * Either way the person says where it runs (`placement`): a namespace on the project's cluster, or a
+ * cluster of its own. Without the choice every environment the console added was a whole cluster.
  */
 export const newEnvironmentSchema = (t: EnvironmentsT) =>
 	z
@@ -50,6 +61,7 @@ export const newEnvironmentSchema = (t: EnvironmentsT) =>
 			mode: z.enum(["duplicate", "empty"]),
 			baseId: z.string(),
 			stage: z.enum(ENVIRONMENT_STAGES),
+			placement: addedEnvironmentPlacementSchema.unwrap(),
 		})
 		.superRefine((value, ctx) => {
 			if (value.mode === "duplicate" && value.baseId === "") {
@@ -96,20 +108,32 @@ export function NewEnvironmentDialog({
 	// something associates the two (#4630).
 	const baseLabelId = useId();
 	const stageLabelId = useId();
+	const placementLabelId = useId();
 	const t = useTranslations("environments");
 	const schema = useMemo(() => newEnvironmentSchema(t), [t]);
-	const seedBaseId = defaultBaseId ?? (envs.find((e) => e.is_default) ?? envs[0])?.id ?? "";
+	const hostEnv = envs.find((e) => e.is_default) ?? envs[0];
+	const seedBaseId = defaultBaseId ?? hostEnv?.id ?? "";
+	const defaults: NewEnvironmentValues = {
+		name: "",
+		mode: "duplicate",
+		baseId: seedBaseId,
+		stage: "development",
+		placement: "namespace",
+	};
 
 	const form = useForm<NewEnvironmentValues>({
 		resolver: zodResolver(schema),
-		defaultValues: { name: "", mode: "duplicate", baseId: seedBaseId, stage: "development" },
+		defaultValues: defaults,
 	});
 	const mode = useWatch({ control: form.control, name: "mode" });
+	const placement = useWatch({ control: form.control, name: "placement" });
 
 	// Each opening starts from the defaults, seeded with the environment it was opened to duplicate.
 	const { reset } = form;
 	useEffect(() => {
-		if (open) reset({ name: "", mode: "duplicate", baseId: seedBaseId, stage: "development" });
+		if (open) {
+			reset({ name: "", mode: "duplicate", baseId: seedBaseId, stage: "development", placement: "namespace" });
+		}
 	}, [open, seedBaseId, reset]);
 
 	const create = useActionMutation(
@@ -117,8 +141,12 @@ export function NewEnvironmentDialog({
 			settleFieldRefusal(async () => {
 				const res =
 					values.mode === "duplicate"
-						? await duplicateEnvironment(projectId, values.baseId, values.name)
-						: await addEnvironment(projectId, { name: values.name, stage: values.stage });
+						? await duplicateEnvironment(projectId, values.baseId, values.name, values.placement)
+						: await addEnvironment(projectId, {
+								name: values.name,
+								stage: values.stage,
+								placement: values.placement,
+							});
 				if (!res.ok) return res;
 				return { ok: true, value: res.environment.name };
 			}, "name"),
@@ -245,6 +273,33 @@ export function NewEnvironmentDialog({
 								)}
 							</ModeCard>
 						</div>
+
+						<FormField
+							control={form.control}
+							name="placement"
+							render={({ field }) => (
+								<FormItem>
+									<FormLabel id={placementLabelId}>{t("create.placement")}</FormLabel>
+									<Select value={field.value} onValueChange={field.onChange} disabled={submitting}>
+										<SelectTrigger aria-labelledby={placementLabelId} className="h-8 text-sm">
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="namespace">{t("create.placementNamespace")}</SelectItem>
+											<SelectItem value="dedicated">{t("create.placementDedicated")}</SelectItem>
+										</SelectContent>
+									</Select>
+									<FormDescription>
+										{placement === "dedicated"
+											? t("create.placementDedicatedDescription")
+											: hostEnv
+												? t("create.placementNamespaceDescription", { environment: hostEnv.name })
+												: t("create.placementNamespaceDescriptionNoHost")}
+									</FormDescription>
+									<FormMessage role="alert" />
+								</FormItem>
+							)}
+						/>
 
 						<FormRootError form={form} />
 

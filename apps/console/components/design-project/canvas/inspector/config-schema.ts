@@ -2089,11 +2089,12 @@ function baseKindConfig(kind: NodeKind): KindConfig | undefined {
  * `azure_db_engine_version`, `azure_db_sku_name`, `cloud_sql_engine_version`, `cloud_sql_tier`,
  * `rds_engine_version`, is `typed: true` in the manifest.)
  *
- * `provider` is OPTIONAL and defaults to nothing, and with nothing passed this returns the
- * hand-written object ITSELF, unchanged and identical. That is what keeps every existing caller
- * working: the inspector, the quick-config popover and the environment settings sheet all ask by
- * kind alone today and get exactly what they got before. A caller that knows the node's cloud passes
- * it and gets the generated section too.
+ * `provider` is OPTIONAL: with nothing passed this returns the hand-written object ITSELF, unchanged
+ * and identical, and the Advanced section is absent. The inspector (`node-subject.tsx`) and the
+ * environment settings card (`env-settings-card.tsx`) both pass the node's cloud, so the section
+ * renders there (until they did, no caller passed one and 142 settable knobs on the four beta
+ * clouds were unreachable). A caller that asks by kind alone gets no Advanced section, so a new
+ * Settings surface must pass the cloud too.
  */
 export function getKindConfig(
 	kind: NodeKind,
