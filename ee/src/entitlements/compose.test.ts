@@ -20,6 +20,7 @@ import {
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import { billingPlan, billingStatus, type BillingPlan, type BillingStatus } from "@/lib/db/schema/enums";
 import type { LedgerGrant } from "@/lib/entitlements/ledger";
+import { LEDGER_SWITCH_KEYS as CORE_LEDGER_SWITCH_KEYS } from "@/lib/entitlements/routed";
 import { FEATURES, PLAN_SWITCH_KEYS, PROTECTED_FEATURE_KEYS } from "../../../packages/plan-catalog/src/index";
 import { composeEntitlements, isLedgerSwitchKey, LEDGER_SWITCH_KEYS } from "./compose";
 import { planEntitlements, resolveOrgComposition, resolveOrgEntitlements } from "./index";
@@ -162,6 +163,10 @@ describe("the identity gate: no grant in force ⇒ exactly today's entitlements"
 describe("the routed switches", () => {
   it("are exactly teams and alerting", () => {
     expect([...LEDGER_SWITCH_KEYS]).toEqual(["teams", "alerting"]);
+  });
+
+  it("are the same list the console's write path accepts (lib/entitlements/routed.ts)", () => {
+    expect([...LEDGER_SWITCH_KEYS]).toEqual([...CORE_LEDGER_SWITCH_KEYS]);
   });
 
   it("are registered, non-protected plan switches", () => {
