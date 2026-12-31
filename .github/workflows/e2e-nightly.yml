@@ -306,13 +306,15 @@ jobs:
           while IFS= read -r kv; do [ -n "$kv" ] && export "${kv?}"; done < <(bash scripts/e2e/resolve-dimension.sh --fidelity golden)
           set -o pipefail
           GOWORK=off go test -C test/e2e -run '^TestGoldenPreflight$' -count=1 -v . 2>&1 | tee "$RUNNER_TEMP/golden-preflight.log"
+      # `error`: the preflight writes the summary on every path that judged a step, so an absent one
+      # means it refused before judging (an unknown cloud, an unreadable fixture) — already red.
       - name: Golden preflight — publish the summary
-        if: always() && steps.golden.outcome != 'skipped' && steps.golden.outcome != ''
+        if: always() && steps.d.outputs.dimension == 'golden'
         uses: actions/upload-artifact@v7
         with:
           name: e2e-golden-preflight-${{ github.event.inputs.provider }}-${{ github.run_id }}
           path: ${{ runner.temp }}/golden-summary.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
       # ── The change gate (founder ruling 2026-12-22), SCHEDULE ONLY: per cloud, run or carry. ──
       #    Every failure falls toward RUNNING: a lookup that fails, an expired marker, a green commit
