@@ -19,6 +19,8 @@
 // and the console's `[rpc] unexpected error ref=…` log line carries the same one.
 
 import { expect, test } from "@playwright/test";
+import { untilPageHydrated } from "../helpers/hydration";
+import { waitForShell } from "../helpers/shell";
 import { resolveOrgSlug } from "./context";
 
 /** The read router procedures the shell chrome fetches, as their URL paths. */
@@ -40,7 +42,10 @@ test.describe("the shell's reads on a self-managed instance with no billing", ()
 
 		const orgSlug = await resolveOrgSlug(page);
 		await page.goto(`/${orgSlug}`);
-		await page.waitForLoadState("networkidle");
+		// NOT `networkidle`: the shell holds a live change stream open, so the network never idles.
+		// The chrome painted and hydrated is the point after which the client's own reads have fired.
+		await waitForShell(page);
+		await untilPageHydrated(page);
 
 		for (const read of SHELL_READS) {
 			const response = await page.request.get(`/${orgSlug}/~/rpc/${read}`);
