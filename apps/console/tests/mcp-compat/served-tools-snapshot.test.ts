@@ -120,7 +120,8 @@ function expectGolden(actual: string, name: string): void {
 		writeFileSync(file, actual);
 		return;
 	}
-	expect(actual, name).toBe(readFileSync(file, "utf8"));
+	// The file name rides along, so a failure says which golden drifted.
+	expect({ file: name, content: actual }).toEqual({ file: name, content: readFileSync(file, "utf8") });
 }
 
 /** Pretty JSON with a trailing newline, the form every golden file is written in. */
