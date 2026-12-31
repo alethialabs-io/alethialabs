@@ -93,7 +93,7 @@ on:
         type: string
         default: ""
       dimension:
-        description: "Which DIMENSION to prove. Blank keeps the old floor/full_bar behaviour. The middle values were previously reachable ONLY from a laptop — a boolean cannot express them — so a cell whose cause had been fixed could sit stale with no way to re-drive it from CI. `gitops` is the A0.6 apps-repo + BYO Helm chart proof (renamed from `byo`, which still works); `byo-iac` is the separate seven-job customer-OpenTofu custody chain. `templates` (#4113, HETZNER ONLY — refused on any other provider before anything is built) deploys the three public starter templates on one cluster. Costs scale with the dimension, not with this input: addons and maxconfig are heavy, gitops/byo-iac/day2 are near-floor."
+        description: "Which DIMENSION to prove. Blank keeps the old floor/full_bar behaviour. The middle values were previously reachable ONLY from a laptop — a boolean cannot express them — so a cell whose cause had been fixed could sit stale with no way to re-drive it from CI. `gitops` is the A0.6 apps-repo + BYO Helm chart proof (renamed from `byo`, which still works); `byo-iac` is the separate seven-job customer-OpenTofu custody chain. `templates` (#4113, HETZNER ONLY — refused on any other provider before anything is built) deploys the three public starter templates on one cluster. `golden` (#10729, AWS/AZURE/HETZNER — GCP is shown as coming and refused) is the golden-app run, G1–G10 and G5a; its preflight runs in the resolve job and STOPS the run before anything is built or bought while any step is not yet provable. Costs scale with the dimension, not with this input: addons and maxconfig are heavy, gitops/byo-iac/day2 are near-floor."
         type: choice
         options:
           - ""
@@ -106,6 +106,7 @@ on:
           - day2
           - cli-demo
           - templates
+          - golden
           - full
         default: ""
       cli_demo_grid:
@@ -281,6 +282,38 @@ jobs:
             echo "runner_image=$runner_image"
           } >> "$GITHUB_OUTPUT"
           echo "::notice::dimension=$dim heavy=$heavy runner_image=$runner_image"
+      # ── THE GOLDEN PREFLIGHT (#10729): no spend while a golden step cannot be proven. ──
+      #    Only on the `golden` dimension; every other dimension skips these three steps. It runs
+      #    HERE, in the job that holds no cloud credential, because a failure here stops the run
+      #    before the provision job starts — nothing is built, bought or torn down. The preflight
+      #    (test/e2e/golden_run_test.go) writes a summary naming each step and, for a step whose
+      #    product half has not merged, the issue that delivers it; that summary is uploaded whether
+      #    the preflight passed or not, so the refusal is evidence rather than a log line.
+      - name: Golden preflight — Go toolchain
+        if: steps.d.outputs.dimension == 'golden'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache-dependency-path: test/e2e/go.sum
+      - id: golden
+        name: Golden preflight — refuse before any spend while a step is not yet provable
+        if: steps.d.outputs.dimension == 'golden'
+        env:
+          ALETHIA_E2E_GOLDEN_PROVIDER: ${{ github.event.inputs.provider }}
+          ALETHIA_E2E_GOLDEN_SUMMARY: ${{ runner.temp }}/golden-summary.json
+        run: |
+          # The switch comes from the resolver's fidelity table, never a second copy here.
+          while IFS= read -r kv; do [ -n "$kv" ] && export "${kv?}"; done < <(bash scripts/e2e/resolve-dimension.sh --fidelity golden)
+          set -o pipefail
+          GOWORK=off go test -C test/e2e -run '^TestGoldenPreflight$' -count=1 -v . 2>&1 | tee "$RUNNER_TEMP/golden-preflight.log"
+      - name: Golden preflight — publish the summary
+        if: always() && steps.golden.outcome != 'skipped' && steps.golden.outcome != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-golden-preflight-${{ github.event.inputs.provider }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/golden-summary.json
+          if-no-files-found: warn
+          retention-days: 30
       # ── The change gate (founder ruling 2026-12-22), SCHEDULE ONLY: per cloud, run or carry. ──
       #    Every failure falls toward RUNNING: a lookup that fails, an expired marker, a green commit
       #    that cannot be fetched — each is "run". The decision is advisory to nothing else: the
@@ -1008,6 +1041,8 @@ jobs:
               echo "::notice::CLI-DEMO dimension — a FLOOR-shaped cluster provisioned through the real \`alethia\` binary rather than a seeded job row (MVP predicate 4). No max-config, no add-on sweep, no day-2 soak: what is under test is the ACTOR, not the surface area. Needs a built console and a seeded service token, so it is dispatch-only by construction." ;;
             templates)
               echo "::notice::TEMPLATES dimension (#4113, hetzner only) — ONE cluster (test/e2e/fixtures/cluster_json.templates.hetzner.json), two deploys: alethia-starter-ai as the apps repo plus alethia-starter-chart and alethia-starter-ai/chart as bring-your-own charts, then a redeploy of the same environment at alethia-starter-apps. Every Application the starter-templates page promises is asserted Healthy+Synced at the template's HEAD commit. The A0.6 repo variables are superseded on this dimension, and NO git token is served: the templates are public and cloned anonymously, exactly as a user's copy of a public template would be." ;;
+            golden)
+              echo "::notice::GOLDEN dimension (#10729) — the golden app (test/e2e/fixtures/golden-app) from its repository to https://web.<domain> through the product: G1–G10 and G5a (test/e2e/golden.go). Every step must PASS; a step that is not yet provable is a FAIL, never a skip." ;;
             byo-iac)
               echo "::notice::BYO-IaC dimension — floor shape plus the seven-job custody chain: a customer OpenTofu module refused when unsafe, applied through the state proxy, drifted, healed, destroyed, state cleared. No partial credit." ;;
             *)
@@ -3025,6 +3060,36 @@ jobs:
           fi
           echo "dir=${found}" >>"$GITHUB_OUTPUT"
           echo "→ this run's proof bundle: ${found}"
+
+      # ── GOLDEN (#10729): fold golden-summary.json into this run's bundle, scrubbed. Only on the
+      #    `golden` dimension, which today never reaches this job: the preflight in `resolve` refuses
+      #    while any step has no driver. The golden run writes it to $RUNNER_TEMP/golden-summary.json
+      #    (goldenSummaryPath's default, so no other step's env changes); it passes the same scrub and grep-clean
+      #    tripwire as every captured file, and a summary that fails the tripwire is deleted, never
+      #    published. A golden bundle without the summary is REFUSED by check-proof-integrity.sh, so
+      #    a missing summary is a red here and an uncreditable bundle downstream, never a pass.
+      - name: Golden — fold the step summary into this run's bundle
+        if: always() && steps.bundle.outcome == 'success' && env.E2E_DIMENSION == 'golden'
+        env:
+          BUNDLE: ${{ steps.bundle.outputs.dir }}
+          ALETHIA_E2E_GIT_TOKEN: ${{ steps.e2e_git_app.outputs.token }}
+          E2E_GIT_TOKEN_LEDGER: ${{ steps.e2e_git_refresh.outputs.ledger }}
+        run: |
+          summary="$RUNNER_TEMP/golden-summary.json"
+          if [ ! -f "$summary" ]; then
+            echo "::error::the golden run wrote no $summary — the bundle carries no step verdicts and check-proof-integrity.sh will refuse it."
+            exit 1
+          fi
+          # shellcheck source=demos/proofs/scrub.sh
+          source demos/proofs/scrub.sh
+          scrub_literals_from_env
+          scrub_stream <"$summary" >"$BUNDLE/golden-summary.json"
+          if ! assert_grep_clean "$BUNDLE"; then
+            rm -f "$BUNDLE/golden-summary.json"
+            echo "::error::golden-summary.json failed the secret grep-clean tripwire and was deleted, not published."
+            exit 1
+          fi
+          jq -r '"golden: \(.verdict) — \(.why)"' "$BUNDLE/golden-summary.json"
 
       # `error` is reachable now and says something: the directory the step above resolved from this
       # run's own `run_tag` must still hold at least one file when the upload runs. Over the tracked

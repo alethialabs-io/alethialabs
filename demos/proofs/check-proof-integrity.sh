@@ -43,7 +43,12 @@ set -euo pipefail
 # template's Applications converged AT THE TEMPLATE'S COMMIT, so on top of the counts every claim
 # dimension needs, its bundle must carry templates-summary.json saying so — see
 # _templates_verdict.
-ARGO_CLAIM_DIMENSIONS="addons maxconfig full gitops byo templates"
+#
+# `golden` (#10729) is a CLAIM dimension in the same stricter way: one Application per service must
+# be Healthy+Synced (its G7), so it needs the counts, and on top of them golden-summary.json must
+# record EVERY required step PASS — see _golden_verdict. A step missing, failed or NOT_PROVABLE
+# refuses the bundle: a missing step is a fail, never a skip.
+ARGO_CLAIM_DIMENSIONS="addons maxconfig full gitops byo templates golden"
 # SUPPORTING: the cell asserts something else and merely converges on the way. Missing counts are
 # a warning here; refusing would throw away real evidence over a missing nicety.
 #
@@ -81,6 +86,38 @@ _templates_verdict() {
 		return 1
 	fi
 	echo "every starter template's Applications Healthy+Synced at the template's commit ($(jq -r '[.templates[] | "\(.template)@\(.commit[0:12])"] | join(" ")' "$f"))"
+	return 0
+}
+
+# The golden run's required steps, in run order. test/e2e/golden_pure_test.go
+# (TestGoldenStepsMatchTheIntegrityCheck) holds this to the catalogue in test/e2e/golden.go.
+GOLDEN_REQUIRED_STEPS="G1 G2 G3 G4 G5 G6 G7 G8 G5a G9 G10"
+
+# _golden_verdict <bundle-dir> → prints reason; returns 0 when golden-summary.json records every
+# required step PASS exactly once under the v1 schema, 1 otherwise.
+_golden_verdict() {
+	local dir="$1" f bad
+	f="$dir/golden-summary.json"
+	if [ ! -f "$f" ]; then
+		echo "dimension=golden, but the bundle carries no golden-summary.json — no golden step was recorded (#10729)"
+		return 1
+	fi
+	bad="$(jq -r --arg req "$GOLDEN_REQUIRED_STEPS" '
+		. as $s
+		| ($req | split(" ")) as $want
+		| ( [ if $s.schema != "alethia.golden-summary/v1" then "schema is \($s.schema // "absent"), want alethia.golden-summary/v1" else empty end ]
+		  + [ if $s.verdict != "PASS" then "verdict is \($s.verdict // "absent")" else empty end ]
+		  + [ $want[] as $id | ([ $s.steps[]? | select(.id == $id) ] ) as $rows
+		      | if ($rows | length) == 0 then "step \($id) is missing"
+		        elif ($rows | length) > 1 then "step \($id) is recorded \($rows | length) times"
+		        elif $rows[0].verdict != "PASS" then "step \($id) is \($rows[0].verdict)"
+		        else empty end ] )
+		| join("; ")' "$f" 2>/dev/null)" || bad="golden-summary.json is not readable JSON"
+	if [ -n "$bad" ]; then
+		echo "dimension=golden, but golden-summary.json does not prove every required step: $bad"
+		return 1
+	fi
+	echo "every required golden step PASS ($(jq -r '[.steps[] | .id] | join(" ")' "$f"))"
 	return 0
 }
 
@@ -171,6 +208,12 @@ _integrity_verdict() { # _integrity_verdict <bundle-dir> <dimension>  → prints
 			echo "dimension=$dim — $healthy Applications measured Healthy+Synced; $tv"
 			return 0
 		fi
+		if [ "$dim" = "golden" ]; then
+			local gv
+			gv="$(_golden_verdict "$dir")" || { echo "$gv"; return 1; }
+			echo "dimension=$dim — $healthy Applications measured Healthy+Synced; $gv"
+			return 0
+		fi
 		echo "dimension=$dim — $healthy Applications measured Healthy+Synced"
 		return 0
 	fi
@@ -256,6 +299,33 @@ if [ "${1:-}" = "--self-test" ]; then
 	cp "$tmp/tpl-pass.json" "$b/templates-summary.json"
 	_expect "templates: a summary proving all three is promotable" "$b" templates 0
 	rows=$((rows + 1))
+
+	# golden (#10729): every required step PASS, once, under the v1 schema; anything else refuses.
+	jq -n --arg req "$GOLDEN_REQUIRED_STEPS" '{schema:"alethia.golden-summary/v1", verdict:"PASS",
+		steps: ($req | split(" ") | map({id: ., verdict: "PASS", why: "fixture"}))}' >"$tmp/golden-pass.json"
+	b="$(_mk golden_ok success converged 4 golden)"
+	cp "$tmp/golden-pass.json" "$b/golden-summary.json"
+	_expect "golden: a summary with every step PASS is promotable" "$b" golden 0
+	rows=$((rows + 1))
+	for case_ in \
+		"no summary|" \
+		"a step NOT_PROVABLE|.steps[4].verdict = \"NOT_PROVABLE\" | .verdict = \"FAIL\"" \
+		"a step NOT_PROVABLE under a PASS verdict|.steps[4].verdict = \"NOT_PROVABLE\"" \
+		"a step missing|.steps |= map(select(.id != \"G5a\"))" \
+		"a step recorded twice|.steps += [.steps[0]]" \
+		"the wrong schema|.schema = \"alethia.golden-summary/v0\"" \
+		"a FAIL verdict|.verdict = \"FAIL\""; do
+		name="${case_%%|*}"; filter="${case_#*|}"
+		b="$(_mk "golden_${rows}" success converged 4 golden)"
+		[ -n "$filter" ] && jq "$filter" "$tmp/golden-pass.json" >"$b/golden-summary.json"
+		_expect "golden: $name is REFUSED" "$b" golden 1
+		rows=$((rows + 1))
+	done
+	b="$(_mk golden_unmeasured success unmeasured null golden)"
+	cp "$tmp/golden-pass.json" "$b/golden-summary.json"
+	_expect "golden: a full summary with unmeasured Argo counts is REFUSED" "$b" golden 1
+	_expect "golden: a FAILED run keeps its evidence" "$failed" golden 0
+	rows=$((rows + 2))
 
 	# A FAILING run is never refused, on the dimension that would otherwise refuse hardest.
 	_expect "a FAILED addons run keeps its evidence" "$failed" "addons" 0
