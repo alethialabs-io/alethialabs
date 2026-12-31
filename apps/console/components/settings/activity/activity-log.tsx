@@ -15,7 +15,7 @@
 // project ids server-side. When
 // pinned to a `projectId` (project settings) the feed locks to that project and hides the facet.
 
-import { Boxes, Download, ListFilter, ScrollText, Users } from "lucide-react";
+import { Download, Funnel, ScrollText } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useDateLocale } from "@repo/ui/date-locale";
 import { useHydrated } from "@repo/ui/use-hydrated";
@@ -407,12 +407,16 @@ export function ActivityLog({
 					placeholder: t("searchPlaceholder"),
 					inputRef,
 					shortcut,
+					// Narrows before the row wraps, so a facet chip with its value and `Reset · N`
+					// keep Export on the same line at 1280 (Δ1).
+					fluid: true,
 				}}
 				facets={[
 					{
 						// "Member", Settings' word for a person in the org (R6 E-25); the facet lists members.
+						// No icons on the facets (the mockup): the word says it, and the 20px each one
+						// took is part of what pushed Export to a second line with filters applied.
 						label: t("memberFacet"),
-						icon: Users,
 						options: userOptions,
 						value: filters.actorIds,
 						onChange: (next: string[]) => set("actorIds", next),
@@ -425,7 +429,6 @@ export function ActivityLog({
 						: [
 								{
 									label: t("projectFacet"),
-									icon: Boxes,
 									options: projectOptions,
 									value: filters.projectIds,
 									onChange: (next: string[]) => set("projectIds", next),
@@ -446,7 +449,14 @@ export function ActivityLog({
 							active: rangeChoice.kind === "window",
 							onApply: (r) => applyRange(r, null),
 							panel: DateRangePanel,
-							labels: { back: t("rangePresets") },
+							labels: {
+								back: t("rangePresets"),
+								start: t("rangeStart"),
+								end: t("rangeEnd"),
+								apply: t("rangeApply"),
+								day: t("rangeDay"),
+								time: t("rangeTime"),
+							},
 						}}
 					/>
 				}
@@ -455,7 +465,7 @@ export function ActivityLog({
 					// selection applies on its primary button.
 					<GroupedFilterDialog
 						label={t("eventType")}
-						icon={ListFilter}
+						icon={Funnel}
 						groups={eventGroups}
 						value={filters.eventTokens}
 						onChange={(next) => set("eventTokens", next)}

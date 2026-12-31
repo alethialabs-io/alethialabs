@@ -155,9 +155,9 @@ tier_separation:
     reason: The phone-input and quick-range suites type into a real Input.
 
   - path: src/label.tsx
-    suite: [tests/date-range-filter.test.tsx]
+    suite: [tests/quick-range-filter.test.tsx]
     symbols: [Label]
-    reason: The date-range and quick-range filters label their controls with a real Label.
+    reason: The quick-range filter labels its typed-range field with a real Label (the precise picker names its fields with a fieldset legend).
 
   - path: src/dropdown-menu.tsx
     suite: [tests/disabled-reason.test.tsx]

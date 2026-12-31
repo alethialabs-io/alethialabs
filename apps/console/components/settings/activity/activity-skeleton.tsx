@@ -8,14 +8,14 @@ import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
 import { Skeleton } from "@repo/ui/skeleton";
 
 /**
- * One day heading and its rows (an avatar, a line, a clock time) — the feed's body while it has
+ * One day label and its rows (an avatar, a line, a clock time) — the feed's body while it has
  * no rows to show. `ActivityLog` draws this under its filter bar on a first load, and
  * {@link ActivityFeedSkeleton} draws it under the toolbar and bar it stands in for.
  */
 export function ActivityRowsSkeleton({ rows = 8 }: { rows?: number }) {
 	return (
 		<div aria-hidden className="flex flex-col">
-			<Skeleton className="mb-2 h-4 w-28" />
+			<Skeleton className="mb-1.5 h-3.5 w-28" />
 			<div className="border-t border-border">
 				{Array.from({ length: rows }, (_, i) => (
 					<div key={i} className="flex items-center gap-2 border-b border-border py-2">
@@ -48,7 +48,7 @@ export function ActivityFeedSkeleton({
 		<SkeletonRoot>
 			{/* The range control is a facet-sized trigger, so it counts as one more facet (the calendar
 			    button beside it is gone, 2026-12-31 design Δ1). */}
-			<ListToolbarSkeleton facets={facets + 1} actions={exportSlot ? 1 : 0} />
+			<ListToolbarSkeleton fluid facets={facets + 1} actions={exportSlot ? 1 : 0} />
 			<ActivityRowsSkeleton rows={rows} />
 		</SkeletonRoot>
 	);

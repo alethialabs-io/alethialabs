@@ -36,6 +36,11 @@ const ROW = "mb-4 flex flex-wrap items-center gap-2.5";
 // Full width on a phone, so the search takes its own line and the controls wrap under it; 260px
 // from `sm` up (polish-wave spec §3).
 const SEARCH = "w-full sm:w-65";
+// The `fluid` search: still 260px when the row has room, but it gives way (down to 144px) to the
+// filters before the row wraps. A flex item's BASIS is what line-breaking measures, so a 144px basis
+// that grows to a 260px cap keeps a crowded row — a facet chip with its value, `Reset · N` — on one
+// line where the fixed width pushed the page's actions to a second one.
+const SEARCH_FLUID = "w-full sm:w-auto sm:min-w-36 sm:max-w-65 sm:grow sm:basis-36";
 // `ml-auto` pushes the page's own controls to the far right of the row; when the row wraps they
 // stay right-aligned on the last line.
 const END = "ml-auto flex items-center gap-2.5";
@@ -68,6 +73,11 @@ export interface ListToolbarSearch {
 	 * sets `aria-keyshortcuts`. Omit it and no hint is drawn.
 	 */
 	shortcut?: FilterSearchShortcut;
+	/**
+	 * Let the search narrow (to 144px) before the row wraps, instead of holding 260px. For a page
+	 * whose row must stay on one line with filters applied — the activity log's toolbar.
+	 */
+	fluid?: boolean;
 }
 
 /** The `Reset · N` affordance: hidden while `count` is 0. */
@@ -139,7 +149,7 @@ export function ListToolbar({
 		<FilterBar className={cn(ROW, className)}>
 			{search ? (
 				<FilterSearch
-					className={SEARCH}
+					className={search.fluid ? SEARCH_FLUID : SEARCH}
 					value={search.value}
 					onChange={search.onChange}
 					placeholder={search.placeholder}
@@ -174,6 +184,8 @@ export type ListToolbarSkeletonExtra = "control" | "icon";
 export interface ListToolbarSkeletonProps {
 	/** The real toolbar has a search. Defaults to true. */
 	search?: boolean;
+	/** The real toolbar's search is `fluid`, so its placeholder gives way the same way. */
+	fluid?: boolean;
 	/** How many facets the real toolbar shows. */
 	facets?: number;
 	/**
@@ -207,6 +219,7 @@ export interface ListToolbarSkeletonProps {
  */
 export function ListToolbarSkeleton({
 	search = true,
+	fluid = false,
 	facets = 0,
 	dateRange = false,
 	extra = [],
@@ -220,7 +233,7 @@ export function ListToolbarSkeleton({
 	if (!search && facets <= 0 && ranges === 0 && extras.length === 0 && !hasEnd) return null;
 	return (
 		<div data-slot="list-toolbar-skeleton" aria-hidden className={cn(ROW, className)}>
-			{search ? <Skeleton data-part="search" className={cn(SEARCH, SEARCH_SKELETON)} /> : null}
+			{search ? <Skeleton data-part="search" className={cn(fluid ? SEARCH_FLUID : SEARCH, SEARCH_SKELETON)} /> : null}
 			{Array.from({ length: Math.max(0, facets) }, (_, i) => (
 				<Skeleton key={`facet-${i}`} data-part="facet" className={CONTROL_SKELETON} />
 			))}

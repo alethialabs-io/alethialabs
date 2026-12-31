@@ -18,8 +18,7 @@ import { useHydrated } from "@repo/ui/use-hydrated";
 import { userInitials } from "@/lib/user-display";
 import { formatDate } from "@repo/format";
 import { EmptyState } from "@repo/ui/empty";
-import { SectionHeading } from "@repo/ui/section-heading";
-import { StatusBadge } from "@repo/ui/status-badge";
+import { Badge } from "@repo/ui/badge";
 import { cn } from "@repo/ui/utils";
 import { groupByDay } from "./activity-days";
 import { type ActivityContext, describeEvent } from "./humanize-event";
@@ -86,10 +85,11 @@ export function ActivityFeed({
 		<div className="flex flex-col gap-4">
 			{groups.map((g) => (
 				<section key={`${g.key}:${g.rows[0]?.id}`} aria-label={g.label}>
-					{/* The day bucket IS a heading — it names the group of rows under it, and the tag
-					    is what lands in the accessibility tree whatever the type scale says. It sits
-					    one rung under the page's "Events" heading; its size comes from one place. */}
-					<SectionHeading className="mb-2" level={3} title={g.label} />
+					{/* A LIST GROUP label, not a section heading: it names the run of rows under it,
+					    small and muted above them (the approved mockup), the way the job list labels
+					    its day groups. The `<section>` carries the name for assistive technology (a
+					    named region), so this line is presentation and needs no heading tag. */}
+					<p className="mb-1.5 text-ui-sm font-medium text-text-tertiary">{g.label}</p>
 					<ul className="border-t border-border">
 						{g.rows.map((row) => {
 							const e = describeEvent(row, ctx);
@@ -125,13 +125,16 @@ export function ActivityFeed({
 											)}
 										>
 											{e.denied && (
-												// The shared status device (R6 F-24), not a local pill.
-												<StatusBadge
-													status="denied"
-													tier="failed"
-													label={t("denied")}
-													className="mr-1.5 align-middle"
-												/>
+												// A neutral bordered tag, as the mockup draws it. Not `StatusBadge`'s
+												// failed tier: the console colours that for a thing that is BROKEN
+												// now (a failing destination, a failed job), and a denied event is a
+												// past decision the system made correctly. Why is on the line below.
+												<Badge
+													variant="outline"
+													className="mr-1.5 px-1 py-0 align-middle text-ui-2xs font-normal text-text-secondary"
+												>
+													{t("denied")}
+												</Badge>
 											)}
 											<strong className="font-semibold text-text-primary">
 												{e.actor}

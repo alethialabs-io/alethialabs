@@ -77,6 +77,20 @@ describe("ListToolbar", () => {
 		expect(row?.classList).toContain("flex-wrap");
 	});
 
+	it("holds the search at 260px, or lets a fluid one give way before the row wraps", () => {
+		const { container, rerender } = render(
+			<ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search" }} />,
+		);
+		expect(slot(container, "filter-search").classList).toContain("sm:w-65");
+		rerender(<ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search", fluid: true }} />);
+		const fluid = slot(container, "filter-search").classList;
+		expect(fluid).not.toContain("sm:w-65");
+		// The basis is what line-breaking measures; the cap keeps it 260px when there is room.
+		expect(fluid).toContain("sm:basis-36");
+		expect(fluid).toContain("sm:grow");
+		expect(fluid).toContain("sm:max-w-65");
+	});
+
 	it("passes search input through and the facet's own props to FacetFilter", async () => {
 		const user = userEvent.setup();
 		const onSearch = vi.fn();

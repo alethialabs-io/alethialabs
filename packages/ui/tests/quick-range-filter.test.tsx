@@ -155,7 +155,7 @@ describe("QuickRangeFilter", () => {
 			expect(screen.getByRole("grid")).toBeInTheDocument();
 			expect(screen.getByText("From")).toBeInTheDocument();
 
-			const dates = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
+			const dates = document.querySelectorAll<HTMLInputElement>('input[data-field="day"]');
 			fireEvent.change(dates[0], { target: { value: "2026-06-01" } });
 			fireEvent.change(dates[1], { target: { value: "2026-06-10" } });
 			await user.click(screen.getByRole("button", { name: /apply/i }));

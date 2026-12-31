@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Filter 2 — the precise range picker. A Popover whose trigger shows the resolved range
-// ("May 27, 11pm – Jun 26"). The panel stacks a range-mode Calendar, Start/End date+time
-// inputs, an Apply button, and a full IANA timezone Select.
+// ("May 27, 11pm – Jun 26"). The panel puts a range-mode Calendar beside Start/End day and
+// 24-hour time fields ("24 Dec 2026", "13:05"), a full IANA timezone Select and Apply.
 //
 // Model: the committed range is two UTC instants; the chosen timezone is purely the
 // *display* basis. Every field (calendar day, date input, time input) is derived from the
@@ -15,7 +15,7 @@
 // The panel is exported on its own as `DateRangePanel`, which `QuickRangeFilter` opens from its
 // "Custom range…" entry, so one trigger can carry both the presets and the precise window.
 
-import { format } from "date-fns";
+import { format, isValid, type Locale, parse } from "date-fns";
 import { CalendarDays } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -29,7 +29,6 @@ import {
 import { Button } from "./button";
 import { Calendar, type CalendarRange } from "./calendar";
 import { useDateLocale } from "./date-locale";
-import { Label } from "./label";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import {
   Select,
@@ -68,6 +67,10 @@ export interface DateRangeLabels {
   end: string;
   /** The commit button. */
   apply: string;
+  /** The day field's name, after the end's ("Start: Date"). */
+  day: string;
+  /** The time field's name, after the end's ("Start: Time"). */
+  time: string;
   /** The first time-zone option, the viewer's own zone, given its IANA name. */
   localZone: (zone: string) => string;
 }
@@ -92,12 +95,124 @@ const DEFAULT_LABELS: DateRangeLabels = {
   start: "Start",
   end: "End",
   apply: "Apply",
+  day: "Date",
+  time: "Time",
   localZone: (zone) => `Local (${zone})`,
 };
 
-/** A bare date/time input pair styled to match the design system. */
+/** A text field styled to match the design system. */
 function inputCls() {
-  return "h-8 min-w-0 flex-1 rounded-sm border border-input bg-transparent px-2 text-[12px] text-text-primary outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50";
+  return "h-8 min-w-0 rounded-sm border border-input bg-transparent px-2 text-ui-sm text-text-primary outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50 aria-invalid:border-destructive";
+}
+
+// How a day is WRITTEN in the fields: "24 Dec 2026", the console's own date shape (`@repo/format`'s
+// "date" style is the en-GB day-month-year; this is the same text, from the same date-fns locale the
+// calendar uses). The browser's native date input drew "12/24/2026" here, its own locale's shape,
+// beside a page that writes "24 Dec 2026" everywhere else.
+const DAY_FORMAT = "d MMM yyyy";
+// What a person may TYPE for a day, tried in order: the shape shown, the full month name, ISO, and
+// the numeric day-first forms. Month-first numeric ("12/24") is deliberately not accepted: "1/2"
+// would mean two different days to two readers.
+const DAY_INPUTS = [DAY_FORMAT, "d MMMM yyyy", "yyyy-MM-dd", "d/M/yyyy", "d.M.yyyy", "d-M-yyyy"];
+
+/** Reads a typed day ("24 Dec 2026", "2026-12-24", "24/12/2026") as "yyyy-MM-dd", or null. */
+function parseDayText(text: string, locale: Locale | undefined): string | null {
+  const t = text.trim();
+  for (const fmt of DAY_INPUTS) {
+    const d = parse(t, fmt, new Date(2000, 0, 1), { locale });
+    if (isValid(d) && d.getFullYear() >= 1970) return format(d, "yyyy-MM-dd");
+  }
+  return null;
+}
+
+/** Reads a typed 24-hour time ("13:05", "9:05", "1305") as "HH:mm", or null. */
+function parseTimeText(text: string): string | null {
+  const m = /^([01]?\d|2[0-3])(?::?([0-5]\d))$/.exec(text.trim());
+  if (!m) return null;
+  return `${m[1]?.padStart(2, "0")}:${m[2]}`;
+}
+
+/**
+ * One end of the window as two text fields — the day ("24 Dec 2026") and the 24-hour time — in the
+ * panel's zone. A field shows the committed instant until the person types in it; what they type
+ * moves the instant as soon as it reads as a day or a time, and is written back in the canonical
+ * shape when the field loses focus. Text that does not read is kept, marked invalid, and holds
+ * Apply back.
+ */
+function EndFields({
+  label,
+  dayLabel,
+  timeLabel,
+  day,
+  time,
+  locale,
+  onChange,
+  onValidity,
+}: {
+  label: string;
+  dayLabel: string;
+  timeLabel: string;
+  /** The end's civil day, "yyyy-MM-dd", in the panel's zone. */
+  day: string;
+  /** The end's wall-clock time, "HH:mm", in the panel's zone. */
+  time: string;
+  locale: Locale | undefined;
+  onChange: (day: string, time: string) => void;
+  onValidity: (valid: boolean) => void;
+}) {
+  const [dayDraft, setDayDraft] = useState<string | null>(null);
+  const [timeDraft, setTimeDraft] = useState<string | null>(null);
+  const dayShown = format(new Date(`${day}T00:00:00`), DAY_FORMAT, { locale });
+  const dayBad = dayDraft !== null && parseDayText(dayDraft, locale) === null;
+  const timeBad = timeDraft !== null && parseTimeText(timeDraft) === null;
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="vx-label mb-1.5 text-text-tertiary">{label}</legend>
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          aria-label={`${label}: ${dayLabel}`}
+          data-field="day"
+          autoComplete="off"
+          spellCheck={false}
+          value={dayDraft ?? dayShown}
+          aria-invalid={dayBad || undefined}
+          onChange={(e) => {
+            const text = e.target.value;
+            setDayDraft(text);
+            const parsed = parseDayText(text, locale);
+            onValidity(parsed !== null && !timeBad);
+            if (parsed) onChange(parsed, time);
+          }}
+          onBlur={() => {
+            if (!dayBad) setDayDraft(null);
+          }}
+          className={`${inputCls()} w-28`}
+        />
+        <input
+          type="text"
+          inputMode="numeric"
+          aria-label={`${label}: ${timeLabel}`}
+          data-field="time"
+          autoComplete="off"
+          placeholder="HH:mm"
+          value={timeDraft ?? time}
+          aria-invalid={timeBad || undefined}
+          onChange={(e) => {
+            const text = e.target.value;
+            setTimeDraft(text);
+            const parsed = parseTimeText(text);
+            onValidity(parsed !== null && !dayBad);
+            if (parsed) onChange(day, parsed);
+          }}
+          onBlur={() => {
+            if (!timeBad) setTimeDraft(null);
+          }}
+          className={`${inputCls()} w-16 font-mono`}
+        />
+      </div>
+    </fieldset>
+  );
 }
 
 /** Props for {@link DateRangePanel}. */
@@ -116,11 +231,15 @@ export interface DateRangePanelProps {
 }
 
 /**
- * The precise picker's panel on its own: the range calendar, Start/End date+time inputs, Apply and
- * the time-zone select. `DateRangeFilter` renders it in its popover, and `QuickRangeFilter` renders
- * it in place of its preset list when "Custom range…" is chosen, so a page needs only one range
- * control (2026-12-31 Activity design, Δ1). Its draft is its own state, seeded from `value` at
- * mount, so an edit abandoned by closing is gone the next time it opens.
+ * The precise picker's panel on its own: the range calendar beside the Start/End day and time
+ * fields, the time-zone select and Apply. `DateRangeFilter` renders it in its popover, and
+ * `QuickRangeFilter` renders it in place of its preset list when "Custom range…" is chosen, so a
+ * page needs only one range control (2026-12-31 Activity design, Δ1). Its draft is its own state,
+ * seeded from `value` at mount, so an edit abandoned by closing is gone the next time it opens.
+ *
+ * The calendar and the fields sit SIDE BY SIDE from `sm` up. Stacked, the panel was ~560px tall,
+ * taller than the room under a toolbar half-way down a 900px window, so the popover flipped
+ * upward and covered the breadcrumb; side by side it is about 330px.
  */
 export function DateRangePanel({
   value,
@@ -131,6 +250,7 @@ export function DateRangePanel({
   labels,
 }: DateRangePanelProps) {
   const words: DateRangeLabels = { ...DEFAULT_LABELS, ...labels };
+  const dateLocale = useDateLocale();
   const [ownTz, setOwnTz] = useState(defaultTimeZone ?? localTimeZone());
   const tz = timeZone ?? ownTz;
   /** Pick a display zone: the caller's when it keeps one, else this panel's own. */
@@ -140,6 +260,9 @@ export function DateRangePanel({
   }
   const [from, setFrom] = useState<Date>(value.from);
   const [to, setTo] = useState<Date>(value.to);
+  const [fromValid, setFromValid] = useState(true);
+  const [toValid, setToValid] = useState(true);
+  const [picks, setPicks] = useState(0);
   const tzOptions = useMemo(() => timeZoneOptions(), []);
 
   // Derived display fields (all in the chosen tz).
@@ -159,6 +282,9 @@ export function DateRangePanel({
 
   /** Calendar selection — keep each end's time-of-day, move only its civil day. */
   function onSelectRange(range: CalendarRange | undefined) {
+    setPicks((n) => n + 1);
+    setFromValid(true);
+    setToValid(true);
     if (range?.from)
       setFrom(combine(format(range.from, "yyyy-MM-dd"), fromTime));
     if (range?.to) setTo(combine(format(range.to, "yyyy-MM-dd"), toTime));
@@ -166,6 +292,7 @@ export function DateRangePanel({
 
   /** Commit (swapping if the user picked end before start). */
   function apply() {
+    if (!fromValid || !toValid) return;
     let f = from;
     let t = to;
     if (f > t) [f, t] = [t, f];
@@ -174,6 +301,7 @@ export function DateRangePanel({
 
   return (
     <form
+      className="flex flex-col sm:flex-row"
       onSubmit={(e) => {
         e.preventDefault();
         apply();
@@ -187,50 +315,32 @@ export function DateRangePanel({
         numberOfMonths={1}
       />
 
-      <div className="flex flex-col gap-3 border-t border-border p-3">
-        <div className="flex flex-col gap-1.5">
-          <Label className="vx-label text-text-tertiary">
-            {words.start}
-          </Label>
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFrom(combine(e.target.value, fromTime))}
-              className={inputCls()}
-            />
-            <input
-              type="time"
-              value={fromTime}
-              onChange={(e) => setFrom(combine(fromDate, e.target.value))}
-              className={inputCls()}
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label className="vx-label text-text-tertiary">
-            {words.end}
-          </Label>
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => setTo(combine(e.target.value, toTime))}
-              className={inputCls()}
-            />
-            <input
-              type="time"
-              value={toTime}
-              onChange={(e) => setTo(combine(toDate, e.target.value))}
-              className={inputCls()}
-            />
-          </div>
-        </div>
-
-        <Button type="submit" size="sm" className="w-full">
-          {words.apply}
-        </Button>
+      <div className="flex flex-col gap-3 border-t border-border p-3 sm:w-60 sm:border-t-0 sm:border-l">
+        {/* Keyed on calendar picks, not on the day itself: a pick re-seeds the fields and drops any
+            half-typed text, which is what a pick means, while typing a day that already reads
+            ("2026-12-2", on its way to "2026-12-24") must not remount the field under the cursor. */}
+        <EndFields
+          key={`from:${picks}`}
+          label={words.start}
+          dayLabel={words.day}
+          timeLabel={words.time}
+          day={fromDate}
+          time={fromTime}
+          locale={dateLocale}
+          onChange={(d, t) => setFrom(combine(d, t))}
+          onValidity={setFromValid}
+        />
+        <EndFields
+          key={`to:${picks}`}
+          label={words.end}
+          dayLabel={words.day}
+          timeLabel={words.time}
+          day={toDate}
+          time={toTime}
+          locale={dateLocale}
+          onChange={(d, t) => setTo(combine(d, t))}
+          onValidity={setToValid}
+        />
 
         <Select value={tz} onValueChange={setTz}>
           <SelectTrigger size="sm" className="w-full">
@@ -244,6 +354,10 @@ export function DateRangePanel({
             ))}
           </SelectContent>
         </Select>
+
+        <Button type="submit" size="sm" className="mt-auto w-full" disabled={!fromValid || !toValid}>
+          {words.apply}
+        </Button>
       </div>
     </form>
   );

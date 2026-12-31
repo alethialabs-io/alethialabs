@@ -120,8 +120,10 @@ describe("ActivityFeed", () => {
 		// R6 E-24: the deny reason is on the row as text — a `title` reached only a mouse hover.
 		expect(screen.getByText("Not an admin")).toBeInTheDocument();
 		expect(screen.queryByTitle("Not an admin")).toBeNull();
-		// R6 F-24: through the shared status device, not a local pill.
-		expect(screen.getByText("Denied").closest(".vx-status--failed")).not.toBeNull();
+		// A neutral bordered tag (the approved mockup), not the failed tier's colour: a denied event
+		// is a decision recorded, not something broken now.
+		expect(screen.getByText("Denied").closest('[data-slot="badge"]')).not.toBeNull();
+		expect(screen.getByText("Denied").closest(".vx-status--failed")).toBeNull();
 	});
 
 	it("shows the avatar image when present, else initials", () => {
@@ -160,8 +162,10 @@ describe("ActivityFeed", () => {
 					ctx={ctx}
 				/>,
 			);
-			const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-			expect(headings).toEqual(["Today · Thu 31 Dec", "Yesterday · Wed 30 Dec", "Tue 29 Dec"]);
+			// Each day is a named region (the `<section>`), labelled small above its rows.
+			const days = screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
+			expect(days).toEqual(["Today · Thu 31 Dec", "Yesterday · Wed 30 Dec", "Tue 29 Dec"]);
+			expect(screen.queryAllByRole("heading")).toHaveLength(0);
 			// Each row says its time once, and the day lives in the heading over it.
 			expect(screen.getByText("11:02").tagName).toBe("TIME");
 			expect(screen.getByText("09:30")).toBeInTheDocument();
