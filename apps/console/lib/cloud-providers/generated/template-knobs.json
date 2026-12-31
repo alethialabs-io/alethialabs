@@ -16,9 +16,9 @@
 			"dead": 1
 		},
 		"aws": {
-			"declared": 171,
-			"reachable": 134,
-			"settable": 63,
+			"declared": 172,
+			"reachable": 135,
+			"settable": 64,
 			"dead": 0
 		},
 		"azure": {
@@ -2432,6 +2432,27 @@
 			"ownedByProvider": false,
 			"typed": true,
 			"default": 2
+		},
+		{
+			"cloud": "aws",
+			"component": "cluster",
+			"name": "eks_support_type",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "EKS upgrade policy: STANDARD or EXTENDED. Left unset, the EKS API puts a new cluster on EXTENDED, which bills the extended-support rate once the version leaves standard support. STANDARD keeps the standard rate; EKS then upgrades the control plane when standard support ends. EKS refuses STANDARD for a cluster whose version is already in extended support: upgrade it to a standard-support version first, or set EXTENDED for it.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/aws/variables.tf",
+			"readBy": [
+				"aws",
+				"aws/modules/eks"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": "STANDARD"
 		},
 		{
 			"cloud": "aws",
