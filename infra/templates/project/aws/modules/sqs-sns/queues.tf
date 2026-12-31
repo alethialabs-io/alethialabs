@@ -8,8 +8,11 @@ locals {
   queue_names = {
     for key, q in var.sqs_queues : key => "${key}_${var.environment}${q.fifo_queue ? ".fifo" : ""}"
   }
+  # A dead-letter queue is named after its queue, `<key>_<environment>_dlq`, so it is exactly as unique
+  # as the queue it serves: two environments never share one. (It was `<key>` until no Alethia-built
+  # dead-letter queue existed, so the rename replaced nothing.)
   dlq_names = {
-    for key, q in var.sqs_queues : key => "${key}${q.fifo_queue ? ".fifo" : ""}" if q.dlq_enable
+    for key, q in var.sqs_queues : key => "${key}_${var.environment}_dlq${q.fifo_queue ? ".fifo" : ""}" if q.dlq_enable
   }
 
   # Queues that are subscribed to one of this module's topics.

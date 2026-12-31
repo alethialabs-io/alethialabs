@@ -1787,10 +1787,13 @@ func TestProv_GenerateAppManifestsReportsEveryRepoFailure(t *testing.T) {
 	})
 
 	t.Run("a manifest path is blocked by a customer directory", func(t *testing.T) {
-		// `web.yaml` exists as a DIRECTORY in the repo. hasManifests only counts FILES, so the
-		// bring-your-own guard does not trip and the write is attempted — and must fail loudly
-		// rather than push a commit missing the service the console promised.
-		bare := newBareAppsRepo(t, map[string]string{"web.yaml/keep.txt": "customer file\n"})
+		// web's owned file path exists as a DIRECTORY in an Alethia-managed repo, so the write is
+		// attempted — and must fail loudly rather than push a commit missing the service the
+		// console promised.
+		bare := newBareAppsRepo(t, map[string]string{
+			"alethia/ownership.json":                 `{"schema":"alethia.io/apps-ownership/v1","files":{}}`,
+			"alethia/services/web/web.yaml/keep.txt": "customer file\n",
+		})
 		vc := provAppsRepoConfig(bare, imageService("web", "nginx:1.27"))
 
 		if _, _, err := generateAppManifests(context.Background(), vc, nil, "tok", nil, io.Discard, io.Discard); err == nil {
@@ -1834,7 +1837,7 @@ func TestProv_GenerateAppManifestsAttachesTheRegistryPullSecret(t *testing.T) {
 	if _, _, err := generateAppManifests(context.Background(), vc, nil, "tok", nil, io.Discard, io.Discard); err != nil {
 		t.Fatalf("generateAppManifests: %v", err)
 	}
-	body := readBareRepo(t, bare)["web.yaml"]
+	body := readBareRepo(t, bare)["alethia/services/web/web.yaml"]
 	if !strings.Contains(body, "dockerhub-pull") {
 		t.Errorf("the generated pod does not reference the registry pull secret:\n%s", body)
 	}

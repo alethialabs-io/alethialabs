@@ -14,7 +14,6 @@ vi.mock("@repo/legal/entity", async (importActual) => {
 });
 import {
 	assertDirectCardCheckoutEnabled,
-	DEFAULT_DIRECT_SALE_OPENS_ON,
 	DIRECT_CARD_CHECKOUT_REFUSALS,
 	DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE,
 	DirectCardCheckoutRefusedError,
@@ -23,6 +22,8 @@ import {
 	directCardCheckoutEnabled,
 	directCardCheckoutStatus,
 	directSaleOpensOn,
+	directSaleOpensOnSetting,
+	directSaleStarted,
 	isDirectCardCheckoutRefusal,
 	nraEshopNumber,
 } from "@/lib/billing/provider/direct-card";
@@ -32,18 +33,23 @@ function sofiaNoon(day: string): Date {
 	return new Date(`${day}T10:00:00Z`);
 }
 
-/** An instant on the default first sale day, so the matrix below measures the keys alone. */
-const OPEN = sofiaNoon("2027-01-02");
+/** The first sale day these tests configure — a test value, not a ruling: there is no default day. */
+const SALE_DAY = "2027-01-02";
+/** An instant on {@link SALE_DAY}, so the matrix below measures the keys alone. */
+const OPEN = sofiaNoon(SALE_DAY);
 /** An instant the day before it. */
 const DEC_31 = sofiaNoon("2026-12-31");
 
-/** Every key a live sale needs, with the published number. */
-const LIVE = {
+/** Every key a live sale needs, with the published number — but NO first sale day. */
+const LIVE_KEYS = {
 	STRIPE_SECRET_KEY: "sk_live_x",
 	STRIPE_CARD_CHECKOUT: "1",
 	NRA_ESHOP_NUMBER: PUBLISHED,
 	STRIPE_TAX_ENABLED: "true",
 };
+
+/** Every key a live sale needs and a first sale day of {@link SALE_DAY}. */
+const LIVE = { ...LIVE_KEYS, DIRECT_SALE_OPENS_ON: SALE_DAY };
 
 /** Every value the switch is tried with, and whether it counts as "on". */
 const SWITCH_VALUES: ReadonlyArray<readonly [string | undefined, boolean]> = [
@@ -126,6 +132,7 @@ describe("directCardCheckoutStatus — every combination", () => {
 						NRA_ESHOP_NUMBER: number,
 						STRIPE_TAX_ENABLED: tax,
 						STRIPE_SECRET_KEY: key,
+						DIRECT_SALE_OPENS_ON: SALE_DAY,
 					};
 					it(`switch=${JSON.stringify(cardSwitch)} number=${JSON.stringify(number)} tax=${JSON.stringify(tax)} key=${JSON.stringify(key)}`, () => {
 						const expected = expectedStatus(on, trimmed, taxOn, testMode);
@@ -159,6 +166,10 @@ describe("directCardCheckoutEnabled — the cases that matter", () => {
 		expect(
 			directCardCheckoutStatus({ STRIPE_SECRET_KEY: "sk_live_x", NRA_ESHOP_NUMBER: PUBLISHED }),
 		).toEqual({ enabled: false, reason: "card_checkout_disabled" });
+	});
+
+	it("refuses every live key with no first sale day set — the paid launch is held", () => {
+		expect(directCardCheckoutStatus(LIVE_KEYS)).toEqual({ enabled: false, reason: "sale_day_unset" });
 	});
 
 	it("refuses a live key with the switch and the number but Stripe Tax off — it would invoice with no VAT", () => {
@@ -199,13 +210,37 @@ describe("directCardCheckoutEnabled — the cases that matter", () => {
 	});
 });
 
-// The keys may sit in the vault ahead of time: the first sale day is what opens the checkout, at 00:00
-// in Sofia, and one config value (DIRECT_SALE_OPENS_ON) moves it. Expected values are written by hand.
-describe("the first sale day — no live sale before it", () => {
-	it("defaults to 2 January 2027", () => {
-		expect(DEFAULT_DIRECT_SALE_OPENS_ON).toBe("2027-01-02");
-		expect(directSaleOpensOn({})).toBe("2027-01-02");
-		expect(directSaleOpensOn({ DIRECT_SALE_OPENS_ON: " \n" })).toBe("2027-01-02");
+// The keys may sit in the vault ahead of time: nothing opens until DIRECT_SALE_OPENS_ON names the first
+// sale day, and then the checkout opens at 00:00 in Sofia on it. There is NO default day (the paid
+// launch is held until configuration opens it). Expected values are written by hand.
+describe("the first sale day — no live sale before it, and none without it", () => {
+	it("has no default: unset or blank reads as unset", () => {
+		expect(directSaleOpensOn({})).toBeNull();
+		expect(directSaleOpensOn({ DIRECT_SALE_OPENS_ON: " \n" })).toBeNull();
+		expect(directSaleOpensOnSetting({})).toEqual({ kind: "unset" });
+		expect(directSaleOpensOnSetting({ DIRECT_SALE_OPENS_ON: "" })).toEqual({ kind: "unset" });
+		expect(directSaleOpensOnSetting({ DIRECT_SALE_OPENS_ON: " \n" })).toEqual({ kind: "unset" });
+		expect(directSaleOpensOnSetting({ DIRECT_SALE_OPENS_ON: " 2027-03-01 " })).toEqual({ kind: "day", day: "2027-03-01" });
+		expect(directSaleOpensOnSetting({ DIRECT_SALE_OPENS_ON: "soon" })).toEqual({ kind: "malformed" });
+	});
+
+	// The day the old default would have opened sales, the day before it, and one far after: with every
+	// other condition satisfied, an unset or blank DIRECT_SALE_OPENS_ON refuses on all of them, with its
+	// own reason (not the malformed one, not "not started").
+	describe.each(["2027-01-01", "2027-01-02", "2027-06-01"])("unset on %s (Sofia)", (day) => {
+		it.each([
+			["unset", LIVE_KEYS],
+			["blank", { ...LIVE_KEYS, DIRECT_SALE_OPENS_ON: "" }],
+			["whitespace", { ...LIVE_KEYS, DIRECT_SALE_OPENS_ON: "  \n" }],
+		])("%s refuses every live sale with sale_day_unset", (_label, env) => {
+			for (const now of [sofiaNoon(day), new Date(`${day}T00:00:00+02:00`), new Date(`${day}T23:59:59+02:00`)]) {
+				expect(directCardCheckoutStatus(env, now)).toEqual({ enabled: false, reason: "sale_day_unset" });
+				expect(directCardCheckoutEnabled(env, now)).toBe(false);
+				expect(directCardCheckoutConfigured(env, now)).toBe(false);
+				expect(directSaleStarted(env, now)).toBe(false);
+				expect(caught(() => assertDirectCardCheckoutEnabled(env, now))).toMatchObject({ reason: "sale_day_unset" });
+			}
+		});
 	});
 
 	it("refuses a fully configured live sale before the day, and today", () => {
@@ -218,10 +253,21 @@ describe("the first sale day — no live sale before it", () => {
 		expect(caught(() => assertDirectCardCheckoutEnabled(LIVE, DEC_31))).toMatchObject({ reason: "sale_not_started" });
 	});
 
-	it("opens at 00:00 Sofia, not at 00:00 UTC", () => {
+	it("a set day opens at exactly 00:00 Sofia, not at 00:00 UTC", () => {
 		// Sofia is UTC+2 in January: 22:00Z on 1 Jan is midnight on 2 Jan there.
-		expect(directCardCheckoutConfigured(LIVE, new Date("2027-01-01T21:59:59Z"))).toBe(false);
-		expect(directCardCheckoutConfigured(LIVE, new Date("2027-01-01T22:00:00Z"))).toBe(true);
+		expect(directCardCheckoutStatus(LIVE, new Date("2027-01-01T21:59:59.999Z"))).toEqual({
+			enabled: false,
+			reason: "sale_not_started",
+		});
+		expect(directCardCheckoutStatus(LIVE, new Date("2027-01-01T22:00:00Z"))).toEqual({
+			enabled: true,
+			basis: "configured",
+			nraEshopNumber: PUBLISHED,
+		});
+		// And in summer, when Sofia is UTC+3.
+		const summer = { ...LIVE_KEYS, DIRECT_SALE_OPENS_ON: "2027-06-01" };
+		expect(directCardCheckoutConfigured(summer, new Date("2027-05-31T20:59:59Z"))).toBe(false);
+		expect(directCardCheckoutConfigured(summer, new Date("2027-05-31T21:00:00Z"))).toBe(true);
 	});
 
 	it("moves with DIRECT_SALE_OPENS_ON, both ways", () => {
@@ -234,12 +280,13 @@ describe("the first sale day — no live sale before it", () => {
 	});
 
 	it.each(["2027-1-2", "02.01.2027", "2027-02-30", "2027-13-01", "tomorrow", "0"])(
-		"fails closed on DIRECT_SALE_OPENS_ON=%j — never the default",
+		"fails closed on DIRECT_SALE_OPENS_ON=%j, with its own reason",
 		(value) => {
 			expect(directSaleOpensOn({ DIRECT_SALE_OPENS_ON: value })).toBeNull();
+			expect(directSaleOpensOnSetting({ DIRECT_SALE_OPENS_ON: value })).toEqual({ kind: "malformed" });
 			expect(directCardCheckoutStatus({ ...LIVE, DIRECT_SALE_OPENS_ON: value }, sofiaNoon("2030-01-01"))).toEqual({
 				enabled: false,
-				reason: "sale_not_started",
+				reason: "sale_day_malformed",
 			});
 		},
 	);
@@ -260,6 +307,14 @@ describe("the first sale day — no live sale before it", () => {
 			enabled: true,
 			basis: "test_mode",
 		});
+		// Nor does the absence of a day: a test environment keeps exercising checkout with none set.
+		for (const day of ["2027-01-01", "2027-01-02", "2027-06-01"]) {
+			expect(directCardCheckoutStatus({ ...LIVE_KEYS, STRIPE_SECRET_KEY: "sk_test_x" }, sofiaNoon(day))).toEqual({
+				enabled: true,
+				basis: "test_mode",
+			});
+			expect(directCardCheckoutConfigured({ ...LIVE_KEYS, STRIPE_SECRET_KEY: "sk_test_x" }, sofiaNoon(day))).toBe(false);
+		}
 	});
 });
 
@@ -287,6 +342,8 @@ describe("isDirectCardCheckoutRefusal", () => {
 		expect(isDirectCardCheckoutRefusal("nra_eshop_number_missing")).toBe(true);
 		expect(isDirectCardCheckoutRefusal("nra_eshop_number_unpublished")).toBe(true);
 		expect(isDirectCardCheckoutRefusal("stripe_tax_disabled")).toBe(true);
+		expect(isDirectCardCheckoutRefusal("sale_day_unset")).toBe(true);
+		expect(isDirectCardCheckoutRefusal("sale_day_malformed")).toBe(true);
 		expect(isDirectCardCheckoutRefusal("sale_not_started")).toBe(true);
 		expect(isDirectCardCheckoutRefusal("market_closed")).toBe(false);
 		expect(isDirectCardCheckoutRefusal(undefined)).toBe(false);

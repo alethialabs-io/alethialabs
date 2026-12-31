@@ -52,11 +52,17 @@ alethia login --output json
 | `--web-origin` | Sign in to this control plane and remember its URL, for a self-hosted or development control plane |
 | `--no-browser` | Print the sign-in URL without opening a browser, so you can open it on another machine |
 | `--insecure-storage` | Store the credential in the owner-only file instead of the system keychain |
+| `--no-wait` | Start the sign-in and return at once with the page, the code and the device code. Agent mode always does this |
+| `--poll` | Finish a sign-in started with `--no-wait`, waiting at most 90 seconds. Exits 9 while nobody has approved it |
 
 ```bash
 alethia login --web-origin https://alethia.example.com   # a self-hosted control plane
 alethia login --no-browser                                # open the printed URL yourself
 ```
+
+A coding agent's shell call must not wait on a browser, so the sign-in can be split in two calls:
+`alethia login --no-wait`, then `alethia login --poll` until it exits 0. See
+[signing in from an agent](/agents/cli#sign-in).
 
 `alethia login` refuses while `ALETHIA_TOKEN` or `--token` is set, and exits with status 7. Every
 command would continue to use the supplied token, so the sign-in would change nothing. Remove the

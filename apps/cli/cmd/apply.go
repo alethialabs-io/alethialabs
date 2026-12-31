@@ -69,7 +69,7 @@ var applySpec = spec.Spec{
 			Description: "Only deploy these environments (repeatable; default: every environment in the file)",
 			Flag:        "env", Repeated: true, Page: docsPlanApplyPage},
 		{Command: "alethia apply", Key: "yes", Title: "Confirm",
-			Description: "Apply without asking (required with --no-input)",
+			Description: "Apply without asking (required with --no-input, except for an agent with a sign-in: the console approval confirms)",
 			Flag:        "yes", Shorthand: "y", Bool: true, Page: docsPlanApplyPage},
 		{Command: "alethia apply", Key: "no-wait", Title: "Wait",
 			Description: "Queue the deploys and return instead of waiting for them or for a person's approval (exits 9 when one is needed)",
@@ -120,7 +120,10 @@ var applyCmd = &cobra.Command{
 environments, their components and add-ons), show the plan, and deploy every environment.
 
 Use it to bring a project to what the file says. It asks once before it writes anything; pass
---yes to skip the question, which a script or an agent must. Then it deploys each environment, in
+--yes to skip the question, which a script must. In agent mode with a person's sign-in it does not
+ask and needs no --yes: every deploy waits for a person's approval of its plan in the console, and
+that approval is the one confirmation. With a service token an agent still passes --yes, because a
+token may deploy to non-production without an approval. Then it deploys each environment, in
 file order, and waits for the deploys. A deploy applies a reviewed plan, so each environment is
 previewed first and its change counts printed; the deploy then applies exactly that plan. --no-wait returns as soon as the deploys are
 queued, and --timeout bounds the wait: when it passes, the deploys keep running and the command
@@ -280,13 +283,17 @@ func runApply(_ *cobra.Command, client applyClient, token string, o applyOptions
 
 var planCmd = &cobra.Command{
 	Use:   "plan",
-	Short: "Show what `alethia apply` would create, without changing anything",
+	Short: "Show what `alethia apply` would create, without changing anything (no cost: see project preview)",
 	Long: `Read alethia.yaml and compare it with what exists: which environments, components and
 add-ons would be created or changed, which already match, and anything the file declares that
 cannot be reconciled from the terminal. Nothing is written and no job is queued.
 
 Use it before "alethia apply", and on every pull request that changes the file: its exit code
 says whether apply would accept the file.
+
+It shows no cost and no cloud resource changes: it compares records, not infrastructure. To see
+what a deploy would change in the cloud and what it would cost, run "alethia project preview",
+which queues the OpenTofu plan for one environment.
 
 A plan never contains a removal. Whatever is on the server and not in the file is listed as
 unmanaged and left as it is.
@@ -296,8 +303,8 @@ refuse. With --detailed-exitcode: 0 no changes, 2 changes, 3 problems. 1 is an e
 itself: it does not exist, or it is not valid. Any other code is an error from the CLI's exit
 table, for example 4 when you are not signed in and 11 when the control plane cannot be reached.
 
-The per-environment OpenTofu plan runs inside a deploy. Use "alethia project preview" to queue
-one on its own.`,
+The per-environment OpenTofu plan also runs inside every deploy, which applies exactly that
+reviewed plan.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		token, err := getAuthToken()
@@ -321,9 +328,16 @@ one on its own.`,
 			fail(err)
 			return
 		}
+		// Said on every run, on stderr so a json reader's stdout stays the plan: "plan" means a priced
+		// OpenTofu plan everywhere else in the product (the MCP tool, the console), and this one is not.
+		p.Note(planShowsNoCost)
 		finishPlan(plan, detailed, p.Format)
 	},
 }
+
+// planShowsNoCost is the line `alethia plan` prints under every plan (DECISIONS A-27).
+const planShowsNoCost = "This plan compares alethia.yaml with the records in Alethia. It shows no cost and no cloud " +
+	"resource changes: run `alethia project preview` for the OpenTofu plan and its cost."
 
 // printPlan writes the plan on p.Out: the lines a person reads, or the typed plan as json. The plan
 // has no rows, so `--output csv` writes nothing and the exit code is the whole answer, which is
@@ -655,18 +669,60 @@ type ComponentError struct {
 	Error       string `json:"error"`
 }
 
-// confirmApply is the spend gate. --yes skips it; without a terminal it refuses rather than
-// applying silently, and on a terminal it asks.
+// confirmApply is the spend gate. --yes skips it; in agent mode with a person's own sign-in the
+// console approval is the confirmation (applyApprovalConfirms); otherwise, without a terminal it
+// refuses rather than applying silently, and on a terminal it asks.
 func confirmApply(yes bool) bool {
 	if yes {
 		return true
 	}
+	if applyApprovalConfirms(printer.Mode, suppliedTokenSource()) {
+		printer.Note(applyApprovalIsTheConfirmation)
+		return true
+	}
 	if !canPromptForm() {
+		if printer.Mode.Agent {
+			fail(errApplyTokenRequiresYes)
+			return false
+		}
 		fail(errApplyRequiresYes)
 		return false
 	}
 	return confirm("Apply these changes?", "Creates what is missing and deploys every environment in the file")
 }
+
+// applyApprovalConfirms reports whether a person's approval in the console stands in for apply's
+// own confirmation (DECISIONS A-18): one decision, asked once, where the person sees the plan.
+//
+// It does for an agent driving the CLI with a person's own sign-in (`alethia login`). The control
+// plane holds every deploy from such a session for a person's approval of its reviewed plan
+// (apps/console/lib/approvals/policy.ts, the cli_session row), so nothing reaches a cloud until a
+// person says yes in the console, and a second "yes" typed by the agent itself added nothing.
+//
+// It does NOT with a service token (ALETHIA_TOKEN or --token): an owner may set a token to deploy to
+// non-production environments without an approval (the service_token row), and then the console
+// asks nobody, so --yes stays the one recorded confirmation. Nor for a person at a terminal, who is
+// asked as before. What apply writes before its deploys — the project, its environments, components
+// and add-ons — are records in the control plane, never cloud changes, and apply never removes any.
+func applyApprovalConfirms(mode Mode, tokenSource credentialSource) bool {
+	return mode.Agent && tokenSource == ""
+}
+
+// suppliedTokenSource names where a supplied service token came from, or "" for none.
+func suppliedTokenSource() credentialSource {
+	_, source := suppliedToken()
+	return source
+}
+
+// applyApprovalIsTheConfirmation is the note an agent's apply prints instead of asking.
+const applyApprovalIsTheConfirmation = "Agent mode: a person's approval of each plan in the console is the confirmation. " +
+	"Records are written now; nothing is deployed until a person approves."
+
+// errApplyTokenRequiresYes is the refusal when an agent applies with a service token and no --yes.
+var errApplyTokenRequiresYes = refusal(clierr.CodeConfirmationRequired,
+	"alethia plan   shows the same changes without applying them",
+	"apply creates cloud resources, and a service token may deploy to non-production environments without "+
+		"a person's approval, so the console may ask nobody: pass --yes once the person has agreed")
 
 // applyRunner picks the runner the deploys are assigned to, for a project on cloud.
 //

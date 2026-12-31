@@ -65,8 +65,13 @@ func TestConsent_RegisterSendsTheCodesAndTheClaim(t *testing.T) {
 		authCovJSON(w, http.StatusOK, map[string]any{"expires_in": 600, "interval": 2})
 	})
 
-	if err := registerDeviceRequest(srv.URL+"/api/auth/cli/start", "dev-code", "BCDF-GHJK"); err != nil {
+	registered, err := registerDeviceRequest(srv.URL+"/api/auth/cli/start", "dev-code", "BCDF-GHJK")
+	if err != nil {
 		t.Fatalf("registerDeviceRequest: %v", err)
+	}
+	// The answer is read: it is how long the person has, and how often a poll may ask.
+	if registered.ExpiresIn != 600 || registered.Interval != 2 {
+		t.Errorf("registration answer = %+v, want expires_in 600 and interval 2", registered)
 	}
 
 	body, _ := cap.startBody.Load().(map[string]string)
@@ -98,7 +103,7 @@ func TestConsent_RegisterReportsAServerRefusal(t *testing.T) {
 		})
 	})
 
-	err := registerDeviceRequest(srv.URL+"/api/auth/cli/start", "dev-code", "BCDF-GHJK")
+	_, err := registerDeviceRequest(srv.URL+"/api/auth/cli/start", "dev-code", "BCDF-GHJK")
 	if err == nil {
 		t.Fatal("a 409 from the control plane must be reported, not swallowed")
 	}
@@ -114,7 +119,7 @@ func TestConsent_RegisterReportsAnUnreachableControlPlane(t *testing.T) {
 	url := srv.URL + "/api/auth/cli/start"
 	srv.Close()
 
-	if err := registerDeviceRequest(url, "dev-code", "BCDF-GHJK"); err == nil {
+	if _, err := registerDeviceRequest(url, "dev-code", "BCDF-GHJK"); err == nil {
 		t.Fatal("an unreachable control plane must be reported")
 	}
 }

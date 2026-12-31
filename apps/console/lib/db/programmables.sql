@@ -4408,6 +4408,25 @@ END $$;
 ALTER TABLE public.authz_activity_log
   ALTER COLUMN xact_id SET DEFAULT (pg_current_xact_id()::text)::bigint;
 
+-- ── activity_last_seen: a person's own "seen up to here" mark (#10665, DECISIONS A-36) ──────────────
+-- USER **AND** ORG, like elench_drafts: a mark is the person's own, so an owner or admin of the org does
+-- not read a member's mark, and the person's mark in another org is invisible here. Community/personal:
+-- org_id == user id == current_owner, so this is the same row set. Unset GUCs are NULL, and NULL denies.
+-- ENABLE first — without it the policy is inert. Not FORCEd, as no table here is: the writer
+-- (lib/events/last-seen.ts) runs on the service role and names both columns explicitly. The new columns
+-- on authz_activity_log need nothing here: its org-scoped SELECT policy and WORM trigger above cover
+-- every column of the row.
+DO $$
+BEGIN
+  ALTER TABLE public.activity_last_seen ENABLE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS owner_only ON public.activity_last_seen;
+  CREATE POLICY owner_only ON public.activity_last_seen FOR ALL
+    USING (user_id = current_setting('app.current_owner', true)::uuid
+           AND org_id = current_setting('app.current_org', true)::uuid)
+    WITH CHECK (user_id = current_setting('app.current_owner', true)::uuid
+           AND org_id = current_setting('app.current_org', true)::uuid);
+END $$;
+
 -- ── grants: everything a grant references belongs to the grant's own organization ──────────────
 -- A grant row names an org (org_id) and up to three other things: a ROLE, a TEAM principal and a
 -- scoped RESOURCE. Each of those is itself owned by an org, and the invariant is that it is the

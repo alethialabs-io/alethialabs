@@ -22,8 +22,9 @@ func imageService(name, image string) types.ProjectServiceConfig {
 	}
 }
 
-// generateAppManifests scaffolds into an EMPTY apps repo, and returns without touching a repo
-// that already holds manifests at its root (the bring-your-own guard).
+// generateAppManifests renders into the Alethia-owned tree (alethia/services/<service>/, one Argo CD
+// Application each) of an empty apps repo, and returns without touching a repo that already holds
+// manifests Alethia did not write (the bring-your-own guard).
 func TestGenerateAppManifests_ScaffoldAndByoGuard(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -37,13 +38,13 @@ func TestGenerateAppManifests_ScaffoldAndByoGuard(t *testing.T) {
 		{
 			name:        "scaffolds and pushes into an empty apps repo",
 			services:    []types.ProjectServiceConfig{imageService("web", "nginx:1.27")},
-			wantFiles:   []string{"web.yaml"},
+			wantFiles:   []string{"alethia/services/web/web.yaml", "alethia/ownership.json"},
 			wantCommits: 2,
 		},
 		{
 			name:        "two services each get a manifest",
 			services:    []types.ProjectServiceConfig{imageService("web", "nginx:1.27"), imageService("api", "api:1.0")},
-			wantFiles:   []string{"web.yaml", "api.yaml"},
+			wantFiles:   []string{"alethia/services/web/web.yaml", "alethia/services/api/api.yaml"},
 			wantCommits: 2,
 		},
 		{
@@ -57,8 +58,8 @@ func TestGenerateAppManifests_ScaffoldAndByoGuard(t *testing.T) {
 			name:        "an apps_path gets the manifests, not the root",
 			appsPath:    "deploy/apps",
 			services:    []types.ProjectServiceConfig{imageService("web", "nginx:1.27")},
-			wantFiles:   []string{"deploy/apps/web.yaml"},
-			wantAbsent:  []string{"web.yaml"},
+			wantFiles:   []string{"deploy/apps/alethia/services/web/web.yaml"},
+			wantAbsent:  []string{"web.yaml", "alethia/services/web/web.yaml"},
 			wantCommits: 2,
 		},
 		{
@@ -68,7 +69,7 @@ func TestGenerateAppManifests_ScaffoldAndByoGuard(t *testing.T) {
 			appsPath:    "deploy/apps",
 			seedFiles:   map[string]string{"ci.yaml": "on: push\n"},
 			services:    []types.ProjectServiceConfig{imageService("web", "nginx:1.27")},
-			wantFiles:   []string{"deploy/apps/web.yaml", "ci.yaml"},
+			wantFiles:   []string{"deploy/apps/alethia/services/web/web.yaml", "ci.yaml"},
 			wantCommits: 2,
 		},
 		{
@@ -76,7 +77,7 @@ func TestGenerateAppManifests_ScaffoldAndByoGuard(t *testing.T) {
 			appsPath:    "deploy/apps",
 			seedFiles:   map[string]string{"deploy/apps/deployment.yaml": "kind: Deployment\n"},
 			services:    []types.ProjectServiceConfig{imageService("web", "nginx:1.27")},
-			wantAbsent:  []string{"deploy/apps/web.yaml"},
+			wantAbsent:  []string{"deploy/apps/alethia/services/web/web.yaml", "deploy/apps/alethia/ownership.json"},
 			wantCommits: 1,
 		},
 	}
