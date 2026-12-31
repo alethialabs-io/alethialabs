@@ -40,4 +40,10 @@ export interface PlatformAuditInput {
 	/** The provider and subscription an Enterprise contract's start ended (the Pro handover). */
 	provider?: string;
 	subscriptionId?: string;
+	/** The entitlements-ledger feature an act was on (entitlement_switch_off, entitlement_grant_revoke). */
+	featureKey?: string;
+	/** abuse | security: the incident a staff switch-off was made in. */
+	incident?: string;
+	/** The entitlements-ledger grant an act was on. */
+	grantId?: string;
 }
