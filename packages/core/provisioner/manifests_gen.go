@@ -4,10 +4,12 @@
 package provisioner
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -19,32 +21,40 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
-// generateAppManifests renders Kubernetes manifests for the project's FIRST-CLASS
-// services (vc.Services — the W1 canvas model; the scanner-DetectedService path is
-// retired) and commits them to the apps (GitOps) repo — but ONLY when that repo has no
-// manifests yet, so a bring-your-own manifests repo is NEVER clobbered. It is
-// safe-by-construction: it writes to an EMPTY manifests repo or does nothing. No-op when
-// there are no renderable services.
+// generateAppManifests renders the project's FIRST-CLASS services (vc.Services — the W1 canvas
+// model) into the files Alethia OWNS in the apps (GitOps) repo, and commits them on EVERY deploy, so
+// a changed setting or a new image reaches the cluster (#10677). Before this the files were written
+// once, into an empty repo, and never again: a second version never shipped, and a project with one
+// prebuilt and one repo-built service never got the second one written (A-66).
 //
-// Images are REAL (W2): each service renders with its ResolvedImage (the BUILD job's
-// digest URI) or its prebuilt Source.Image — never a fabricated ":latest" (which the
-// elench verify gate fails). Unrenderable services (unbuilt, or a workload type without a
-// template yet) are reported to stdout, not silently dropped.
+// What Alethia owns is decided from the repository itself (apps_ownership.go): the files listed in
+// <apps_path>/alethia/ownership.json, all under <apps_path>/alethia/. Each service renders into its
+// own directory, alethia/services/<service>/, which the `apps-services` ApplicationSet turns into its
+// own Argo CD Application (infra/templates/argocd/user-apps.yaml); project-wide objects go to
+// alethia/shared/. Files the customer owns — everything else — are never written, and a hand edit to
+// an owned file is reported with a diff and its service held back, never silently overwritten.
 //
-// Returns `warnings`: non-fatal manifest-generation issues (a skipped service, an unresolved
-// binding endpoint, an unsatisfiable credential facet) that the caller attaches to GitopsStatus so
-// the console surfaces them — the render we deploy IS authoritative here, so these explain why a
-// service may boot misconfigured. A bring-your-own manifests repo returns no warnings: the
-// customer's manifests own the deploy, so our render (and its warnings) don't apply.
+// The repo is classified before anything is written:
+//   - ownership file present → re-render what Alethia owns;
+//   - nothing there yet → render;
+//   - only the files the pre-split writer put at the root → move them into the owned tree, with the
+//     ordered, prune-safe migration in argocd/apps_units.go, so no running workload is deleted;
+//   - anything else → bring-your-own: NOTHING is written, exactly as before.
+//
+// Images are REAL (W2): each service renders with its ResolvedImage (the BUILD job's digest URI) or
+// its prebuilt Source.Image — never a fabricated ":latest". Unrenderable services (unbuilt, or a
+// workload type without a template yet) are reported, not silently dropped.
+//
+// Returns `warnings`: non-fatal issues (a skipped service, an unresolved binding endpoint, an
+// unsatisfiable credential facet, a held hand edit) that the caller attaches to GitopsStatus. A
+// bring-your-own repo returns no warnings: the customer's manifests own the deploy.
 // `facts` are the post-apply infra facts (argocd.BuildFromOutputs). They are needed only to decide
-// whether a project secret backed by a CROSS-ACCOUNT keyless secret manager is readable — the store
-// is applied by the runner, so the manifest lane must read the same render gate rather than assume.
-// nil is safe: no cross-account secret binding resolves (fail-closed).
+// whether a project secret backed by a CROSS-ACCOUNT keyless secret manager is readable. nil is safe:
+// no cross-account secret binding resolves (fail-closed).
 //
 // Returns `keyless`: the per-binding keyless decision record (#1511), forwarded by the runner to
-// execution_metadata["keyless_bindings"]. Note the BOUNDARY this creates — the record exists only on
-// the GitOps path, because that is the only path on which our render reaches a cluster at all. A
-// project with no apps repo returns before any of this, and so does a bring-your-own repo.
+// execution_metadata["keyless_bindings"]. It exists only on the GitOps path, because that is the only
+// path on which our render reaches a cluster at all.
 func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs map[string]interface{}, token string, facts *argocd.InfraFacts, stdout, stderr io.Writer) (warnings []string, keyless []manifests.KeylessBindingDecision, err error) {
 	if vc.Repositories.AppsDestinationRepo == "" || token == "" {
 		return nil, nil, nil
@@ -59,14 +69,11 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 	}
 	// A private, non-native registry connector (dockerhub/ghcr/…) creates a dockerconfigjson pull
 	// secret; attach it to every generated app pod so the kubelet can actually authenticate the pull.
-	// "" (native/none) → no imagePullSecrets rendered (public image / own-account ECR-GAR-AR node auth).
 	var pullSecrets []string
 	if s := categories.DominantRegistryPullSecret(vc); s != "" {
 		pullSecrets = []string{s}
 	}
-	// The single source of truth for secret-kind bindings: project secret name → the ESO store it is
-	// read through (pluggable SaaS, or a cross-account keyless cloud secret manager). Shared by BOTH
-	// binding lanes below (resolveBindings via mopts, writeBindingExternalSecrets directly) so they
+	// The single source of truth for secret-kind bindings, shared by BOTH binding lanes below so they
 	// never disagree about which secret bindings are satisfiable (fail-closed).
 	secretStores := secretStoreRefs(vc, facts)
 	mopts := manifests.Options{
@@ -85,14 +92,41 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 		fmt.Fprintf(stdout, "Manifest generation skipped %s\n", reason)
 	}
 	warnings = append(warnings, skipped...)
-	// Logged as well as recorded: the job log is where an operator watching a deploy sees it, and a
-	// fail-closed keyless binding is the one outcome nobody should have to go digging for.
 	for _, d := range keyless {
 		fmt.Fprintf(stdout, "Keyless DB binding %s→%s/%s (%s): %s — %s\n",
 			d.Service, d.TargetKind, d.TargetName, d.Engine, d.Status, d.Reason)
 	}
 	if len(apps) == 0 {
-		return warnings, keyless, nil // no renderable services to scaffold (but report why they were skipped)
+		return warnings, keyless, nil // no renderable services (but report why they were skipped)
+	}
+
+	// Render the pure lanes into a flat staging directory, under the SAME file names the pre-split
+	// writer used at the repo root. Those names are how a pre-split repo is recognised, and the flat
+	// bytes are what a pre-split file is compared with before it is moved. Their log lines are held
+	// until the repo is known not to be bring-your-own, as before.
+	stage, err := os.MkdirTemp("", "alethia-render-*")
+	if err != nil {
+		return warnings, keyless, err
+	}
+	defer os.RemoveAll(stage)
+	var stageLog bytes.Buffer
+	written, err := manifests.WriteManifests(stage, apps)
+	if err != nil {
+		return warnings, keyless, err
+	}
+	esSkips, esCount, err := writeBindingExternalSecrets(stage, vc, strOutputs, secretStores, &stageLog)
+	if err != nil {
+		return warnings, keyless, err
+	}
+	jobSkips, jobCount, err := writeBootstrapJobs(stage, vc, mopts, &stageLog)
+	if err != nil {
+		return warnings, keyless, err
+	}
+	legacyNames := map[string]bool{registryRefresherFile: true}
+	if entries, rerr := os.ReadDir(stage); rerr == nil {
+		for _, e := range entries {
+			legacyNames[e.Name()] = true
+		}
 	}
 
 	dir, err := os.MkdirTemp("", "alethia-apps-*")
@@ -106,10 +140,7 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 		return warnings, keyless, fmt.Errorf("clone apps repo: %w", err)
 	}
 
-	// The manifests go where ArgoCD syncs: the repo root, or apps_path inside it (#7977). Before this
-	// the generator wrote and checked the root only, so an environment with an apps_path got
-	// manifests nothing deployed, and a BYO repo whose root held unrelated YAML was skipped while
-	// its synced subpath stayed empty.
+	// The manifests go where ArgoCD syncs: the repo root, or apps_path inside it (#7977).
 	target, err := appsDir(dir, vc.Repositories.AppsPath)
 	if err != nil {
 		return warnings, keyless, fmt.Errorf("apps_path is not a usable repo subpath: %w", err)
@@ -118,66 +149,253 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 		return warnings, keyless, fmt.Errorf("create apps_path in the apps repo: %w", err)
 	}
 
-	if hasManifests(target) {
-		fmt.Fprintf(stdout, "Apps repo already contains manifests — leaving it untouched (bring-your-own).\n")
+	state, legacy, byoReason := classifyAppsDir(target, legacyNames)
+	if state == repoByo {
+		fmt.Fprintf(stdout, "Apps repo holds manifests Alethia does not own — leaving it untouched (bring-your-own): %s.\n", byoReason)
 		// BYO owns the manifests; our render — its warnings AND its keyless decisions — doesn't apply.
-		// Dropping the decisions here is deliberate: we rendered a keyless pod that will never be
-		// deployed, and reporting it as `wired` would claim a proxy the cluster never receives.
 		return nil, nil, nil
 	}
 
-	// An empty repo on a provider whose linked token cannot push (#6641): the scaffold push would
-	// fail, and before this it failed the whole deploy. The clone above needed only read access, so
-	// this is the first point that knows the repo is empty. Nothing is pushed, the deploy goes on,
-	// and the operator is told what to commit. Like the bring-your-own return, the render's own
-	// warnings and keyless decisions are dropped: none of it reaches the cluster.
+	// A provider whose linked token cannot push (#6641): nothing is pushed, the deploy goes on, and the
+	// operator is told. The render's warnings and keyless decisions are dropped: none of it ships.
 	if provider := gitProviderFor(vc, vc.Repositories.AppsDestinationRepo); !scaffoldPushCapable(provider) {
 		notice := readOnlyScaffoldNotice(provider, vc.Repositories.AppsPath, apps)
+		if state != repoFresh {
+			notice = fmt.Sprintf("Alethia cannot write this change to the apps repository: the linked %s account can read it but not push to it. "+
+				"The cluster keeps running what the repository already holds.", providerDisplayName(provider))
+		}
 		fmt.Fprintln(stdout, notice)
 		return []string{notice}, nil, nil
 	}
-
-	written, err := manifests.WriteManifests(target, apps)
-	if err != nil {
-		return warnings, keyless, err
-	}
-	// W3 — the keyless credential last hop: for each service's credential-facet bindings, write an
-	// ExternalSecret alongside the app manifests. ArgoCD applies it; ESO (via the per-cloud
-	// ClusterSecretStore) materializes the k8s Secret the workload's secretKeyRef reads. The Secret
-	// name matches BindingSecretName(s.Name, target) — exactly the secretKeyRef.name the renderer
-	// emitted for this service (per-service, so no two ExternalSecrets fight over one Secret).
-	esSkips, esCount, err := writeBindingExternalSecrets(target, vc, strOutputs, secretStores, stdout)
-	if err != nil {
-		return warnings, keyless, err
-	}
+	_, _ = io.Copy(stdout, &stageLog)
 	warnings = append(warnings, esSkips...)
-	// Keyless least-priv bootstrap (#722 R5): for each keyless database, write the one-shot ArgoCD
-	// PreSync Job that creates/scopes the app's DB role as admin (+ its admin ExternalSecret on
-	// AWS/GCP). Without it a keyless app has an identity but no role to log in as. A Job that can't be
-	// rendered (a missing admin output) is REPORTED, not fatal — consistent with the binding lane.
-	jobSkips, jobCount, err := writeBootstrapJobs(target, vc, mopts, stdout)
-	if err != nil {
-		return warnings, keyless, err
-	}
 	warnings = append(warnings, jobSkips...)
-	// Cross-account keyless registry (PR B): if the project pulls from a foreign-account ECR/GAR/ACR
-	// and the flag is on, write the standalone pull-token refresher (KSA + placeholder Secret +
-	// least-priv Role/RoleBinding + Deployment) so the <slug>-pull secret the app pods reference stays
-	// fresh — minted keylessly in-cluster. Off (or no keyless registry) → nothing rendered.
-	refSkips, err := writeRegistryRefresher(target, vc, strOutputs, stdout)
+
+	// The registry refresher seeds a Secret in the cluster as a side effect, so it renders only once
+	// the repo is known to be one Alethia writes.
+	refSkips, err := writeRegistryRefresher(stage, vc, strOutputs, stdout)
 	if err != nil {
 		return warnings, keyless, err
 	}
 	warnings = append(warnings, refSkips...)
-	if err := repo.AddAndCommit("chore: scaffold app manifests (alethia)"); err != nil {
-		return warnings, keyless, fmt.Errorf("commit generated manifests: %w", err)
+
+	desired, layoutWarnings, err := ownedTreeFromStage(stage, vc, apps, mopts)
+	if err != nil {
+		return warnings, keyless, err
 	}
-	if err := repo.Push(ctx); err != nil {
-		return warnings, keyless, fmt.Errorf("push generated manifests: %w", err)
+	warnings = append(warnings, layoutWarnings...)
+
+	rec, _, err := readOwnership(target)
+	if err != nil {
+		msg := fmt.Sprintf("Alethia changed nothing in the apps repository: %v. Fix or remove the file and deploy again.", err)
+		fmt.Fprintln(stdout, msg)
+		return append(warnings, msg), keyless, nil
 	}
-	fmt.Fprintf(stdout, "Scaffolded %d app manifest(s)%s%s into the GitOps repo: %s\n",
+
+	commitAndPush := func(message string) error {
+		dirty, derr := repo.IsDirty()
+		if derr != nil {
+			return derr
+		}
+		if !dirty {
+			return nil
+		}
+		if err := repo.AddAndCommit(message); err != nil {
+			return fmt.Errorf("commit generated manifests: %w", err)
+		}
+		if err := repo.Push(ctx); err != nil {
+			return fmt.Errorf("push generated manifests: %w", err)
+		}
+		return nil
+	}
+
+	if state == repoLegacy {
+		migWarnings, merr := migrateLegacyRoot(ctx, target, stage, legacy, desired, &rec, commitAndPush, stdout)
+		warnings = append(warnings, migWarnings...)
+		if merr != nil {
+			return warnings, keyless, merr
+		}
+	} else {
+		res, rerr := reconcileOwned(target, desired, &rec)
+		if rerr != nil {
+			return warnings, keyless, rerr
+		}
+		logReconcile(stdout, res)
+		warnings = append(warnings, res.Warnings...)
+		if len(rec.PendingAdoption) > 0 {
+			rec.PendingAdoption = argocd.SweepAdoptedPins(ctx, rec.PendingAdoption, stdout)
+		}
+		if err := writeOwnership(target, rec); err != nil {
+			return warnings, keyless, err
+		}
+		if err := commitAndPush("chore: render app manifests (alethia)"); err != nil {
+			return warnings, keyless, err
+		}
+	}
+	fmt.Fprintf(stdout, "Rendered %d app manifest(s)%s%s for the GitOps repo: %s\n",
 		len(written), esCountSuffix(esCount), jobCountSuffix(jobCount), strings.Join(written, ", "))
 	return warnings, keyless, nil
+}
+
+// registryRefresherFile is the file writeRegistryRefresher writes.
+const registryRefresherFile = "registry-pull-refresher.yaml"
+
+// appsMigrationOptions bound the adoption wait of a pre-split repo's move. A var so tests can make
+// the wait instant.
+var appsMigrationOptions = argocd.MigrationOptions{}
+
+// ownedTreeFromStage maps the flat staged render onto the owned tree: each app's file and its binding
+// ExternalSecrets into alethia/services/<service>/, everything project-wide into alethia/shared/, then
+// hoists any object two services both declare into shared. Keys are paths relative to the apps path.
+func ownedTreeFromStage(stage string, vc *types.ProjectConfig, apps []manifests.App, mopts manifests.Options) (map[string][]byte, []string, error) {
+	flat := map[string][]byte{}
+	entries, err := os.ReadDir(stage)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range entries {
+		b, rerr := os.ReadFile(filepath.Join(stage, e.Name()))
+		if rerr != nil {
+			return nil, nil, rerr
+		}
+		flat[e.Name()] = b
+	}
+	placed := map[string]string{} // flat name → tree path
+	rendered := map[string]bool{}
+	for _, a := range apps {
+		rendered[a.Name] = true
+		placed[a.Name+".yaml"] = argocd.OwnedServicesDir + "/" + unitDirName(a.Name) + "/" + a.Name + ".yaml"
+	}
+	// A service's ExternalSecrets go with its workload. Which app a service became is asked of the
+	// renderer (one service at a time) rather than re-derived, so the name rule lives in one place.
+	dropped := map[string]bool{}
+	for _, s := range vc.Services {
+		single, _, _ := manifests.FromServices([]types.ProjectServiceConfig{s}, mopts)
+		unit := ""
+		if len(single) == 1 && rendered[single[0].Name] {
+			unit = unitDirName(single[0].Name)
+		}
+		for _, b := range s.Bindings {
+			name := manifests.BindingSecretName(s.Name, b.Target) + "-externalsecret.yaml"
+			if _, ok := flat[name]; !ok {
+				continue
+			}
+			if unit == "" {
+				dropped[name] = true // no workload of this service ships, so nothing reads it
+				continue
+			}
+			placed[name] = argocd.OwnedServicesDir + "/" + unit + "/" + name
+		}
+	}
+	tree := map[string][]byte{}
+	for name, b := range flat {
+		if dropped[name] {
+			continue
+		}
+		p, ok := placed[name]
+		if !ok {
+			p = argocd.OwnedSharedDir + "/" + name
+		}
+		tree[p] = b
+	}
+	warnings, err := hoistSharedObjects(tree)
+	return tree, warnings, err
+}
+
+// migrateLegacyRoot moves a pre-split repo's root files into the owned tree and pushes it with the
+// prune-safe order in argocd.RunAppsMigration. A root file whose bytes are exactly what the current
+// render produces under the old layout is Alethia's own and current: its service is simply rendered
+// fresh. One that differs may hold a hand edit made while Alethia never re-rendered, so its bytes
+// are moved unchanged and its service is held and reported, never overwritten. A root file whose
+// service is gone is removed from git and its objects are pinned and left running.
+func migrateLegacyRoot(ctx context.Context, target, stage string, legacy []legacyRootFile, desired map[string][]byte, rec *ownershipRecord, commitAndPush func(string) error, stdout io.Writer) ([]string, error) {
+	var warnings []string
+	effective := make(map[string][]byte, len(desired))
+	for p, b := range desired {
+		effective[p] = b
+	}
+	byBase := map[string]string{}
+	for p := range desired {
+		byBase[path.Base(p)] = p
+	}
+	// The flat render is what the pre-split writer would write today under the same name; a root
+	// file equal to it is Alethia's own and current.
+	stageFlat := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join(stage, name))
+		if err != nil {
+			return nil
+		}
+		return b
+	}
+	var orphans []string
+	for _, f := range legacy {
+		if err := os.Remove(filepath.Join(target, f.Name)); err != nil {
+			return warnings, err
+		}
+		dest, ok := byBase[f.Name]
+		if !ok {
+			orphans = append(orphans, f.Name)
+			continue
+		}
+		if bytes.Equal(f.Content, stageFlat(f.Name)) {
+			continue
+		}
+		full := filepath.Join(target, filepath.FromSlash(dest))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return warnings, err
+		}
+		if err := os.WriteFile(full, f.Content, 0o644); err != nil {
+			return warnings, err
+		}
+		rec.Files[dest] = "" // moved, not rendered: a later edit cannot be told from this one
+		effective[dest] = f.Content
+	}
+	res, err := reconcileOwned(target, desired, rec)
+	if err != nil {
+		return warnings, err
+	}
+	logReconcile(stdout, res)
+	warnings = append(warnings, res.Warnings...)
+	if err := writeOwnership(target, *rec); err != nil {
+		return warnings, err
+	}
+	refs, err := migrationRefs(legacy, effective)
+	if err != nil {
+		msg := fmt.Sprintf("Alethia did not move the apps repository's root files into %s/: %v", argocd.OwnedTreeDir, err)
+		fmt.Fprintln(stdout, msg)
+		return append(warnings, msg), nil
+	}
+	fmt.Fprintf(stdout, "Moving %d Alethia-written root file(s) into %s/ (one Argo CD Application per service); %d live object(s) are protected from pruning during the move.\n",
+		len(legacy), argocd.OwnedTreeDir, len(refs))
+	mres, merr := argocd.RunAppsMigration(ctx, refs, func() error {
+		return commitAndPush("chore: move Alethia-owned app manifests into alethia/ (one Argo CD Application per service)")
+	}, appsMigrationOptions, stdout)
+	if merr != nil {
+		msg := fmt.Sprintf("Alethia did not move the apps repository's root files into %s/, and changed nothing: %v", argocd.OwnedTreeDir, merr)
+		fmt.Fprintln(stdout, msg)
+		return append(warnings, msg), nil
+	}
+	if len(orphans) > 0 || len(mres.Orphans) > 0 {
+		names := make([]string, 0, len(mres.Orphans))
+		for _, o := range mres.Orphans {
+			names = append(names, o.String())
+		}
+		warnings = append(warnings, fmt.Sprintf(
+			"Root file(s) %s belong to services that are no longer in the project. Alethia removed them from git and left their objects running (%s); remove those objects when you are sure nothing uses them.",
+			strings.Join(orphans, ", "), strings.Join(names, ", ")))
+	}
+	if len(mres.Pending) > 0 {
+		rec.PendingAdoption = mres.Pending
+		if err := writeOwnership(target, *rec); err != nil {
+			return warnings, err
+		}
+		if err := commitAndPush("chore: record objects awaiting adoption by their Argo CD Application (alethia)"); err != nil {
+			return warnings, err
+		}
+		warnings = append(warnings, fmt.Sprintf(
+			"%d object(s) were not yet adopted by their own Argo CD Application; they stay protected from pruning and the next deploy finishes the move.", len(mres.Pending)))
+	}
+	return warnings, nil
 }
 
 // appsDir is the directory in the cloned apps repo that ArgoCD syncs, and so the one generated
@@ -385,7 +603,8 @@ func writeRegistryRefresher(dir string, vc *types.ProjectConfig, outputs map[str
 	}
 	// Seed the pull Secret from the RUNNER, never from the manifest that is about to be committed.
 	//
-	// The apps Application syncs this repo with `automated: {prune: true, selfHeal: true}` and no
+	// The Application that syncs this file (apps-shared since #10677, `apps` before) runs with
+	// `automated: {prune: true, selfHeal: true}` and no
 	// `ignoreDifferences`, so a Secret declared in git is a tracked resource whose desired state is
 	// an empty docker config — and ArgoCD heals the credential the refresher mints straight back to
 	// it (#2435). EnsureRegistryPullSecret writes it with the prune label but NO ArgoCD tracking
@@ -399,7 +618,7 @@ func writeRegistryRefresher(dir string, vc *types.ProjectConfig, outputs map[str
 		fmt.Fprintln(stdout, "Registry refresher skipped "+msg)
 		return []string{msg}, nil
 	}
-	if wErr := os.WriteFile(filepath.Join(dir, "registry-pull-refresher.yaml"), []byte(y), 0o644); wErr != nil {
+	if wErr := os.WriteFile(filepath.Join(dir, registryRefresherFile), []byte(y), 0o644); wErr != nil {
 		return skips, wErr
 	}
 	fmt.Fprintf(stdout, "Rendered cross-account registry pull refresher (%s) for %s\n", tgt.Provider, tgt.SecretName())
@@ -655,7 +874,10 @@ func writeBindingExternalSecrets(dir string, vc *types.ProjectConfig, outputs ma
 // (no app workloads, no keyless sidecar or bootstrap Job, no keyless decision record). Exported so
 // the e2e keyless scenario can refuse a repo that would make its proof unreachable BEFORE it buys a
 // cluster, by asking the product's own predicate rather than a copy of it.
-func AppsRepoHasManifests(dir string) bool { return hasManifests(dir) }
+func AppsRepoHasManifests(dir string) bool {
+	state, _, _ := classifyAppsDir(dir, nil)
+	return state == repoByo
+}
 
 // hasManifests reports whether the repo root already holds any Kubernetes YAML — the
 // guard that keeps generation from overwriting a bring-your-own manifests repo.
@@ -712,7 +934,12 @@ const appsRefreshCommand = "kubectl annotate --overwrite applications.argoproj.i
 //
 // Best-effort: the poll still converges if this fails, so a failure is a warning, never a deploy
 // error. Runs through the executeCommand seam so unit tests never touch a real cluster.
+//
+// Since #10677 the services live in per-service Applications generated by an ApplicationSet whose
+// git generator polls every 3 minutes too, so the ApplicationSet and those Applications are asked
+// to re-read as well (argocd.RequestOwnedAppsRefresh; failures there are warnings on stderr).
 func requestAppsRefresh(stdout, stderr io.Writer) {
+	defer argocd.RequestOwnedAppsRefresh(context.Background(), stderr)
 	if err := executeCommand(appsRefreshCommand, ".", nil, io.Discard, stderr); err != nil {
 		fmt.Fprintf(stderr, "Warning: could not ask ArgoCD to re-read the apps repo (it picks the push up on its next poll): %v\n", err)
 		return

@@ -34,6 +34,9 @@ func (p *azureProvider) ValidateConfig(config *types.ProjectConfig) error {
 	if err := validateServices(config); err != nil {
 		return err
 	}
+	if err := validateCloudGates(config, "azure"); err != nil {
+		return err
+	}
 	if err := validateSingleDataServices(config, "azure"); err != nil {
 		return err
 	}

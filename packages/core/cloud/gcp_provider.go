@@ -42,6 +42,9 @@ func (p *gcpProvider) ValidateConfig(config *types.ProjectConfig) error {
 	if err := validateServices(config); err != nil {
 		return err
 	}
+	if err := validateCloudGates(config, "gcp"); err != nil {
+		return err
+	}
 	if err := validateSingleDataServices(config, "gcp"); err != nil {
 		return err
 	}
