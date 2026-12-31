@@ -1,0 +1,87 @@
+{
+  "name": "wait_for_job",
+  "title": "Wait for job or approval",
+  "description": "Wait up to timeout_s seconds for a job to finish or an approval to be decided, then report where it stands. Pass exactly one of job_id and approval_id. If it is not done, call again after next_poll_s. An approval reported approved has started nothing yet: call the same request tool again to start it. A job that ends FAILED: read get_resource with kind job for its error, and get_job_logs for the log.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "job_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "approval_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "timeout_s": {
+        "description": "Default 30.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      }
+    }
+  },
+  "annotations": {
+    "title": "Wait for job or approval",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "subject": {
+        "type": "string",
+        "enum": [
+          "job",
+          "approval"
+        ]
+      },
+      "status": {
+        "type": "string",
+        "description": "For a job: QUEUED, CLAIMED, PROCESSING, then one of SUCCESS, FAILED or CANCELLED, after which it changes no more. For an approval: pending, approved, rejected, expired, superseded or consumed."
+      },
+      "stage": {
+        "description": "Not reported yet: always null. Read get_job_logs for a running job's progress.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "done": {
+        "type": "boolean"
+      },
+      "job_id": {
+        "description": "For an approval: the job it started, once consumed.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "next_poll_s": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Null once done."
+      }
+    },
+    "required": [
+      "subject",
+      "status",
+      "stage",
+      "done",
+      "job_id",
+      "next_poll_s"
+    ]
+  }
+}

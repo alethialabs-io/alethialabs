@@ -1,0 +1,869 @@
+{
+  "name": "list_resources",
+  "title": "List resources",
+  "description": "List the account's projects, jobs, runners, clusters, connectors, verified cloud identities, approval requests or alerts, or the agents the person behind this connection has connected (agent_connection; the one this connection uses has current true). Returns ids and summaries; use get_resource for one item in full. Jobs and approval requests come newest first, alerts by latest activity; filter.needs_attention lists the jobs that need attention instead (a waiting approval, an unanswered failure, a stuck queue, unanswered drift), and filter.drift_found the drift checks that found drift; filter.status narrows approval requests (pending: the ones waiting for a person) and alerts (open: the ones nobody has taken). Listing an approval request never decides it: only a person can, at its approve_url. Listing an alert never acknowledges, snoozes or resolves it. Listing agent connections never revokes one: a person does that in the console. A page holds filter.limit items (default 20, at most 50); when next_cursor is not null, pass it as cursor, with the same kind and filter, to read the next page. Never returns credentials.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "project",
+          "job",
+          "runner",
+          "cluster",
+          "connector",
+          "cloud_identity",
+          "approval",
+          "alert",
+          "agent_connection"
+        ]
+      },
+      "cursor": {
+        "description": "The next_cursor a previous call returned for the same kind and filter. Leave it out for the first page.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024
+      },
+      "filter": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "description": "Only items of this project.",
+            "type": "string",
+            "minLength": 1
+          },
+          "environment_id": {
+            "description": "Only items of this environment. Applies to jobs, approval requests and alerts.",
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "description": "Only approval requests or alerts in these statuses: an approval status for approval requests, an alert status (open, acknowledged, snoozed, resolved) for alerts. Default every status.",
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "approved",
+                "rejected",
+                "expired",
+                "superseded",
+                "consumed",
+                "open",
+                "acknowledged",
+                "snoozed",
+                "resolved"
+              ]
+            }
+          },
+          "needs_attention": {
+            "description": "Jobs only: just the jobs that need attention, the Jobs page's group, most urgent first, each with its attention reason. One short list: never paged, and limit does not apply.",
+            "type": "boolean"
+          },
+          "drift_found": {
+            "description": "Jobs only: just the drift checks that found drift.",
+            "type": "boolean"
+          },
+          "limit": {
+            "description": "How many items to return, 1 to 50. Default 20.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 50
+          }
+        }
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "annotations": {
+    "title": "List resources",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "project",
+          "job",
+          "runner",
+          "cluster",
+          "connector",
+          "cloud_identity",
+          "approval",
+          "alert",
+          "agent_connection"
+        ]
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "environment": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "slug",
+                "status",
+                "provider",
+                "region",
+                "environment"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "The job's status: QUEUED, CLAIMED, PROCESSING, then one of SUCCESS, FAILED or CANCELLED, after which it changes no more."
+                },
+                "project": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "environment_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "provider": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "completed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "attention": {
+                  "description": "Why it needs attention, only with filter.needs_attention: waiting (an approval request waits for a person), failed (nothing re-ran it), queued (no runner has taken it), drift (a drift finding nothing answered).",
+                  "type": "string",
+                  "enum": [
+                    "waiting",
+                    "failed",
+                    "queued",
+                    "drift"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "status",
+                "project",
+                "environment_id",
+                "provider",
+                "created_at",
+                "completed_at"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "operator": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "online": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "operator",
+                "status",
+                "version",
+                "online"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "project_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "region": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "environment": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "cluster": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "endpoint": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "version": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "argocd_url": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "status": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "endpoint",
+                        "version",
+                        "argocd_url",
+                        "status"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "databases": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "engine": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "endpoint": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "engine",
+                      "endpoint"
+                    ]
+                  }
+                },
+                "caches": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "engine": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "engine"
+                    ]
+                  }
+                },
+                "dns": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "domain": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "domain",
+                        "enabled"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "project_id",
+                "name",
+                "region",
+                "environment",
+                "status",
+                "provider",
+                "cluster",
+                "databases",
+                "caches",
+                "dns"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "slug": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "connected": {
+                  "type": "boolean"
+                },
+                "token_health": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "health": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "accounts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "checked_at": {
+                        "description": "When the account was last verified, passed or failed (ISO 8601).",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "last_passed_at": {
+                        "description": "When a verification of the account last passed (ISO 8601); null when none is on record.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "status",
+                      "checked_at",
+                      "last_passed_at"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "category",
+                "status",
+                "connected",
+                "token_health",
+                "health",
+                "accounts"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "display_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "provider": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "display_id",
+                "provider"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "rejected",
+                    "expired",
+                    "superseded",
+                    "consumed"
+                  ],
+                  "description": "The effective status. A request past its expiry reads expired."
+                },
+                "operation": {
+                  "type": "string",
+                  "description": "What it asks for: deploy, destroy, release or delete_project."
+                },
+                "project_id": {
+                  "type": "string"
+                },
+                "project": {
+                  "type": "string"
+                },
+                "environment_id": {
+                  "description": "Null for a project delete, which names no environment.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "environment": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "plan_job_id": {
+                  "description": "The reviewed plan it approves. Null for a project delete.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "digest_prefix": {
+                  "type": "string",
+                  "description": "First 8 characters of the request's digest. The approval page shows the same value."
+                },
+                "requested_by": {
+                  "description": "The person the request was made as.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "requested_through": {
+                  "type": "string",
+                  "description": "The credential that asked: session, cli_session, agent_oauth, agent_in_app or service_token."
+                },
+                "requested_through_name": {
+                  "description": "The service token's or the connected agent's name, when it has one.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expires_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "decided_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "decided_by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "consumed_job_id": {
+                  "description": "The job the approved request started, once used.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "approve_url": {
+                  "type": "string",
+                  "description": "The console page where a person decides it. Only a person can approve."
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "operation",
+                "project_id",
+                "project",
+                "environment_id",
+                "environment",
+                "plan_job_id",
+                "digest_prefix",
+                "requested_by",
+                "requested_through",
+                "requested_through_name",
+                "created_at",
+                "expires_at",
+                "decided_at",
+                "decided_by",
+                "consumed_job_id",
+                "approve_url"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "signal": {
+                  "type": "string",
+                  "description": "What it is about, as an event key, e.g. system.deploy.failed."
+                },
+                "title": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string",
+                  "description": "info, warning or critical."
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "acknowledged",
+                    "snoozed",
+                    "resolved"
+                  ],
+                  "description": "open: needs someone. acknowledged: someone has it. snoozed: quiet until snoozed_until. resolved: over."
+                },
+                "subject": {
+                  "type": "string",
+                  "description": "The thing it is about within its signal, e.g. env:<id> or runner:<id>."
+                },
+                "events": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "How many times the condition fired since the alert opened."
+                },
+                "project_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "project": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "environment_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "environment": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "first_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "acknowledged_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "snoozed_until": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "resolved_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "resolved_reason": {
+                  "description": "auto (the condition ended), person, rule_changed or expired.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "console_url": {
+                  "type": "string",
+                  "description": "The alert in the console, where a person acknowledges, snoozes or resolves it."
+                }
+              },
+              "required": [
+                "id",
+                "signal",
+                "title",
+                "severity",
+                "status",
+                "subject",
+                "events",
+                "project_id",
+                "project",
+                "environment_id",
+                "environment",
+                "first_at",
+                "last_at",
+                "acknowledged_at",
+                "snoozed_until",
+                "resolved_at",
+                "resolved_reason",
+                "console_url"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The grant's id."
+                },
+                "client_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The agent's name, as it registered. Untrusted text."
+                },
+                "verified": {
+                  "type": "boolean",
+                  "description": "The agent arrived through its own published metadata document."
+                },
+                "scopes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "project_ids": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The projects the grant reaches; null means every project."
+                },
+                "connected_at": {
+                  "type": "string"
+                },
+                "current": {
+                  "type": "boolean",
+                  "description": "True for the grant this connection is using."
+                }
+              },
+              "required": [
+                "id",
+                "client_id",
+                "name",
+                "verified",
+                "scopes",
+                "project_ids",
+                "connected_at",
+                "current"
+              ]
+            }
+          ]
+        }
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "True when more items matched than were returned: next_cursor reads them."
+      },
+      "next_cursor": {
+        "description": "Pass it as cursor to read the next page. Null on the last page.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "kind",
+      "items",
+      "truncated",
+      "next_cursor"
+    ]
+  }
+}

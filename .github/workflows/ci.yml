@@ -2109,6 +2109,17 @@ jobs:
       - name: ...and that census is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-cli-surface.mjs --self-test
+      # THE BETA CHECKS (beta seams, #10663): every mechanical check a beta lane adds is a file in
+      # scripts/beta-checks/, run by this one step, so no lane edits package.json or this workflow to
+      # add one. Pure Node over files, folded into this job for the same zero-slot reason as the census
+      # above. With no check registered it passes and says it ran zero; the self-test proves the runner
+      # fails on a planted finding, a throw and a malformed result.
+      - name: Beta checks (scripts/beta-checks/)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:beta
+      - name: ...and that runner is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/beta-checks/run.mjs --self-test
       # THE PRODUCT-EXERCISE INVENTORY (PX-S1, #9378; docs/exercise/README.md) — the denominator of
       # every layer of the product exercise. Ruling D2 of the wave spec makes the drift check block
       # PRs: a console route, API route, command, remote MCP tool, GitHub flow, state machine or

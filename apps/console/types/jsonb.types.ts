@@ -39,6 +39,15 @@ import type { InferredStack } from "@/lib/scanner/schema";
 
 export type { ServiceBindingKind, ServiceBindingFacet };
 
+// Per-domain JSONB shapes (beta seams, #10663): each domain declares its shapes in its own file under
+// types/jsonb/, re-exported here so every import stays "@/types/jsonb.types". A new domain file is
+// the one reason to edit this list.
+export * from "./jsonb/events.types";
+export * from "./jsonb/deployments.types";
+export * from "./jsonb/upgrades.types";
+export * from "./jsonb/backups.types";
+export * from "./jsonb/previews.types";
+
 // ── Typed JSONB interfaces ─────────────────────────────────────────
 
 /**

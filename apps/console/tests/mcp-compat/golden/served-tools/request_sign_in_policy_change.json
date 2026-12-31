@@ -1,0 +1,123 @@
+{
+  "name": "request_sign_in_policy_change",
+  "title": "Request a sign-in policy change",
+  "description": "Ask a person to approve a change to the sign-in policy: the second-factor requirement, phishing-resistant factors only, identity-provider MFA, or the session lifetimes. Nothing changes until an owner approves it in the console; give them approve_url. Tightening the policy steps up every member whose session does not comply at their next request (get_sign_in_policy's would_step_up names who lacks a compliant factor), and an owner can only require a factor they hold themselves. A person's own second factor cannot be set up here: that is done in the console.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "change": {
+        "type": "object",
+        "properties": {
+          "require_second_factor": {
+            "description": "true to require every member to prove a second factor (an authenticator app, a passkey or a security key) before they act; false to stop requiring it.",
+            "type": "boolean"
+          },
+          "second_factor_phishing_resistant_only": {
+            "description": "true to count only a passkey or security key as the second factor; false to also accept an authenticator app.",
+            "type": "boolean"
+          },
+          "require_idp_mfa_claim": {
+            "description": "true to require that a member who signs in through the identity provider did MFA there; false to stop requiring it.",
+            "type": "boolean"
+          },
+          "session_max_age_minutes": {
+            "description": "The absolute session lifetime in minutes, 60 to 43200; null for the instance default.",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_idle_minutes": {
+            "description": "The idle timeout in minutes, 15 to 10080; null for none.",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "The settings to change. Only the settings named change; name at least one."
+      },
+      "reason": {
+        "description": "A short note for the approver. It is shown to them as untrusted text.",
+        "type": "string",
+        "maxLength": 500
+      },
+      "idempotency_key": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 128,
+        "description": "A key you choose for this request. Repeating the call with the same key returns the first request instead of making another."
+      }
+    },
+    "required": [
+      "change",
+      "idempotency_key"
+    ]
+  },
+  "annotations": {
+    "title": "Request a sign-in policy change",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "approval_id": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "expired",
+          "superseded",
+          "consumed"
+        ]
+      },
+      "approve_url": {
+        "type": "string",
+        "description": "Give this link to the user. Only a person can approve."
+      },
+      "digest_prefix": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 8,
+        "description": "First 8 characters of the change's digest. The approval page shows the same value."
+      },
+      "summary": {
+        "type": "string",
+        "description": "The change the person is asked to approve, in one sentence."
+      },
+      "expires_at": {
+        "type": "string",
+        "description": "ISO 8601. An expired request counts as rejected."
+      }
+    },
+    "required": [
+      "approval_id",
+      "status",
+      "approve_url",
+      "digest_prefix",
+      "summary",
+      "expires_at"
+    ]
+  }
+}

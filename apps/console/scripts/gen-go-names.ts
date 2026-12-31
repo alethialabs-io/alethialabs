@@ -294,6 +294,9 @@ const CENSUS_EXCEPTIONS: Record<string, string> = {
 		"dns1123/dns1123Max is a LOSSY normalizer for k8s object names with documented collision " +
 		"semantics (NameCollisions, #2234), not a URL slugifier. Routing it through names.Slugify " +
 		"would rename live Deployments and Services. Tracked separately from #3665.",
+	"packages/core/manifests/ingress.go":
+		"ingressHostRe VALIDATES a user-supplied Ingress hostname (accept or refuse); it derives no " +
+		"name. It moved here unchanged from manifests/generate.go in the beta seams split (#10663).",
 	"packages/core/imagebuild/kaniko.go":
 		"The reference copy of manifests.dns1123Max (its comment says so), for the kaniko build " +
 		"names. Same reason as manifests/generate.go.",
