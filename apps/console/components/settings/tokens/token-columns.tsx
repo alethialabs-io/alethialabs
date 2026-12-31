@@ -8,7 +8,6 @@
 // Edit and Revoke live in the row's menu. Both read the row the keyset page carries; neither holds state.
 
 import type { ColumnDef } from "@tanstack/react-table";
-import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { ServiceTokenListItem } from "@/lib/queries/service-tokens";
 import { formatDate } from "@repo/format";
@@ -21,6 +20,7 @@ import {
 	DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
 import { StatusBadge } from "@repo/ui/status-badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
 import { MoreHorizontal } from "lucide-react";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { scopeWords, TOKEN_STATUS } from "./token-vocab";
@@ -110,15 +110,58 @@ function ExpiresCell({ token }: { token: ServiceTokenListItem }) {
 	return <span className="whitespace-nowrap text-text-secondary">{expires(token)}</span>;
 }
 
-/** The token's name, with its prefix under it in mono: the prefix tells two tokens apart, nothing more. */
+/**
+ * The token's name, with its prefix under it in mono. Both stay on one line at every width (the table
+ * scrolls sideways instead, `scrollX`). The prefix is shown WHOLE — all of `token_prefix`, the 12
+ * fixed characters plus the 8 random ones it stores — because those 8 are what tell two tokens apart;
+ * a CSS ellipsis once cut it to `alethia_sat_fe…`, which tells nobody anything. A name longer than the
+ * column ends in an ellipsis and keeps its full text in `title`.
+ */
 function NameCell({ token }: { token: ServiceTokenListItem }) {
 	return (
 		<span className="grid min-w-0 gap-0.5">
-			<span className="whitespace-normal break-words font-medium text-text-primary">{token.name}</span>
-			<span className="block max-w-44 truncate font-mono text-ui-xs text-text-tertiary" title={`${token.tokenPrefix}…`}>
-				{token.tokenPrefix}…
+			<span className="block max-w-56 truncate font-medium text-text-primary" title={token.name}>
+				{token.name}
 			</span>
+			<span className="block whitespace-nowrap font-mono text-ui-xs text-text-tertiary">{token.tokenPrefix}…</span>
 		</span>
+	);
+}
+
+/**
+ * The token's projects on one line: "All projects", one name, or the first name and "+N". The full
+ * list is on hover AND on focus (the "+N" is a tab stop whose accessible name is the whole list), so
+ * a keyboard or screen-reader user is not shown less than a mouse user.
+ */
+function ProjectsCell({ token }: { token: ServiceTokenListItem }) {
+	const t = useTranslations("settings.tokens");
+	if (token.projects === null) return <span className="whitespace-nowrap text-ui-sm text-text-primary">{t("allProjects")}</span>;
+	const [first, ...rest] = token.projects;
+	if (!first) return <span className="text-ui-sm text-text-tertiary">—</span>;
+	if (rest.length === 0) {
+		return (
+			<span className="block max-w-44 truncate whitespace-nowrap text-ui-sm text-text-primary" title={first.name}>
+				{first.name}
+			</span>
+		);
+	}
+	const all = token.projects.map((p) => p.name).join(", ");
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<span
+						tabIndex={0}
+						aria-label={all}
+						className="inline-flex max-w-52 items-baseline gap-1 whitespace-nowrap rounded-sm text-ui-sm text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					/>
+				}
+			>
+				<span className="truncate">{first.name}</span>
+				<span className="shrink-0 text-text-tertiary">{t("projectsMore", { count: rest.length })}</span>
+			</TooltipTrigger>
+			<TooltipContent className="max-w-72 whitespace-normal">{all}</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -127,24 +170,16 @@ function AutoApproveCell({ token }: { token: ServiceTokenListItem }) {
 	const t = useTranslations("settings.tokens");
 	if (token.autoApproveEnvironments.length === 0) return <span className="text-text-tertiary">{t("none")}</span>;
 	return (
-		<ul className="grid gap-0.5 whitespace-normal">
+		<ul className="grid gap-0.5">
 			{token.autoApproveEnvironments.map((env) => (
-				<li key={env.id} className="font-mono text-ui-sm text-text-primary">
-					{env.projectName} / {env.name}
+				// Two unbreakable halves: the line may break only after the slash, as the mockup draws it,
+				// never inside "data-platform" or before the "/".
+				<li key={env.id} className="whitespace-normal font-mono text-ui-sm text-text-primary">
+					<span className="whitespace-nowrap">{env.projectName} /</span> <span className="whitespace-nowrap">{env.name}</span>
 				</li>
 			))}
 		</ul>
 	);
-}
-
-/**
- * Lets a cell's text wrap. Table cells default to `whitespace-nowrap` and the table's wrapper clips
- * its overflow, so the widest text once pushed the row's actions past the clipped edge at a laptop
- * width: they rendered but could not be clicked (#7713). The free-text columns wrap instead, so the
- * table fits its container; the headers stay on one line.
- */
-function Wraps({ children }: { children: ReactNode }) {
-	return <span className="whitespace-normal">{children}</span>;
 }
 
 /** The desktop table's columns. */
@@ -154,8 +189,15 @@ export function buildTokenColumns(
 ): ColumnDef<ServiceTokenListItem>[] {
 	return [
 		{ id: "name", header: t("columns.name"), cell: ({ row }) => <NameCell token={row.original} /> },
-		{ id: "scopes", header: t("columns.scopes"), cell: ({ row }) => <Wraps>{scopesPhrase(row.original, t)}</Wraps> },
-		{ id: "projects", header: t("columns.projects"), cell: ({ row }) => <Wraps>{projectsPhrase(row.original, t)}</Wraps> },
+		// Every cell is one line (cells default to `whitespace-nowrap`). A table wider than its frame
+		// scrolls sideways (`DataTable scrollX`) rather than clipping its row actions out of reach (#7713)
+		// or wrapping word by word, which is what this file once did to fit the frame.
+		{
+			id: "scopes",
+			header: t("columns.scopes"),
+			cell: ({ row }) => <span className="whitespace-nowrap text-ui-sm text-text-primary">{scopesPhrase(row.original, t)}</span>,
+		},
+		{ id: "projects", header: t("columns.projects"), cell: ({ row }) => <ProjectsCell token={row.original} /> },
 		{ id: "autoApprove", header: t("columns.autoApprove"), cell: ({ row }) => <AutoApproveCell token={row.original} /> },
 		{
 			id: "lastUsed",

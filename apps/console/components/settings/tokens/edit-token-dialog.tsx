@@ -16,6 +16,7 @@ import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import { updateServiceTokenAutoApprove } from "@/app/server/actions/agents/service-tokens";
 import { FormRootError } from "@/components/forms/form-root-error";
+import { RegionNotice, useRegionNotice } from "@/lib/actions/region-notice";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ServiceTokenListItem } from "@/lib/queries/service-tokens";
 import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
@@ -93,6 +94,9 @@ function EditTokenDialogBody({
 	const locale = useFormatLocale();
 	const expires = useExpiresText();
 	const [refusal, setRefusal] = useState<string | null>(null);
+	// A failure that is not the person's (the server broke, the network dropped) stays in the dialog,
+	// above its buttons, with Retry and the support reference — never only a toast behind the modal.
+	const region = useRegionNotice();
 	const form = useForm<EditTokenForm>({
 		resolver: zodResolver(editTokenFormSchema),
 		defaultValues: { autoApprove: token?.autoApproveEnvironmentIds ?? [] },
@@ -103,6 +107,7 @@ function EditTokenDialogBody({
 		invalidates: SERVICE_TOKEN_READS,
 		form: { instance: form, fields: [] },
 		onRefusal: (error) => setRefusal(error.message),
+		region,
 		outcome: { on: "screen" },
 		closes: (next) => onOpenChange(next),
 	});
@@ -110,6 +115,7 @@ function EditTokenDialogBody({
 	const submit = form.handleSubmit((values) => {
 		if (!token) return;
 		setRefusal(null);
+		region.clear();
 		const offered = autoApprovableIds(choices);
 		save.submit({ tokenId: token.id, environmentIds: values.autoApprove.filter((id) => offered.has(id)) });
 	});
@@ -117,6 +123,10 @@ function EditTokenDialogBody({
 	/** Closes the dialog, unless a save is in flight. */
 	const handleOpenChange = (next: boolean) => {
 		if (!next && save.isPending) return;
+		if (!next) {
+			setRefusal(null);
+			region.clear();
+		}
 		onOpenChange(next);
 	};
 
@@ -129,8 +139,8 @@ function EditTokenDialogBody({
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogContent size="lg">
 				<DialogHeader>
-					<DialogTitle>{token ? t("editSheet.title", { name: token.name }) : t("editSheet.titleFallback")}</DialogTitle>
-					<DialogDescription>{t("editSheet.description")}</DialogDescription>
+					<DialogTitle className="text-ui-lg font-medium leading-snug">{token ? t("editSheet.title", { name: token.name }) : t("editSheet.titleFallback")}</DialogTitle>
+					<DialogDescription className="text-ui-sm text-text-secondary">{t("editSheet.description")}</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
 					{token ? (
@@ -185,6 +195,7 @@ function EditTokenDialogBody({
 							</TokenNotice>
 						</div>
 					) : null}
+					<RegionNotice handle={region} />
 					<FormRootError form={form} />
 					<div className="flex justify-end gap-2">
 						{canSave ? (

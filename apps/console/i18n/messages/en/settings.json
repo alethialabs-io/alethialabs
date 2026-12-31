@@ -684,6 +684,7 @@
 		"searchLabel": "Search service tokens",
 		"statusFacet": "Status",
 		"allProjects": "All projects",
+		"projectsMore": "+{count}",
 		"never": "Never",
 		"edit": "Edit",
 		"revoke": "Revoke",

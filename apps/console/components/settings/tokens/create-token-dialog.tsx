@@ -16,6 +16,7 @@ import { z } from "zod";
 import { type CreatedServiceToken, createConsoleServiceToken } from "@/app/server/actions/agents/service-tokens";
 import { FormRootError } from "@/components/forms/form-root-error";
 import { settingsControl, settingsControlSize, SettingsSelect } from "@/components/settings/settings-ui";
+import { RegionNotice, useRegionNotice } from "@/lib/actions/region-notice";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { AGENT_SCOPES } from "@/lib/approvals/scopes";
 import type { ServiceTokenEnvironmentRef } from "@/lib/queries/service-tokens";
@@ -106,8 +107,11 @@ export function CreateTokenDialog({
 	onCreated,
 }: CreateTokenDialogProps) {
 	const t = useTranslations("settings.tokens");
-	const ids = { name: useId(), nameHint: useId(), nameError: useId(), scope: useId(), scopesError: useId(), projectsError: useId() };
+	const ids = { name: useId(), nameHint: useId(), nameError: useId(), scope: useId(), scopesError: useId(), project: useId(), projectsError: useId() };
 	const [refusal, setRefusal] = useState<string | null>(null);
+	// A failure that is not the person's (the server broke, the network dropped) stays in the dialog,
+	// above its buttons, with Retry and the support reference — never only a toast behind the modal.
+	const region = useRegionNotice();
 	const schema = useMemo(() => createTokenFormSchema(t), [t]);
 	const form = useForm<CreateTokenForm>({ resolver: zodResolver(schema), defaultValues: BLANK });
 	const [scopes, projectMode, projectIds] = useWatch({ control: form.control, name: ["scopes", "projectMode", "projectIds"] });
@@ -120,6 +124,7 @@ export function CreateTokenDialog({
 		invalidates: SERVICE_TOKEN_READS,
 		form: { instance: form, fields: ["name"] },
 		onRefusal: (error) => setRefusal(error.message),
+		region,
 		closes: (next) => {
 			form.reset(BLANK);
 			onOpenChange(next);
@@ -129,6 +134,7 @@ export function CreateTokenDialog({
 
 	const submit = form.handleSubmit((values) => {
 		setRefusal(null);
+		region.clear();
 		// Only what the picker could have produced: non-production environments of the chosen
 		// projects, on a token that can Deploy, chosen by someone who manages agents. The server
 		// checks all of it again.
@@ -149,6 +155,7 @@ export function CreateTokenDialog({
 		if (!next && create.isPending) return;
 		if (!next) {
 			setRefusal(null);
+			region.clear();
 			form.reset(BLANK);
 		}
 		onOpenChange(next);
@@ -161,11 +168,19 @@ export function CreateTokenDialog({
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogContent size="lg">
 				<DialogHeader>
-					<DialogTitle>{t("create.title")}</DialogTitle>
-					<DialogDescription>{t("create.description")}</DialogDescription>
+					<DialogTitle className="text-ui-lg font-medium leading-snug">{t("create.title")}</DialogTitle>
+					<DialogDescription className="text-ui-sm text-text-secondary">{t("create.description")}</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
-					<form id="create-service-token" noValidate onSubmit={(e) => void submit(e)} className="grid gap-6">
+					{/* scroll-mt: when focus scrolls the body to a control (the Name input is focused as the window
+					    opens, while it is still scaling in), the label above it stays in view instead of sitting
+					    under the header bar. */}
+					<form
+						id="create-service-token"
+						noValidate
+						onSubmit={(e) => void submit(e)}
+						className="grid gap-6 [&_button]:scroll-mt-10 [&_input]:scroll-mt-10"
+					>
 						<div className="grid gap-1.5">
 							<label htmlFor={ids.name} className="text-ui-sm font-medium text-text-primary">
 								{t("create.name")}
@@ -200,6 +215,7 @@ export function CreateTokenDialog({
 								render={({ field }) => (
 									<SettingsSelect
 										aria-label={t("create.expires")}
+										className="w-full sm:w-56"
 										value={field.value}
 										onChange={(v) => {
 											const choice = EXPIRY_CHOICES.find((c) => c.value === v);
@@ -295,23 +311,25 @@ export function CreateTokenDialog({
 												) : projects.length === 0 ? (
 													<p className="mt-2 pl-6 text-ui-sm text-text-tertiary">{t("create.noProjects")}</p>
 												) : (
-													<ul className="mt-2 flex flex-wrap gap-2 pl-6" aria-label={t("create.projectsLabel")}>
+													<ul className="mt-2 flex flex-wrap gap-x-4 gap-y-2 pl-6" aria-label={t("create.projectsLabel")}>
 														{projects.map((project) => {
 															const checked = field.value.includes(project.id);
+															const labelId = `${ids.project}-${project.id}`;
 															return (
 																<li key={project.id}>
-																	<label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-sm border border-border-strong px-2 text-ui-sm text-text-primary">
-																		<input
-																			type="checkbox"
-																			className="size-3.5 accent-[var(--ink)]"
+																	<label className="inline-flex cursor-pointer items-center gap-2 text-ui-md text-text-primary">
+																		<Checkbox
 																			checked={checked}
-																			onChange={(e) => {
-																				const next = e.target.checked
-																					? [...field.value.filter((id) => id !== project.id), project.id]
-																					: field.value.filter((id) => id !== project.id);
-																				field.onChange(next);
+																			aria-labelledby={labelId}
+																			onCheckedChange={(next) => {
+																				const on = next === true;
+																				field.onChange(
+																					on
+																						? [...field.value.filter((id) => id !== project.id), project.id]
+																						: field.value.filter((id) => id !== project.id),
+																				);
 																				// Unticking a project removes its environments from the selection.
-																				if (!e.target.checked && choices.state === "ready") {
+																				if (!on && choices.state === "ready") {
 																					const gone = new Set(
 																						choices.projects
 																							.find((p) => p.projectId === project.id)
@@ -324,7 +342,7 @@ export function CreateTokenDialog({
 																				}
 																			}}
 																		/>
-																		{project.name}
+																		<span id={labelId}>{project.name}</span>
 																	</label>
 																</li>
 															);
@@ -368,6 +386,7 @@ export function CreateTokenDialog({
 							</TokenNotice>
 						</div>
 					) : null}
+					<RegionNotice handle={region} />
 					<FormRootError form={form} />
 					<div className="flex justify-end gap-2">
 						<Button type="button" variant="outline" disabled={create.isPending} onClick={() => handleOpenChange(false)}>

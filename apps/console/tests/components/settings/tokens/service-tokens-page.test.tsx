@@ -112,6 +112,27 @@ describe("the service tokens list's answers", () => {
 		expect(useServiceTokenFilters.getState().filters).toEqual(DEFAULT_SERVICE_TOKEN_FILTERS);
 	});
 
+	it("a token on several projects reads as one line, the first name and +N, with the whole list on focus", () => {
+		page.current = answered([
+			{
+				...CI_DEPLOY,
+				projects: [
+					{ id: "aaaaaaaa-0000-4000-8000-0000000000a2", name: "web" },
+					{ id: "aaaaaaaa-0000-4000-8000-0000000000a3", name: "payments-api" },
+					{ id: "aaaaaaaa-0000-4000-8000-0000000000a4", name: "data-platform" },
+				],
+			},
+		]);
+		renderPage();
+		const row = within(screen.getByRole("table")).getByText("ci-deploy").closest("tr");
+		if (!row) throw new Error("ci-deploy row missing");
+		expect(row).toHaveTextContent("web+2");
+		expect(row).not.toHaveTextContent("payments-api");
+		// The "+2" is a tab stop named by the full list, so the keyboard is not shown less than the mouse.
+		const more = within(row).getByLabelText("web, payments-api, data-platform");
+		expect(more).toHaveAttribute("tabindex", "0");
+	});
+
 	it("populated: each token's fields, its status with an explicit tier, and no count", () => {
 		page.current = answered([CI_DEPLOY, OLD_JENKINS]);
 		const { container } = renderPage();

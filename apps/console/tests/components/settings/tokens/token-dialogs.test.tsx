@@ -186,6 +186,21 @@ describe("Create a service token", () => {
 		expect(await screen.findByText("The token wasn't created")).toBeInTheDocument();
 		expect(screen.getByRole("dialog", { name: "Create a service token" })).toBeInTheDocument();
 	});
+
+	it("a failure on Alethia's side stays in the dialog with its reference, never only a toast behind the modal", async () => {
+		// The real case: the insert failed a foreign key (a seeded person with no profile row), which the
+		// action boundary turns into an unexpected failure carrying a support reference.
+		actions.createConsoleServiceToken.mockResolvedValue({ ok: false, error: { kind: "unexpected", message: "", ref: "ref-fk-1" } });
+		const user = userEvent.setup();
+		const { sheet } = renderCreate();
+		await user.type(within(sheet).getByRole("textbox", { name: "Name" }), "ci");
+		await user.click(screen.getByRole("button", { name: "Create token" }));
+		const dialog = screen.getByRole("dialog", { name: "Create a service token" });
+		const alert = await within(dialog).findByRole("alert");
+		expect(alert).toHaveTextContent("Couldn't complete that. The problem is on Alethia's side. Try again.");
+		expect(alert).toHaveTextContent("ref-fk-1");
+		expect(within(alert).getByRole("button", { name: /Retry|Try again/ })).toBeInTheDocument();
+	});
 });
 
 describe("Copy your new token (shown once)", () => {

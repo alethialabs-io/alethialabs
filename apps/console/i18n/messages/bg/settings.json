@@ -684,6 +684,7 @@
 		"searchLabel": "Търсете service tokens",
 		"statusFacet": "Статус",
 		"allProjects": "Всички проекти",
+		"projectsMore": "+{count}",
 		"never": "Никога",
 		"edit": "Редактирайте",
 		"revoke": "Отменете",
