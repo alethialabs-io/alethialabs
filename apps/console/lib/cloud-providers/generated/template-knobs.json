@@ -22,9 +22,9 @@
 			"dead": 0
 		},
 		"azure": {
-			"declared": 101,
-			"reachable": 74,
-			"settable": 33,
+			"declared": 104,
+			"reachable": 77,
+			"settable": 36,
 			"dead": 1
 		},
 		"civo": {
@@ -2858,7 +2858,8 @@
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
-				"aws/modules/rds"
+				"aws/modules/rds",
+				"aws/modules/rds/rds-cluster"
 			],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -2973,7 +2974,8 @@
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
-				"aws/modules/rds"
+				"aws/modules/rds",
+				"aws/modules/rds/rds-cluster"
 			],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -2994,7 +2996,8 @@
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
-				"aws/modules/rds"
+				"aws/modules/rds",
+				"aws/modules/rds/rds-cluster"
 			],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -3017,7 +3020,8 @@
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
-				"aws/modules/rds"
+				"aws/modules/rds",
+				"aws/modules/rds/rds-cluster"
 			],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -5359,6 +5363,26 @@
 		{
 			"cloud": "azure",
 			"component": "cluster",
+			"name": "aks_automatic_upgrade_channel",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "AKS cluster auto-upgrade channel: `patch` (the default) moves the cluster to each new patch of its minor inside aks_maintenance_window; `none` turns automatic upgrades off. AKS leaves this at none when unset. The minor-moving channels (stable, rapid) are not offered: a minor upgrade happens only when aks_cluster_version changes.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/azure/variables.tf",
+			"readBy": [
+				"azure"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": "patch"
+		},
+		{
+			"cloud": "azure",
+			"component": "cluster",
 			"name": "aks_cluster_version",
 			"kind": "string",
 			"typeExpr": "string",
@@ -5465,6 +5489,31 @@
 		{
 			"cloud": "azure",
 			"component": "cluster",
+			"name": "aks_maintenance_window",
+			"kind": "object",
+			"typeExpr": "object({\n    day_of_week = string\n    start_time  = string\n    duration    = number\n    utc_offset  = string\n  })",
+			"required": false,
+			"description": "The weekly window in which AKS applies the automatic cluster patch upgrades and node OS upgrades above: a day, a start time HH:mm, a duration in hours (4 to 24, AKS's bounds) and a UTC offset. AKS treats planned maintenance as best effort.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/azure/variables.tf",
+			"readBy": [
+				"azure"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": {
+				"day_of_week": "Sunday",
+				"start_time": "01:00",
+				"duration": 6,
+				"utc_offset": "+00:00"
+			}
+		},
+		{
+			"cloud": "azure",
+			"component": "cluster",
 			"name": "aks_node_desired_size",
 			"kind": "number",
 			"typeExpr": "number",
@@ -5524,6 +5573,26 @@
 			"ownedByProvider": false,
 			"typed": true,
 			"default": 1
+		},
+		{
+			"cloud": "azure",
+			"component": "cluster",
+			"name": "aks_node_os_upgrade_channel",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "AKS node OS upgrade channel: NodeImage (the default: a new node image weekly, inside aks_maintenance_window), SecurityPatch, Unmanaged or None.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/azure/variables.tf",
+			"readBy": [
+				"azure"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": "NodeImage"
 		},
 		{
 			"cloud": "azure",

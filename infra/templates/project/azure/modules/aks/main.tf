@@ -42,6 +42,36 @@ resource "azurerm_kubernetes_cluster" "this" {
   dns_prefix          = var.cluster_name
   kubernetes_version  = var.cluster_version
 
+  # Automatic upgrades (the root's aks_upgrade_policy). The cluster channel is patch or none, never a
+  # minor-moving one, so the minor stays the one kubernetes_version names; patches and node images
+  # are applied inside the weekly windows below.
+  automatic_upgrade_channel = var.upgrade_policy.automatic_upgrade_channel
+  node_os_upgrade_channel   = var.upgrade_policy.node_os_upgrade_channel
+
+  dynamic "maintenance_window_auto_upgrade" {
+    for_each = var.upgrade_policy.automatic_upgrade_channel == null ? [] : [var.upgrade_policy.window]
+    content {
+      frequency   = "Weekly"
+      interval    = 1
+      day_of_week = maintenance_window_auto_upgrade.value.day_of_week
+      start_time  = maintenance_window_auto_upgrade.value.start_time
+      duration    = maintenance_window_auto_upgrade.value.duration
+      utc_offset  = maintenance_window_auto_upgrade.value.utc_offset
+    }
+  }
+
+  dynamic "maintenance_window_node_os" {
+    for_each = contains(["NodeImage", "SecurityPatch"], var.upgrade_policy.node_os_upgrade_channel) ? [var.upgrade_policy.window] : []
+    content {
+      frequency   = "Weekly"
+      interval    = 1
+      day_of_week = maintenance_window_node_os.value.day_of_week
+      start_time  = maintenance_window_node_os.value.start_time
+      duration    = maintenance_window_node_os.value.duration
+      utc_offset  = maintenance_window_node_os.value.utc_offset
+    }
+  }
+
   # Required from azurerm 5 (#9048). `Manual` is the documented default and what every cluster
   # here already ran with: node pools are the ones this module declares, not ones Node Auto
   # Provisioning creates.
