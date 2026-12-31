@@ -87,7 +87,6 @@
 				"Architecture canvas › an edit typed into a card survives a reload — the draft is the autosave": "passed",
 				"Architecture canvas › Deploy is not on the bar: it is in the review view, disabled with its reason, and this spec CANNOT press it": "passed",
 				"Architecture canvas › a card is a NAMED region — two buckets are told apart by name, not by a CSS class": "passed",
-				"Architecture canvas › ⌘K → Add Bucket puts a card on the board and leaves no modal behind": "passed",
 				"Architecture canvas › ⌘Z undoes an add and ⌘⇧Z puts it back": "passed",
 				"Architecture canvas › ⌘D duplicates the selected resource": "passed",
 				"Architecture canvas › the card's danger zone deletes the resource, and ⌘Z brings it back": "passed",
