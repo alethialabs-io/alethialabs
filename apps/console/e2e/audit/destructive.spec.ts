@@ -87,6 +87,7 @@ import path from "node:path";
 import { expect, test, type Browser, type JSHandle, type Locator, type Page, type Request } from "@playwright/test";
 
 import { db, closeDb } from "../helpers/db";
+import { untilPageHydrated } from "../helpers/hydration";
 import { englishAriaLabelBefore } from "./source-label";
 import { restoreContext, materialize, resolveOrgSlug, resolveOwner, saveContext, seedRouteFixtures, type AuditContext } from "./context";
 import {
@@ -506,12 +507,53 @@ const AMBIENT_GROWTH: ReadonlyMap<string, string> = new Map([
 	["rate_limit_buckets", "a rate-limited read (every Elench drafts action, 1 s windows) inserts a bucket row per new window (lib/rate-limit.ts)"],
 ]);
 
+/**
+ * Tables a BACKGROUND WORKER empties by design, with the worker — the mirror of {@link AMBIENT_GROWTH}.
+ *
+ * Only a FALL is excused here, and only for a table that no request a person can make deletes from.
+ * Growth still fails the control, and for `authz_tuple_repair` growth is the strongest signal the
+ * fingerprint has: its rows are written by triggers IN THE SAME TRANSACTION as a grant removal, a
+ * role permission removal, a role delete, a new deny, a team membership change or a hierarchy edge
+ * change (lib/db/programmables.sql, "Durable tuple repair"). A Cancel that let any of those through
+ * grows this table, and that stays a failure.
+ *
+ * `authz_tuple_repair` — measured on release-gate run 53007656324 (attempt 1):
+ * `audit-stream.destination.delete` failed with "Cancel was pressed and rows still moved:
+ * authz_tuple_repair 3→0", on a PR that touched neither authz nor audit streams; the rerun passed.
+ * The three rows are the fixture pass's own grant writes, which the triggers queue with
+ * `next_attempt_at = now() + 1 minute`. The reconcile loop runs `drainTupleRepairs` every minute
+ * (lib/reconcile/loop.ts → lib/authz/tuple-repair.ts), and with no ee/ OpenFGA store each row
+ * succeeds on its first pass and is deleted — so the drain lands wherever that minute falls, here
+ * inside a dialog's window. What makes a fall NEVER the control's doing, and what enforces it:
+ *  · the worker's `delete from authz_tuple_repair where id = …` is the only delete of this table in
+ *    the console's source, and the table has no foreign key, so no cascade reaches it
+ *    (lib/db/schema/authz.ts);
+ *  · the app role keeps NO privilege on it (`REVOKE ALL … FROM alethia_app`, programmables.sql) —
+ *    the self-test "every AMBIENT_DRAIN table refuses the app role's DELETE" reads that off the
+ *    live catalogue, so a grant that later gives the app role a way to delete these rows fails the
+ *    gate instead of silently widening this exception.
+ *
+ * Excluding the table from the fingerprint was the alternative, and the weaker one: it would also
+ * blind the run to the trigger-written growth above. Pausing the reconcile loop in the audit stack
+ * was the other, and it changes what is under test — the alerts, sweeps and fleet passes the same
+ * loop runs are part of the console the gate drives.
+ *
+ * No registry entry may DECLARE a table listed here or in {@link AMBIENT_GROWTH} (its
+ * `staged.table`): an action that names a table as the one it changes cannot have that table's
+ * movement excused. The self-test "an ambient table is never one an action declares" enforces it
+ * against the real registry.
+ */
+const AMBIENT_DRAIN: ReadonlyMap<string, string> = new Map([
+	["authz_tuple_repair", "the reconcile loop's tuple-repair pass deletes each repaired row, once a minute (lib/authz/tuple-repair.ts)"],
+]);
+
 function diffFingerprints(before: Map<string, number>, after: Map<string, number>): string[] {
 	const moved: string[] = [];
 	for (const [table, n] of before) {
 		const m = after.get(table);
 		if (m === undefined || m === n) continue;
 		if (m > n && AMBIENT_GROWTH.has(table)) continue;
+		if (m < n && AMBIENT_DRAIN.has(table)) continue;
 		moved.push(`${table} ${n}→${m}`);
 	}
 	return moved;
@@ -1684,6 +1726,15 @@ for (const entry of CONTROLS) {
 		// out (#5639) — see `settledFingerprint`.
 		const inFlight = trackInFlight(page);
 		await page.goto(url, { waitUntil: "domcontentloaded" });
+		// VISIBLE IS NOT INTERACTIVE (e2e/helpers/hydration.ts, #5786). A page whose reads are prefetched
+		// paints its rows in the server's HTML, and a reach step clicked on that markup before React owns
+		// it is DROPPED — the step reads as taken and the control it should have opened never mounts.
+		// Measured on release-gate run 52983170988 (attempt 1): `connectors.disconnect.api-key` clicked
+		// the Cloudflare row 375 ms after navigating (73 ms click) where the four connector entries before
+		// it clicked at 430–520 ms (170–200 ms clicks); no manage window opened, and
+		// "Disconnect Cloudflare" was withheld as "not rendered … for this persona". So no step is taken
+		// until every control the page painted has hydrated.
+		await untilPageHydrated(page);
 
 		const reachFailure = await walkReach(page, entry);
 		if (reachFailure) {
@@ -2328,6 +2379,41 @@ test("self-test — a database that never stops moving is reported UNSETTLED, ne
 	expect(describeSettle("before", settled)).toContain(`never settled across ${SETTLE_ROUNDS} readings`);
 });
 
+test("self-test — a DRAINED queue's fall is excused, its growth and every other table's fall are not", async () => {
+	// The exception is one direction of one table. Growth in `authz_tuple_repair` is a grant write a
+	// trigger recorded, so it must still fail; a fall anywhere else is still a destroyed row.
+	const before = new Map([
+		["authz_tuple_repair", 3],
+		["audit_stream_destinations", 1],
+	]);
+	expect(diffFingerprints(before, new Map([["authz_tuple_repair", 0], ["audit_stream_destinations", 1]])), "the worker's drain is not the control").toEqual([]);
+	expect(diffFingerprints(before, new Map([["authz_tuple_repair", 4], ["audit_stream_destinations", 1]]))).toEqual(["authz_tuple_repair 3→4"]);
+	expect(diffFingerprints(before, new Map([["authz_tuple_repair", 0], ["audit_stream_destinations", 0]]))).toEqual(["audit_stream_destinations 1→0"]);
+	// And no table is excused in BOTH directions, which would be an unmeasured table under another name.
+	expect([...AMBIENT_DRAIN.keys()].filter((t) => AMBIENT_GROWTH.has(t)), "a table excused both ways is not measured at all").toEqual([]);
+});
+
+test("self-test — an ambient table is never one an action declares, against the REAL registry", async () => {
+	// An action that names a table as the one it changes (`staged.table`) cannot have that table's
+	// movement excused as background work: the exception would excuse exactly the mutation.
+	const declared = CONTROLS.flatMap((e) => (e.staged?.table ? [{ id: e.id, table: e.staged.table }] : []));
+	const clashes = declared.filter((d) => AMBIENT_DRAIN.has(d.table) || AMBIENT_GROWTH.has(d.table)).map((d) => `${d.id} declares ${d.table}`);
+	expect(clashes, "a declared table is excused as ambient").toEqual([]);
+});
+
+test("self-test — every AMBIENT_DRAIN table refuses the app role's DELETE, so no request can be the fall", async () => {
+	// The drain exception rests on "no request a person makes can delete these rows". That is a
+	// privilege, so it is read off the live catalogue rather than restated: the console's requests run
+	// on `alethia_app` (ALETHIA_APP_DATABASE_URL), and a grant that gives it DELETE fails here.
+	const sql = db();
+	const role = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_roles WHERE rolname = 'alethia_app'`;
+	expect(role[0]?.n, "no `alethia_app` role in this database, so nothing establishes that requests cannot delete an AMBIENT_DRAIN table").toBe(1);
+	for (const table of AMBIENT_DRAIN.keys()) {
+		const rows = await sql<{ can: boolean }[]>`SELECT has_table_privilege('alethia_app', ${`public.${table}`}, 'DELETE, TRUNCATE') AS can`;
+		expect(rows[0]?.can, `the app role may DELETE from or TRUNCATE ${table}, so its fall can no longer be excused as the worker's`).toBe(false);
+	}
+});
+
 test("self-test — an `open:` step that opens NO overlay is still taken, within the bound", async ({ page }) => {
 	// The other direction: `{open: "Danger zone"}` expands a section in place and never raises an
 	// overlay. The wait for one must expire quietly — a step is not failed for opening what it opens.
@@ -2448,6 +2534,21 @@ test("self-test — the control loop clicks through `clickForConfirmation`, and 
 	expect(loop, "the loop takes its own dialog snapshot, which no self-test drives").not.toMatch(/\bvisibleDialogs\(/);
 	expect(loop, "the loop looks the confirmation up itself, which no self-test drives").not.toMatch(/\bconfirmationDialog\(/);
 	expect(loop, "a document-order dialog lookup in the loop answers with the HOST").not.toMatch(/locator\(DIALOG_SELECTOR\)\.first\(\)/);
+});
+
+test("self-test — the control loop waits for HYDRATION between the navigation and the first reach step", async () => {
+	// A reach step clicked on server HTML is dropped (run 52983170988, `connectors.disconnect.api-key`).
+	// Read off the loop's source like the seam test above: the wait must sit after `goto` and before
+	// `walkReach`, or the first step races hydration again.
+	const src = readFileSync(__filename, "utf8");
+	const start = src.indexOf("\nfor (const entry of CONTROLS) {");
+	const loop = src.slice(start, src.indexOf("\n}\n", start));
+	const goto = loop.indexOf("await page.goto(");
+	const hydrated = loop.indexOf("await untilPageHydrated(page)");
+	const reach = loop.indexOf("await walkReach(page, entry)");
+	expect(goto, "the loop no longer navigates — re-point this test").toBeGreaterThan(-1);
+	expect(hydrated, "the loop takes its first reach step without waiting for hydration").toBeGreaterThan(goto);
+	expect(reach, "the hydration wait must come BEFORE the first reach step").toBeGreaterThan(hydrated);
 });
 
 // ── the typed gate's self-tests (#7210) ──────────────────────────────────────────────────────────

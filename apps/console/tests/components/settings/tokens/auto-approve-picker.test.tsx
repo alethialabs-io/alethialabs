@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The "Deploy without approval" picker (AGT-L2 design §4) in every state the design lists: editable,
-// production rows shown and disabled with their reason, disabled until Deploy is ticked, read-only
-// without `org:manage_agents`, no project chosen, loading, failed, and the hint that rewrites itself.
+// production rows shown and disabled with their reason, disabled until Deploy is ticked, without
+// `org:manage_agents` (a notice naming who holds it, and no dead table — design 2026-12-31, Δ5), no
+// project chosen, loading, failed, and the hint that rewrites itself.
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
@@ -91,15 +92,62 @@ describe("AutoApprovePicker", () => {
 		);
 	});
 
-	it("is read-only without org:manage_agents, keeping the current choice visible", () => {
-		render(<Harness canManageAgents={false} initial={["e-web-staging"]} />);
-		expect(screen.getByText("You can't choose these environments")).toBeInTheDocument();
-		expect(screen.getByText(/needs the Manage agents permission/)).toBeInTheDocument();
-		const staging = screen.getByRole("checkbox", { name: "staging web" });
-		expect(staging).toHaveAttribute("aria-checked", "true");
-		expect(staging).toHaveAttribute("aria-disabled", "true");
+	it("without org:manage_agents: one notice naming who holds it, one line, no table of dead checkboxes", () => {
+		render(
+			<AutoApprovePicker
+				choices={PROJECTS}
+				value={[]}
+				onChange={vi.fn()}
+				canDeploy
+				canManageAgents={false}
+				holders={{ names: ["Dana Okoye"], more: 0 }}
+			/>,
+		);
+		const group = screen.getByRole("group", { name: "Deploy without approval" });
+		expect(group).toHaveAccessibleDescription(
+			"Choosing environments that deploy without approval needs the Manage agents permission, which Dana Okoye has.",
+		);
+		expect(within(group).getByText("Every deploy this token asks for waits for a person.")).toBeInTheDocument();
+		expect(within(group).queryAllByRole("checkbox")).toHaveLength(0);
 		// Nothing about Deploy is shown: the permission is the one thing in the way.
 		expect(screen.queryByText("Needs the Deploy permission")).toBeNull();
+	});
+
+	it("names several holders and counts the rest; with no names it says who has it by default", () => {
+		const { rerender } = render(
+			<AutoApprovePicker
+				choices={PROJECTS}
+				value={[]}
+				onChange={vi.fn()}
+				canDeploy
+				canManageAgents={false}
+				holders={{ names: ["Ana", "Ben", "Cleo"], more: 2 }}
+			/>,
+		);
+		expect(screen.getByText(/which Ana, Ben, Cleo and 2 others have\.$/)).toBeInTheDocument();
+		rerender(
+			<AutoApprovePicker choices={PROJECTS} value={[]} onChange={vi.fn()} canDeploy canManageAgents={false} holders={{ names: [], more: 3 }} />,
+		);
+		expect(
+			screen.getByText(/needs the Manage agents permission\. Owners have it, and an owner can grant it through a custom role\./),
+		).toBeInTheDocument();
+	});
+
+	it("an existing token's environments stay said when the viewer cannot change them", () => {
+		render(
+			<AutoApprovePicker
+				choices={{ state: "loading" }}
+				value={["e-web-staging"]}
+				onChange={vi.fn()}
+				canDeploy
+				canManageAgents={false}
+				editing
+				keeps={[{ id: "e-web-staging", name: "staging", projectId: "p-web", projectName: "web", stage: "staging" }]}
+			/>,
+		);
+		// Even while the environment read is in flight, it never claims every deploy waits.
+		expect(screen.getByText(/^Deploys to web \/ staging go ahead without approval\./)).toBeInTheDocument();
+		expect(screen.queryByText("Every deploy this token asks for waits for a person.")).toBeNull();
 	});
 
 	it("never ticks production, even if the value names it", () => {

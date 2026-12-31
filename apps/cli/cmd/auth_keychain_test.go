@@ -1183,7 +1183,8 @@ func TestLogin_NoBrowserLeavesTheBrowserClosed(t *testing.T) {
 }
 
 // TestLogin_AgentModeNeedsNoTerminalAndAnswersInJSON pins the agent contract: no prompt, no
-// spinner, one plain progress line on stderr and the json result on stdout without asking for it.
+// spinner, and no wait — `alethia login` returns the pending sign-in as json at once, `alethia login
+// --poll` finishes it and answers with the session in json, without either being asked for json.
 func TestLogin_AgentModeNeedsNoTerminalAndAnswersInJSON(t *testing.T) {
 	fake, _ := newAuthFake(t)
 	fake.approves(t, "ada@x.com")
@@ -1198,11 +1199,21 @@ func TestLogin_AgentModeNeedsNoTerminalAndAnswersInJSON(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("login exited %d\n%s", code, stderr)
 	}
+	var request loginRequest
+	if err := json.Unmarshal([]byte(stdout), &request); err != nil || request.Status != loginRequestStatusPending ||
+		request.DeviceCode == "" || request.UserCode == "" || request.VerificationURI == "" {
+		t.Fatalf("stdout is not the pending sign-in as json (%v): %q", err, stdout)
+	}
+	if _, _, err := loadStoredCredential(); err == nil {
+		t.Error("a sign-in nobody approved yet stored a credential")
+	}
+
+	stdout, stderr, code = authRun(t, "login", "--poll", "--agent", "yes")
+	if code != 0 {
+		t.Fatalf("login --poll exited %d\n%s", code, stderr)
+	}
 	if !strings.Contains(stdout, `"action":"created"`) && !strings.Contains(stdout, `"action": "created"`) {
 		t.Errorf("stdout is not the json result: %q", stdout)
-	}
-	if !strings.Contains(stderr, "Waiting for the sign-in to be approved in the browser") {
-		t.Errorf("stderr carries no progress line:\n%s", stderr)
 	}
 
 	// Signed in already: the session is kept, without a question.

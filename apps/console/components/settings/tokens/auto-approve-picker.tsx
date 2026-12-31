@@ -10,18 +10,25 @@
 //     are listed rather than hidden, so nobody wonders where production went;
 //   · the whole picker is disabled until the token can Deploy (the `apply` scope): an auto-approve
 //     list on a token that cannot ask to deploy means nothing, and the server refuses it;
-//   · without `org:manage_agents` the picker is read-only — the PDP verb the owner role carries,
-//     answered by the read, never asked of the person.
+//   · without `org:manage_agents` there is nothing to choose, so the table of dead checkboxes is not
+//     drawn at all (design 2026-12-31, Δ5): one notice naming the permission and who holds it, and one
+//     line saying what the token will do — every deploy waits, or, for an existing token, which
+//     environments it already deploys to. The PDP verb is answered by the route's read, never asked
+//     of the person.
 // The server re-checks every one of these (lib/agents/service-tokens.ts, the auto-approve rule).
 
 import type { TokenProjectChoices } from "@/lib/agents/service-tokens";
+import type { ServiceTokenEnvironmentRef } from "@/lib/queries/service-tokens";
+import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
 import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
+import { Notice } from "@repo/ui/notice";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { Info, Lock } from "lucide-react";
 import { useId } from "react";
 import { useTranslations } from "next-intl";
+import { useHolderPhrase } from "./token-holders";
 import { PICKER_RULES } from "./token-vocab";
 import { RuleList, StagePill, TokenNotice } from "./token-parts";
 
@@ -45,6 +52,10 @@ export interface AutoApprovePickerProps {
 	noProjectChosen?: boolean;
 	/** An existing token: its scopes cannot change here, so "turn on Deploy" is not advice. */
 	editing?: boolean;
+	/** Who holds `org:manage_agents`, when the viewer does not: named in the notice. */
+	holders?: PermissionHolders | null;
+	/** An existing token's auto-approve environments, named: said when the viewer cannot change them. */
+	keeps?: readonly ServiceTokenEnvironmentRef[];
 }
 
 /** The hint under one environment row, rewritten for its current state. */
@@ -62,18 +73,37 @@ export function AutoApprovePicker({
 	canManageAgents,
 	noProjectChosen = false,
 	editing = false,
+	holders = null,
+	keeps = [],
 }: AutoApprovePickerProps) {
 	const t = useTranslations("settings.tokens");
 	const baseId = useId();
+	const phrase = useHolderPhrase(holders);
 	const hintId = `${baseId}-hint`;
 	const noticeId = `${baseId}-notice`;
-	const locked = !canManageAgents || !canDeploy;
+	const locked = !canDeploy;
 	const chosen = new Set(value);
 
 	/** Ticks or unticks one environment. */
 	const toggle = (id: string, next: boolean) => {
 		onChange(next ? [...value.filter((v) => v !== id), id] : value.filter((v) => v !== id));
 	};
+
+	if (!canManageAgents) {
+		return (
+			<fieldset className="grid min-w-0 gap-2" aria-describedby={noticeId} data-locked>
+				<legend className="mb-1 text-ui-sm font-medium text-text-primary">{t("picker.legend")}</legend>
+				<div id={noticeId}>
+					<Notice>{phrase ? t("picker.noManageNamed", phrase) : t("picker.noManage")}</Notice>
+				</div>
+				<p className="text-ui-sm text-text-secondary">
+					{keeps.length > 0
+						? t("picker.keeps", { envs: keeps.map((env) => `${env.projectName} / ${env.name}`).join(", ") })
+						: t("picker.allWait")}
+				</p>
+			</fieldset>
+		);
+	}
 
 	return (
 		<fieldset
@@ -86,11 +116,7 @@ export function AutoApprovePicker({
 				{t("picker.hint")}
 			</p>
 
-			{!canManageAgents ? (
-				<TokenNotice id={noticeId} icon={<Lock />} title={t("picker.noManageTitle")}>
-					{t("picker.noManageBody")}
-				</TokenNotice>
-			) : !canDeploy ? (
+			{!canDeploy ? (
 				<TokenNotice id={noticeId} icon={<Info />} title={t("picker.needsDeployTitle")}>
 					{editing ? t("picker.needsDeployEditing") : t("picker.needsDeployCreating")}
 				</TokenNotice>
