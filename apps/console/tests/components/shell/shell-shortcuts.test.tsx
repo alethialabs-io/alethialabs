@@ -16,6 +16,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SwitcherEnv } from "@/app/server/actions/resolve";
 
 const { push, syncEnvironment } = vi.hoisted(() => ({
 	push: vi.fn(),
@@ -54,8 +55,8 @@ const { useCommandPalette } = await import("@/lib/stores/use-command-palette");
 const { orpc } = await import("@/lib/rpc/client");
 
 /** One environment row, as the `[project]` layout's prefetch hydrates it. */
-function env(id: string, name: string, isDefault: boolean) {
-	return { id, project_id: "proj_1", name, stage: name, is_default: isDefault };
+function env(id: string, name: string, isDefault: boolean): SwitcherEnv {
+	return { id, project_id: "proj_1", name, stage: name, is_default: isDefault, fabric_id: null, placement_mode: "dedicated" };
 }
 
 /** Renders the switcher over the given environments, with a field and a button beside it. */

@@ -1320,6 +1320,8 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						requiresProvider: true,
 						capabilityAxis: "database",
 						options: dbVersionOptions,
+						// Said in the box: with no version pinned it read as an empty, dead select (#10761 look).
+						placeholder: "Template default",
 						description: "Pin an exact engine version. Empty tracks the template's default.",
 					},
 					{
@@ -1342,7 +1344,9 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						capabilityAxis: "db_instance_class",
 						options: dbInstanceClassOptions,
 						description:
-							"A concrete provider SKU (db.r6g.large · db-custom-2-7680 · GP_Gen5_2). Overrides the portable capacity above — and gives up portability.",
+							// No example SKUs: one cloud's names under another cloud's node is a field
+							// that is not for that cloud (#10761 look); the list is this account's own.
+							"An exact instance size from this cloud's list. Overrides the portable capacity above — and gives up portability.",
 						// Serverless capacity is the portable path; this is the escape hatch. Meaningless
 						// for the in-cluster CloudNativePG path.
 						visibleWhen: (_c, { provider }) => provider !== "hetzner",
@@ -2079,7 +2083,8 @@ function baseKindConfig(kind: NodeKind): KindConfig | undefined {
 
 /**
  * Look up a kind's config schema, plus — when the node's cloud is known — the GENERATED section
- * carrying every template variable that component can still set on that cloud.
+ * ("AWS settings") carrying the template variables that component can still set on that cloud and
+ * that can be shown truthfully (`template-knobs-section.ts` says which are hidden and why).
  *
  * The two halves are deliberately additive rather than merged. The hand-written Advanced fields stay
  * exactly as they are: they are the knobs the console models as real columns with real option lists,
@@ -2090,10 +2095,10 @@ function baseKindConfig(kind: NodeKind): KindConfig | undefined {
  * `rds_engine_version`, is `typed: true` in the manifest.)
  *
  * `provider` is OPTIONAL: with nothing passed this returns the hand-written object ITSELF, unchanged
- * and identical, and the Advanced section is absent. The inspector (`node-subject.tsx`) and the
+ * and identical, and the generated section is absent. The inspector (`node-subject.tsx`) and the
  * environment settings card (`env-settings-card.tsx`) both pass the node's cloud, so the section
  * renders there (until they did, no caller passed one and 142 settable knobs on the four beta
- * clouds were unreachable). A caller that asks by kind alone gets no Advanced section, so a new
+ * clouds were unreachable). A caller that asks by kind alone gets no generated section, so a new
  * Settings surface must pass the cloud too.
  */
 export function getKindConfig(
@@ -2112,7 +2117,12 @@ export function getKindConfig(
 			...base.sections,
 			{
 				id: "template-knobs",
-				title: "Advanced",
+				// Not "Advanced": the database and cache cards already have a hand-written section of
+				// that name, and two sections with one title read as one section shown twice. These are
+				// the settings THIS cloud's template exposes, so the title says whose they are. Merged
+				// into the hand-written one instead, the scope below would have to cover fields that
+				// apply on every cloud.
+				title: `${getProvider(provider).shortName} settings`,
 				tier: "advanced",
 				// Scoped to the cloud it was generated for, so a node that changes provider cannot keep
 				// showing the previous cloud's variables while the section is still mounted.

@@ -158,7 +158,7 @@ describe("console command searches have an accessible name", () => {
 		// What the `[project]` layout's prefetch hydrates for `/acme/shop`.
 		const client = new QueryClient();
 		client.setQueryData(orpc.workspace.environments.queryKey({ input: { project: "shop" } }), [
-			{ id: "env_1", project_id: "proj_1", name: "production", stage: "production", is_default: true },
+			{ id: "env_1", project_id: "proj_1", name: "production", stage: "production", is_default: true, fabric_id: null, placement_mode: "dedicated" },
 		]);
 		render(
 			<QueryClientProvider client={client}>
@@ -180,7 +180,7 @@ describe("console command searches have an accessible name", () => {
 		async function openEnvSwitcher(user: ReturnType<typeof userEvent.setup>) {
 			const client = new QueryClient();
 			client.setQueryData(orpc.workspace.environments.queryKey({ input: { project: "shop" } }), [
-				{ id: "env_1", project_id: "proj_1", name: "production", stage: "production", is_default: true },
+				{ id: "env_1", project_id: "proj_1", name: "production", stage: "production", is_default: true, fabric_id: null, placement_mode: "dedicated" },
 			]);
 			render(
 				<QueryClientProvider client={client}>

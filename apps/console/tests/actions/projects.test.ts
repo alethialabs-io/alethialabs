@@ -3894,6 +3894,8 @@ describe("getEnvConsistency", () => {
 		const at = new Date("2026-10-01T00:00:00Z");
 		return {
 			project_id: "p1",
+			fabric_id: null,
+			placement_mode: "dedicated",
 			status: "ACTIVE",
 			released_at: null,
 			byo_admission_enforce: false,
@@ -3999,15 +4001,17 @@ describe("addEnvironment", () => {
 	});
 
 	// SL ledger D17: the console used to take no placement, so every environment it added was
-	// `dedicated` — a whole new cluster. Now it is chosen, and saying nothing means a namespace on
-	// the cluster the project already has, as `alethia project env add` does.
+	// `dedicated` — a whole new cluster. Now it is chosen, and saying nothing means the placement that
+	// WORKS for the project: a namespace on the cluster it already has, else a cluster of its own.
+	const PRODUCTION_ON_FABRIC = { name: "production", is_default: true, fabric_id: "fabric-1", placement_mode: "dedicated" };
+
 	it("places on the default environment's cluster in its own namespace when no placement is given", async () => {
 		let envReads = 0;
 		const { valuesSpy } = setupDb({
 			select: new Map<unknown, RowsResolver>([
 				[projects, [{ org_id: "org-1" }]],
-				// "is the name taken?" → no; then the default environment's Fabric.
-				[projectEnvironments, () => (++envReads === 1 ? [] : [{ fabric_id: "fabric-1" }])],
+				// "is the name taken?" → no; then the project's environments, for the host cluster.
+				[projectEnvironments, () => (++envReads === 1 ? [] : [PRODUCTION_ON_FABRIC])],
 			]),
 			insert: new Map([[projectEnvironments, [{ id: "env-2", name: "qa" }]]]),
 		});
@@ -4020,48 +4024,55 @@ describe("addEnvironment", () => {
 		});
 	});
 
-	it("falls back to the project's earliest Fabric when the default environment has none", async () => {
+	// The real-data look (#10761): every seeded project's environments were `dedicated` with no
+	// Fabric, and the namespace default was refused on all of them.
+	it("gives a project with no cluster to share a cluster of its own when no placement is given", async () => {
+		let envReads = 0;
 		const { valuesSpy } = setupDb({
 			select: new Map<unknown, RowsResolver>([
 				[projects, [{ org_id: "org-1" }]],
-				[projectEnvironments, []],
-				[projectFabrics, [{ id: "fabric-0" }]],
+				[projectEnvironments, () => (++envReads === 1 ? [] : [{ ...PRODUCTION_ON_FABRIC, fabric_id: null }])],
 			]),
 			insert: new Map([[projectEnvironments, [{ id: "env-2", name: "qa" }]]]),
 		});
-		await addEnvironment("p1", { name: "qa", stage: "development", placement: "namespace" });
+		await expect(addEnvironment("p1", { name: "qa", stage: "development" })).resolves.toMatchObject({ ok: true });
+		expect(vi.mocked(claimPlacementNamespace)).not.toHaveBeenCalled();
 		expect(valuesFor(valuesSpy, projectEnvironments)).toMatchObject({
-			fabric_id: "fabric-0",
-			placement_mode: "namespace",
+			fabric_id: null,
+			placement_mode: "dedicated",
 		});
 	});
 
-	it("refuses a namespace placement on a project with no cluster, saying what to choose, and inserts nothing", async () => {
+	it("refuses an explicit namespace placement on a project with no cluster, about Runs on, and inserts nothing", async () => {
+		let envReads = 0;
 		const { insertSpy } = setupDb({
 			select: new Map<unknown, RowsResolver>([
 				[projects, [{ org_id: "org-1" }]],
-				[projectEnvironments, []],
-				[projectFabrics, []],
+				[projectEnvironments, () => (++envReads === 1 ? [] : [{ ...PRODUCTION_ON_FABRIC, fabric_id: null }])],
 			]),
 		});
-		await expect(addEnvironment("p1", { name: "qa", stage: "development" })).resolves.toEqual({
+		await expect(
+			addEnvironment("p1", { name: "qa", stage: "development", placement: "namespace" }),
+		).resolves.toEqual({
 			ok: false,
-			error: 'This project has no cluster to share yet. Choose "Its own cluster" for this environment.',
+			field: "placement",
+			error: "This project has no shared cluster yet, so a namespace has nowhere to run. Choose \u201cIts own cluster\u201d.",
 		});
 		expect(insertSpy).not.toHaveBeenCalled();
 	});
 
 	it("refuses a namespace the shared cluster already uses, with the claim's sentence, and inserts nothing", async () => {
 		vi.mocked(claimPlacementNamespace).mockResolvedValueOnce("Namespace “qa” is already used.");
+		let envReads = 0;
 		const { insertSpy } = setupDb({
 			select: new Map<unknown, RowsResolver>([
 				[projects, [{ org_id: "org-1" }]],
-				[projectEnvironments, () => []],
-				[projectFabrics, [{ id: "fabric-1" }]],
+				[projectEnvironments, () => (++envReads === 1 ? [] : [PRODUCTION_ON_FABRIC])],
 			]),
 		});
 		await expect(addEnvironment("p1", { name: "qa", stage: "development" })).resolves.toEqual({
 			ok: false,
+			field: "placement",
 			error: "Namespace “qa” is already used.",
 		});
 		expect(insertSpy).not.toHaveBeenCalled();
@@ -4120,10 +4131,7 @@ describe("addEnvironment", () => {
 			}),
 		});
 		setupDb({
-			select: new Map<unknown, RowsResolver>([
-				[projects, [{ org_id: "org-1" }]],
-				[projectFabrics, [{ id: "fabric-1" }]],
-			]),
+			select: new Map([[projects, [{ org_id: "org-1" }]]]),
 			insert: new Map<unknown, RowsResolver>([
 				[
 					projectEnvironments,
@@ -4143,10 +4151,7 @@ describe("addEnvironment", () => {
 
 	it("still THROWS a failure the user cannot fix (an unrelated driver error is not advice)", async () => {
 		setupDb({
-			select: new Map<unknown, RowsResolver>([
-				[projects, [{ org_id: "org-1" }]],
-				[projectFabrics, [{ id: "fabric-1" }]],
-			]),
+			select: new Map([[projects, [{ org_id: "org-1" }]]]),
 			insert: new Map<unknown, RowsResolver>([
 				[
 					projectEnvironments,
@@ -4623,10 +4628,9 @@ describe("a credential in provider_config is refused at the write (#5565)", () =
 		const { valuesSpy } = setupDb({
 			select: new Map<unknown, RowsResolver>([
 				[projects, [{ id: "p1", org_id: "org-1", project_name: "Shop", region: "us-east-1", iac_version: "1.11.4", cloud_identity_id: null }]],
-				// getProject's env list, then the base env, then "is the new name taken?" → no.
-				[projectEnvironments, () => (++envCall >= 3 ? [] : [envRow])],
-				// The duplicate is placed (namespace, the default) on the project's cluster.
-				[projectFabrics, [{ id: "fabric-1" }]],
+				// getProject's env list, then the base env, then "is the new name taken?" → no; every other
+				// read (the host cluster for the placement) sees the base, on its own cluster's Fabric.
+				[projectEnvironments, () => (++envCall === 3 ? [] : [{ ...envRow, fabric_id: "fabric-1", placement_mode: "dedicated" }])],
 				[
 					projectSecrets,
 					[

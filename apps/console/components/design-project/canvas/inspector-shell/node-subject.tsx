@@ -140,8 +140,8 @@ export function NodeSubject({ node }: { node: CanvasNode }) {
 		() => effectiveProvider(designNodes, node.id, identities),
 		[designNodes, node.id, identities],
 	);
-	// The node's cloud is passed so the generated Advanced section (every template variable this
-	// component can still set on that cloud) is part of Settings. Asked by kind alone, it never was.
+	// The node's cloud is passed so the generated "<cloud> settings" section (the template variables
+	// this component can still set on that cloud) is part of Settings. Asked by kind alone, it never was.
 	const schema = useMemo(() => getKindConfig(node.data.kind, provider), [node.data.kind, provider]);
 	const core = useMemo(() => coreIdentity(designNodes), [designNodes]);
 	const service = nodeOfKind(node, "service");

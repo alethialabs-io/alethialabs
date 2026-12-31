@@ -47,8 +47,19 @@ let client: QueryClient;
 
 const TAKEN = 'This project already has an environment named "staging". Choose another name.';
 
-/** Renders the open dialog over one existing (default) environment. */
-function renderIt(onCreated = vi.fn()) {
+/** The default environment, on its own cluster (the Fabric Create project gives it). */
+const PRODUCTION: SwitcherEnv = {
+	id: "env-1",
+	project_id: "p1",
+	name: "production",
+	is_default: true,
+	stage: "production",
+	fabric_id: "fabric-1",
+	placement_mode: "dedicated",
+};
+
+/** Renders the open dialog over `envs` — by default one existing (default) environment with a cluster. */
+function renderIt(onCreated = vi.fn(), envs: SwitcherEnv[] = [PRODUCTION]) {
 	const onOpenChange = vi.fn();
 	render(
 		<QueryClientProvider client={client}>
@@ -56,7 +67,7 @@ function renderIt(onCreated = vi.fn()) {
 				open
 				onOpenChange={onOpenChange}
 				projectId="p1"
-				envs={[{ id: "env-1", project_id: "p1", name: "production", is_default: true, stage: "production" }]}
+				envs={envs}
 				onCreated={onCreated}
 			/>
 		</QueryClientProvider>,
@@ -81,8 +92,10 @@ describe("NewEnvironmentDialog — a refused name", () => {
 
 		const alert = await screen.findByRole("alert");
 		expect(alert).toHaveTextContent(TAKEN);
+		// The server's refusal is a problem notice in the error tier, not plain ink (the look, #10761).
+		expect(alert).toHaveAttribute("data-tone", "problem");
 		expect(field).toHaveAttribute("aria-invalid", "true");
-		expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
+		expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(alert.closest("[id]")?.id);
 		expect(duplicateEnvironment).toHaveBeenCalledWith("p1", "env-1", "Staging", "namespace");
 		expect(toastError).not.toHaveBeenCalled();
 		expect(onCreated).not.toHaveBeenCalled();
@@ -202,10 +215,59 @@ describe("NewEnvironmentDialog — a form", () => {
 
 	it("asks where the environment runs, and defaults to a namespace on the existing cluster", () => {
 		renderIt();
-		const placement = screen.getByRole("combobox", { name: "Runs on" });
-		expect(placement).toHaveTextContent("A namespace on the project's cluster");
-		// Names the cluster it shares, by the environment that already runs on it.
-		expect(screen.getByText(/Shares the cluster the production environment runs on/)).toBeInTheDocument();
+		expect(screen.getByRole("radiogroup", { name: "Runs on" })).toBeInTheDocument();
+		const namespace = screen.getByRole("radio", { name: /A namespace on the project's cluster/ });
+		expect(namespace).toHaveAttribute("aria-checked", "true");
+		expect(namespace).not.toHaveAttribute("aria-disabled");
+		// Names the cluster it shares, by the environment that owns it.
+		expect(namespace).toHaveTextContent(/Shares the cluster the production environment runs on/);
+	});
+
+	// The look found the namespace default refused on every project whose environments were all
+	// added as their own clusters (no Fabric): the dialog defaulted to it and promised a shared cluster.
+	it("with no cluster to share, defaults to its own cluster and says why a namespace is unavailable", async () => {
+		addEnvironment.mockResolvedValue({ ok: true, environment: { id: "env-2", name: "qa" } });
+		const user = userEvent.setup();
+		renderIt(vi.fn(), [{ ...PRODUCTION, fabric_id: null }]);
+
+		const own = screen.getByRole("radio", { name: /Its own cluster/ });
+		const namespace = screen.getByRole("radio", { name: /A namespace on the project's cluster/ });
+		expect(own).toHaveAttribute("aria-checked", "true");
+		expect(namespace).toHaveAttribute("aria-disabled", "true");
+		expect(namespace).toHaveTextContent("This project has no shared cluster yet, so a namespace has nowhere to run.");
+		expect(screen.getByRole("dialog")).not.toHaveTextContent(/Shares the cluster/);
+
+		await user.click(namespace);
+		expect(own).toHaveAttribute("aria-checked", "true");
+
+		await user.type(screen.getByLabelText("Environment name"), "qa");
+		await user.click(screen.getByRole("button", { name: /empty environment/i }));
+		await user.click(screen.getByRole("button", { name: "Create environment" }));
+		await vi.waitFor(() =>
+			expect(addEnvironment).toHaveBeenCalledWith("p1", { name: "qa", stage: "development", placement: "dedicated" }),
+		);
+	});
+
+	it("puts a placement refusal under Runs on as a problem notice, not under the name", async () => {
+		const reserved = "Namespace \u201cargocd\u201d is reserved on the host cluster: Argo CD runs there.";
+		duplicateEnvironment.mockResolvedValue({ ok: false, error: reserved, field: "placement" });
+		const user = userEvent.setup();
+		renderIt();
+
+		const field = screen.getByLabelText("Environment name");
+		await user.type(field, "argocd");
+		await user.click(screen.getByRole("button", { name: "Create environment" }));
+
+		const alert = await screen.findByRole("alert");
+		expect(alert).toHaveTextContent(reserved);
+		expect(alert).toHaveAttribute("data-slot", "notice");
+		expect(alert).toHaveAttribute("data-tone", "problem");
+		expect(field).toHaveAttribute("aria-invalid", "false");
+	});
+
+	it("never suggests a name the project already uses", () => {
+		renderIt(vi.fn(), [PRODUCTION, { ...PRODUCTION, id: "env-2", name: "staging", is_default: false }]);
+		expect(screen.getByLabelText("Environment name")).toHaveAttribute("placeholder", "qa");
 	});
 
 	it("closes itself once the environment is created", async () => {
@@ -228,8 +290,8 @@ describe("NewEnvironmentDialog — a form", () => {
 // #6459 — opening seeds the base from `defaultBaseId` (an env's Duplicate action).
 describe("NewEnvironmentDialog — the base an opening seeds", () => {
 	const ENVS: SwitcherEnv[] = [
-		{ id: "env-1", project_id: "p1", name: "production", is_default: true, stage: "production" },
-		{ id: "env-2", project_id: "p1", name: "staging", is_default: false, stage: "staging" },
+		PRODUCTION,
+		{ ...PRODUCTION, id: "env-2", name: "staging", is_default: false, stage: "staging" },
 	];
 
 	/** The dialog over two environments, open or not, duplicating `defaultBaseId` when given. */
