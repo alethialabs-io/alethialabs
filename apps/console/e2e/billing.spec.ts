@@ -207,9 +207,14 @@ test.describe("Billing — plan-state coherence", () => {
 		await expect(page.getByRole("heading", { name: "Current plan" })).toBeVisible({ timeout: 30_000 });
 		await expect(page.getByText("Hobby", { exact: true }).first()).toBeVisible();
 		await expect(page.getByText("Canceled", { exact: true })).toHaveCount(0);
+		// The way to Pro (billing Δ2, org-settings design 2026-12-31): "Start Pro" while Pro is on sale
+		// on this deployment, else the one sentence saying when it will be — never both, never neither.
 		await expect(
-			page.getByRole("button", { name: /upgrade to pro/i }),
+			page
+				.getByRole("button", { name: "Start Pro" })
+				.or(page.getByText(/^Pro (isn't on sale yet|is available from .+)\.$/)),
 		).toBeVisible();
+		await expect(page.getByTestId("billing-period-row")).toHaveCount(0);
 		await expect(page.getByText(/next charge/i)).toHaveCount(0);
 		await expect(page.getByText(/Renews/)).toHaveCount(0);
 	});
@@ -227,7 +232,9 @@ test.describe("Billing — plan-state coherence", () => {
 		await page.goto(`/${orgSlug}/~/settings/billing`);
 
 		await expect(page.getByText("Active", { exact: true })).toBeVisible();
-		await expect(page.getByText(/Renews/)).toBeVisible();
+		// The period row (billing Δ3): "Next charge" with the amount, or "Renews" where no amount can
+		// be stated — either way the renewal date is on the card.
+		await expect(page.getByTestId("billing-period-row")).toContainText(/^(Next charge|Renews)/);
 		await expect(page.getByText("Canceled", { exact: true })).toHaveCount(0);
 		await expect(page.getByText(/Cancels/)).toHaveCount(0);
 	});

@@ -7,6 +7,7 @@ import { CheckoutOutcomeNotice } from "@/components/billing/checkout-outcome-not
 import { WithdrawalSection } from "@/components/billing/withdrawal-section";
 import { BillingPanel } from "@/components/settings/billing/billing-panel";
 import { RECENT_INVOICES_INPUT } from "@/components/settings/billing/invoices-filters";
+import { hasSubscription } from "@/components/settings/billing/plan-card-model";
 import { getQueryClient } from "@/lib/query/client";
 import { StreamedHydrationBoundary } from "@/lib/query/streamed-hydration-boundary";
 import { dehydrateStreamed } from "@/lib/query/streamed-reads";
@@ -21,8 +22,9 @@ export async function generateMetadata() {
 
 /**
  * Billing & subscription: current plan (with the AI tier as one row — the AI card, its meters and
- * spend limits live on the Usage page, #6133), payment methods, plan history, transactions,
- * invoices (#6127, ADR 0005 D1).
+ * spend limits live on the Usage page, #6133), payment methods, plan history, the newest invoices
+ * and guest passes (#6127, ADR 0005 D1). Every charge is listed once, on the Invoices page's
+ * Payments tab (org-settings design 2026-12-31, billing Δ7), so this route no longer reads them.
  *
  * Prefetches EXACTLY the reads the panel makes on first paint, in-process through the read router,
  * and hands the dehydrated cache to the client — the page used to render `<BillingPanel />` bare
@@ -60,16 +62,11 @@ export default async function BillingPage() {
 		// The Enterprise card, the contract section and the Talk to sales prefill (#8255).
 		void queryClient.prefetchQuery(rpc.billing.enterprise.queryOptions());
 		if (admin) void queryClient.prefetchQuery(rpc.billing.planHistory.queryOptions());
+		// Whether Pro is on sale decides the foot of a card with no subscription (Δ2): Start Pro, or
+		// the sentence saying when. Read for a billing admin whose org has no live subscription.
+		if (admin && !hasSubscription(summary.state)) void queryClient.prefetchQuery(rpc.billing.salesOpen.queryOptions());
 		if (customer) {
 			void queryClient.prefetchQuery(rpc.billing.paymentMethods.queryOptions());
-			// The ledger's FIRST page, under the infinite key `useKeysetList` reads (#7493).
-			void queryClient.prefetchInfiniteQuery(
-				rpc.billing.transactions.infiniteOptions({
-					input: (cursor: string | null) => (cursor === null ? {} : { cursor }),
-					initialPageParam: null,
-					getNextPageParam: (last) => last.nextCursor,
-				}),
-			);
 			void queryClient.prefetchQuery(
 				rpc.billing.invoices.queryOptions({ input: RECENT_INVOICES_INPUT }),
 			);

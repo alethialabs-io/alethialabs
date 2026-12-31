@@ -138,10 +138,15 @@ describe("BillingPanel", () => {
 		expect(await screen.findByText(/No saved cards/)).toBeInTheDocument();
 	});
 
+	// Δ8 (org-settings design 2026-12-31): the plan, and one sentence above it naming who can act.
 	it("a member without the billing permission gets one note, and the admin reads are never made", async () => {
 		reads.summary.mockResolvedValue(summary({ canManageBilling: false }));
 		renderWithReads(<BillingPanel />);
-		expect(await screen.findByText("Billing admins only")).toBeInTheDocument();
+		const note = await screen.findByTestId("billing-read-only");
+		expect(within(note).getByText("You can see the plan but not change it.")).toBeInTheDocument();
+		expect(within(note).getByText(/Manage billing permission, which owners have/)).toBeInTheDocument();
+		expect(screen.queryByText("Billing admins only")).toBeNull();
+		expect(screen.queryByText("Guest passes")).toBeNull();
 		expect(screen.queryByText("Payment methods")).toBeNull();
 		expect(screen.queryByText("Plan history")).toBeNull();
 		expect(reads.paymentMethods).not.toHaveBeenCalled();
@@ -219,44 +224,121 @@ describe("BillingPanel", () => {
 		await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No active subscription."));
 	});
 
-	// CON-L3, R6 F-03: changing the plan is the billing permission's. A viewer without it sees the
-	// control disabled WITH the reason, never an enabled button the server then refuses.
-	it("a viewer without the billing permission sees Cancel plan disabled with the reason", async () => {
+	// Δ8 replaces CON-L3 R6 F-03's disabled-with-reason controls: a viewer without the billing
+	// permission sees the plan card with no foot at all, and the notice above it says why. The write
+	// stays the permission's on the server either way.
+	it("a viewer without the billing permission sees the plan with no buttons", async () => {
 		reads.summary.mockResolvedValue(summary({ canManageBilling: false }));
 		renderWithReads(<BillingPanel />);
-		const cancel = await screen.findByRole("button", { name: /cancel plan/i });
-		expect(cancel).toBeDisabled();
-		expect(cancel).toHaveAccessibleDescription(/doesn't allow this/i);
-		fireEvent.click(cancel);
-		expect(screen.queryByRole("button", { name: /confirm cancellation/i })).toBeNull();
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(await within(card).findByText("Next charge")).toBeInTheDocument();
+		expect(within(card).queryByRole("button")).toBeNull();
 		expect(cancelPlan).not.toHaveBeenCalled();
 	});
 
-	it("a viewer without the billing permission sees Upgrade to Pro disabled with the reason", async () => {
+	it("a Hobby viewer without the billing permission is offered no purchase", async () => {
 		reads.summary.mockResolvedValue(
 			summary({ plan: "community", status: "none", state: "none", canManageBilling: false }),
 		);
 		renderWithReads(<BillingPanel />);
-		const upgrade = await screen.findByRole("button", { name: /upgrade to pro/i });
-		expect(upgrade).toBeDisabled();
-		expect(upgrade).toHaveAccessibleDescription(/doesn't allow this/i);
+		await screen.findByTestId("billing-read-only");
+		expect(screen.queryByRole("button", { name: /start pro/i })).toBeNull();
+		expect(screen.queryByRole("button", { name: /upgrade to pro/i })).toBeNull();
+		expect(reads.salesOpen).not.toHaveBeenCalled();
 	});
 
-	// #8278: a canceled org reads as Hobby. The plan card offers "Upgrade to Pro", and the Guest
-	// passes empty state under it used to offer the same button again — two buttons with one name,
-	// which failed the release gate's `getByRole` once the page streamed (#8225). One offer per page.
-	it("a canceled (Hobby) org is offered Upgrade to Pro once, on the plan card", async () => {
+	// #8278: a canceled org reads as Hobby, offered Pro ONCE. Δ10: an org that cannot give guest
+	// passes has no Guest passes section at all — the old empty state said "Guest passes come with Pro
+	// and Enterprise", which read as wrong to a granted Enterprise org and repeated the upsell.
+	it("a canceled (Hobby) org is offered Start Pro once, and has no Guest passes section", async () => {
 		openUpgrade.mockReset();
 		reads.summary.mockResolvedValue(
 			summary({ plan: "community", status: "canceled", state: "canceled", currentPeriodEnd: null, unitAmount: null }),
 		);
 		renderWithReads(<BillingPanel />);
-		// The guest-pass reads have answered: the empty state is up, with its explanation.
-		expect(await screen.findByText("Guest passes come with Pro and Enterprise")).toBeInTheDocument();
-		const upgrades = screen.getAllByRole("button", { name: /upgrade to pro/i });
-		expect(upgrades).toHaveLength(1);
-		fireEvent.click(upgrades[0]);
+		const start = await screen.findByRole("button", { name: "Start Pro" });
+		expect(screen.getAllByRole("button", { name: /start pro|upgrade to pro/i })).toHaveLength(1);
+		await waitFor(() => expect(reads.passAllowance).toHaveBeenCalled());
+		expect(screen.queryByText("Guest passes")).toBeNull();
+		expect(screen.queryByText(/Guest passes come with/)).toBeNull();
+		fireEvent.click(start);
 		expect(openUpgrade).toHaveBeenCalledTimes(1);
+	});
+
+	// Δ2: before Pro is on sale a Hobby card says so in one sentence, instead of a button that leads
+	// to "not on sale". The sentence is the launch state's: no date is announced in this repository.
+	it("a Hobby org while nothing is on sale sees one sentence and no button", async () => {
+		reads.salesOpen.mockResolvedValue({ open: false, currency: "eur", currencyLocked: false });
+		reads.summary.mockResolvedValue(
+			summary({ plan: "community", status: "none", state: "none", currentPeriodEnd: null, unitAmount: null }),
+		);
+		renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(await within(card).findByText("Pro isn't on sale yet.")).toBeInTheDocument();
+		expect(within(card).queryByRole("button")).toBeNull();
+	});
+
+	// Δ1: granted Enterprise (no contract, no subscription) says what it has and offers the paid plans.
+	it("a granted Enterprise org reads as granted, and Change to a paid plan offers both plans", async () => {
+		reads.enterprise.mockResolvedValue({
+			hosted: true,
+			standing: { kind: "none" },
+			canManageBilling: true,
+			orgName: "Acme Cloud",
+			requester: { email: "dana@acme.test", name: "Dana", emailVerified: true },
+		});
+		reads.salesOpen.mockResolvedValue({ open: false, currency: "eur", currencyLocked: false });
+		reads.summary.mockResolvedValue(
+			summary({ plan: "enterprise", status: "none", state: "none", currentPeriodEnd: null, unitAmount: null, seats: null }),
+		);
+		renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(await within(card).findByText("Granted · no contract")).toBeInTheDocument();
+		expect(within(card).getByText(/Every Enterprise feature is on/)).toBeInTheDocument();
+		expect(within(card).getByText("20,000 runner minutes a month")).toBeInTheDocument();
+		expect(within(card).queryByText("Let's talk")).toBeNull();
+		expect(within(card).queryByRole("button", { name: /upgrade to pro/i })).toBeNull();
+		fireEvent.click(within(card).getByRole("button", { name: "Change to a paid plan" }));
+		const dialog = await screen.findByRole("dialog", { name: "Change Acme Cloud to a paid plan" });
+		expect(within(dialog).getByRole("radio", { name: /Enterprise, under a contract/ })).toBeChecked();
+		// Nothing is on sale: Pro is there, disabled, saying when.
+		expect(within(dialog).getByRole("radio", { name: /Pro ·/ })).toBeDisabled();
+		expect(within(dialog).getByText("Pro isn't on sale yet.")).toBeInTheDocument();
+		expect(within(dialog).getByRole("button", { name: "Request the order form" })).toBeInTheDocument();
+	});
+
+	// Δ3: one figure, then one row per fact. The trial and the cancel each change the period row.
+	it("a paid card shows the figure once, the seats row, and the next charge with its date", async () => {
+		reads.summary.mockResolvedValue(summary({ provider: "paddle", seats: 2, unitAmount: money(1800, "eur") }));
+		const { container } = renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(container.textContent).toMatch(/€36\.00\/mo/);
+		expect(within(card).getByText("2 seats × €18.00 · excl. VAT")).toBeInTheDocument();
+		expect(within(card).getByText("2 paid seats. Viewers are free.")).toBeInTheDocument();
+		expect(within(card).getByRole("link", { name: /members/i })).toHaveAttribute("href", "/acme/~/settings/members");
+		expect(within(card).getByText(/500 runner minutes a month included, then €0\.011 a minute/)).toBeInTheDocument();
+		const period = within(card).getByTestId("billing-period-row");
+		expect(within(period).getByText("Next charge")).toBeInTheDocument();
+		expect(period.textContent).toMatch(/€36\.00 on /);
+		// Each fact once: no "Renews", no "Monthly", no second next-charge line.
+		expect(within(card).queryByText(/^Renews/)).toBeNull();
+		expect(within(card).queryByText("Monthly")).toBeNull();
+	});
+
+	it("a trialing card says Free until, and a canceling card says Ends", async () => {
+		reads.summary.mockResolvedValue(summary({ status: "trialing", state: "trialing" }));
+		const first = renderWithReads(<BillingPanel />);
+		const trial = await screen.findByTestId("billing-period-row");
+		expect(within(trial).getByText("Free until")).toBeInTheDocument();
+		expect(trial.textContent).toMatch(/Nothing is charged before then\./);
+		first.unmount();
+
+		reads.summary.mockResolvedValue(summary({ status: "active", state: "canceling", cancelAtPeriodEnd: true }));
+		renderWithReads(<BillingPanel />);
+		const ends = await screen.findByTestId("billing-period-row");
+		expect(within(ends).getByText("Ends")).toBeInTheDocument();
+		expect(ends.textContent).toMatch(/moves to Hobby/);
+		expect(screen.getByRole("button", { name: "Resume plan" })).toBeInTheDocument();
 	});
 
 	it("a billing admin's plan controls are live", async () => {
@@ -334,22 +416,21 @@ describe("BillingPanel", () => {
 	});
 
 	// 2026-12-01: a Paddle Pro billed €15.00 net showed "$20.00/mo · $20.00/seat". The card renders
-	// the summary's Money as given — its currency, with the net-of-tax note.
-	it("a EUR subscription's card reads in euros, net of VAT", async () => {
+	// the summary's Money as given — its currency, with the net-of-tax note. Δ4 (founder question 1,
+	// recommended option): the EU consumer's VAT-inclusive price is the pricing page's and checkout's,
+	// not this org's own card.
+	it("a EUR subscription's card reads in euros, net of VAT, with no consumer price line", async () => {
 		reads.summary.mockResolvedValue(summary({ provider: "paddle", seats: 1, unitAmount: money(1500, "eur") }));
 		const { container } = renderWithReads(<BillingPanel />);
-		expect(await screen.findByText("excl. VAT")).toBeInTheDocument();
-		// Beside the net price, the price an EU consumer pays with Bulgarian VAT (explainer #15).
-		expect(screen.getByText("€18.00 incl. 20% VAT for EU consumers")).toBeInTheDocument();
-		expect(container.textContent).toMatch(/€15\.00\/seat · 1 seat/);
-		expect(container.textContent).not.toMatch(/\$20\.00\/seat/);
+		expect(await screen.findByText("1 seat × €15.00 · excl. VAT")).toBeInTheDocument();
+		expect(screen.queryByText(/incl\. 20% VAT for EU consumers/)).toBeNull();
+		expect(container.textContent).not.toMatch(/\$20\.00/);
 	});
 
 	it("a USD subscription's card reads in dollars, net of tax", async () => {
 		reads.summary.mockResolvedValue(summary({ seats: 1 }));
-		const { container } = renderWithReads(<BillingPanel />);
-		expect(await screen.findByText("excl. tax")).toBeInTheDocument();
-		expect(container.textContent).toMatch(/\$20\.00\/seat · 1 seat/);
+		renderWithReads(<BillingPanel />);
+		expect(await screen.findByText("1 seat × $20.00 · excl. tax")).toBeInTheDocument();
 	});
 
 	// CON-PB2, R6 F-38: "see the docs" with no link. Since #6939 the License page is that place.
