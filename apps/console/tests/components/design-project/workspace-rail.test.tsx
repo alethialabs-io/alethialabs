@@ -210,6 +210,18 @@ describe("WorkspaceRail", () => {
 		expect(screen.getByText("chart subject web")).toBeInTheDocument();
 	});
 
+	it("docks against the board with a hairline gap, as the AI dock does, and pads by exactly that gap", () => {
+		// The rail is a dock: 2–3px from the board, not a floating card's 12px margin.
+		expect(RAIL_GAP).toBeGreaterThanOrEqual(2);
+		expect(RAIL_GAP).toBeLessThanOrEqual(3);
+		render(<WorkspaceRail projectId="p1" environmentId="e1" />, { wrapper: OnBoard });
+		show({ kind: "node", id: "database-orders" });
+		const region = screen.getByRole("complementary", { name: "Inspector" });
+		const inner = region.parentElement;
+		expect(inner).not.toBeNull();
+		expect(inner).toHaveStyle({ paddingLeft: `${RAIL_GAP}px`, width: `${RAIL_W + RAIL_GAP}px` });
+	});
+
 	it("has one width for every subject, and swaps the content in place", () => {
 		render(<WorkspaceRail projectId="p1" environmentId="e1" />, { wrapper: OnBoard });
 		const width = `${RAIL_W + RAIL_GAP}px`;
