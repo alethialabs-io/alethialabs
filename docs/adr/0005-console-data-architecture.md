@@ -116,6 +116,8 @@
   `emitAlertEventSafe` (`:207-303`) — `emitAlertEvent(orgId, eventKey, context)`
   (`lib/alerts/emit.ts:44`) is called from ~22 files over ~37 `system.*` keys. Cloud asset changes
   arrive at `POST /api/cloud-events/[provider]` (`app/api/cloud-events/[provider]/route.ts:44`).
+  (Since 2026-12-31 that endpoint is retired and answers 410 until each forwarder can authenticate
+  as one connection; the hourly inventory sweep is the only path.)
 - `PUT /api/runners/heartbeat` documents the one sharp edge of NOTIFY already: "pg_notify is dropped
   if the runner's SSE was disconnected at notify time" (`app/api/runners/heartbeat/route.ts:49`).
 

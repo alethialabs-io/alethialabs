@@ -97,10 +97,9 @@ describe("e2e seed credentials vs. identityWasConfigured", () => {
 	});
 
 	it("gives each provider its own verified account id", () => {
-		// `cloud_identities.verified_account_id` is how `app/api/cloud-events/[provider]` resolves an
-		// inbound event back to an identity, and `lib/cloud-providers/events/ingest.ts` names a
-		// cross-provider collision on it as a hazard. One AWS account number seeded under all seven
-		// providers IS that collision, standing in the fixtures.
+		// `cloud_identities.verified_account_id` names the cloud account a connection proved it can
+		// act in. One AWS account number seeded under all seven providers would make any lookup by it
+		// ambiguous across providers, standing in the fixtures.
 		const ids = SEED_PROVIDERS.map(seedAccountId).filter((id): id is string => id !== null);
 		expect(ids.length).toBeGreaterThan(0);
 		expect(new Set(ids).size).toBe(ids.length);
