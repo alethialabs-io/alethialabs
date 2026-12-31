@@ -61,11 +61,15 @@ vi.mock("@/lib/db", () => ({
 	getServiceDb: () => ({
 		select: () => ({
 			from: () => ({
-				// The member count awaits `where`; the Paddle mirror read goes on to order and limit.
+				// The member count awaits `where`; the Paddle mirror read goes on to order and limit; the
+				// viewer's own membership (`readCanRedeem`) limits with no order and finds no row.
 				where: () =>
 					Object.assign(Promise.resolve([{ n: 1 }]), {
 						orderBy: () => ({ limit: async () => state.transactions }),
+						limit: async () => [],
 					}),
+				// The seat holders (`readSeatHolders`) join the user table; none here.
+				innerJoin: () => ({ where: async () => [] }),
 			}),
 		}),
 	}),
