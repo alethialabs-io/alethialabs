@@ -33,7 +33,10 @@ name that is unique to each cluster it creates.
    become `one(<address>[*].id)`, and `module.rds_identifier[0].id` (in
    `aws_rds_cluster_instance.default`'s `identifier`) goes through the existence probe, falling back
    to `local.instance_identifier`. Each value is unchanged wherever the indexed instance exists.
-4. Every file: a header naming the source, its licence and this file.
+4. `versions.tf` is renamed `terraform.tf`, the name every other module under
+   `infra/templates/project` uses. A directory under `infra/` holding a `versions.tf` is an
+   operator stack to `scripts/check-tfvars-safety.mjs`, which a module is not.
+5. Every file: a header naming the source, its licence and this file.
 
 Nothing else changed. Resource and module addresses are upstream's, so a cluster created through the
 registry module plans no replacement through this copy. To move to a newer upstream version, copy its

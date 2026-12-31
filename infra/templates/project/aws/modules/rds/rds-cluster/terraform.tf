@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # From cloudposse/terraform-aws-rds-cluster v2.6.0 (03c1ad7f1a8d5c9fa3268913dfcc3fb2a5210391).
-# Unmodified; see README.md in this directory.
+# Upstream versions.tf, renamed (README.md in this directory); content unmodified.
 
 terraform {
   required_version = ">= 1.0.0"
