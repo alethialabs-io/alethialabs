@@ -438,11 +438,12 @@ function externalDnsConfigFileRequirements(config: {
  *
  * These ids are velero's own `BackupStorageLocation.spec.provider` values, not cloud names — the
  * distinction the catalog previously blurred and that made velero read as un-offerable on two
- * clouds. `aws` is the S3 plugin, and it speaks the S3 API to ANY store that does: Hetzner Object
- * Storage, Alibaba OSS, MinIO, Ceph. Upstream says so directly — "Velero's AWS Object Store plugin
- * uses Amazon's Go SDK to connect to the AWS S3 API. Some third-party storage providers also support
- * the S3 API" (velero.io/docs/v1.14/supported-providers). What that needs is an ENDPOINT, which is
- * why `s3Url` and `s3ForcePathStyle` are knobs below.
+ * clouds. `aws` is the S3 plugin, and it speaks the S3 API to any store that does. Upstream says so
+ * directly — "Velero's AWS Object Store plugin uses Amazon's Go SDK to connect to the AWS S3 API. Some
+ * third-party storage providers also support the S3 API" (velero.io/docs/v1.14/supported-providers).
+ * What that needs is an ENDPOINT, which is why `s3Url` and `s3ForcePathStyle` are knobs below — and
+ * since #10668 the only endpoint accepted is Hetzner Object Storage, the one named exception to the
+ * keyless rule (see HETZNER_S3_ENDPOINT).
  */
 /**
  * The marketplace Vault's in-cluster API root, and the Secret its bootstrap keeps state in.
@@ -486,12 +487,16 @@ const VELERO_PROVIDER_IDS = ["aws", "gcp", "azure"] as const;
 /** One velero object-store provider id. */
 export type VeleroProvider = (typeof VELERO_PROVIDER_IDS)[number];
 
-/** How one velero object-store provider is installed and described. */
+/** How one velero object-store provider is installed, described and authenticated. */
 interface VeleroProviderPlugin {
 	/** The choice's label in the configure form. */
 	label: string;
 	/** The plugin container image, copied into the velero pod by an init container. */
 	image: string;
+	/** The ServiceAccount annotation that binds velero's pods to the cloud's workload identity. */
+	saAnnotation: string;
+	/** What the identity IS on this cloud, in the words a user needs to go and find one. */
+	identityLabel: string;
 }
 
 /**
@@ -510,21 +515,131 @@ interface VeleroProviderPlugin {
  * (github.com/vmware-tanzu/velero-plugin-for-{aws,gcp,microsoft-azure} README). A bump of `version`
  * above must be re-checked against that table — an off-by-one major here is a plugin that loads and
  * then refuses every call.
+ *
+ * KEYLESS (#10668). Each plugin authenticates through its cloud's workload identity, bound by the
+ * ServiceAccount annotation below, and the chart's credentials Secret is switched OFF
+ * (`credentials.useSecret: false`). Verified per plugin at the pinned tag:
+ *
+ *   aws    IRSA — `eks.amazonaws.com/role-arn`. The plugin builds its client with the SDK v2 default
+ *          chain (`config.LoadDefaultConfig`, velero-plugin-for-aws v1.10.1 config.go), which
+ *          assumes the role from the web-identity token EKS injects. useSecret MUST be false here,
+ *          not merely unused: the same file BLANKS `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`
+ *          whenever `AWS_SHARED_CREDENTIALS_FILE` is set, and the chart sets that env var on every
+ *          pod whenever useSecret is true — so a mounted empty Secret silently disables IRSA.
+ *   gcp    GKE Workload Identity — `iam.gke.io/gcp-service-account`, `--no-secret`, and the GSA
+ *          email ALSO in the location's `serviceAccount` config (velero-plugin-for-gcp README,
+ *          "Option 3").
+ *   azure  Entra Workload ID — `azure.workload.identity/client-id` plus the pod label
+ *          `azure.workload.identity/use: "true"` (velero-plugin-for-microsoft-azure README,
+ *          "Option 3"), and the location's `useAAD: "true"` so velero authenticates to the storage
+ *          account with the identity instead of exchanging for an account key (velero v1.14.1
+ *          pkg/util/azure/storage.go `GetStorageAccountCredentials`).
  */
 const VELERO_PROVIDERS: Record<VeleroProvider, VeleroProviderPlugin> = {
 	aws: {
-		label: "S3 — AWS, or any S3-compatible store",
+		label: "S3 — AWS, or Hetzner Object Storage",
 		image: "velero/velero-plugin-for-aws:v1.10.1",
+		saAnnotation: "eks.amazonaws.com/role-arn",
+		identityLabel: "an IAM role ARN (IRSA)",
 	},
 	gcp: {
 		label: "Google Cloud Storage",
 		image: "velero/velero-plugin-for-gcp:v1.10.1",
+		saAnnotation: "iam.gke.io/gcp-service-account",
+		identityLabel: "a Google service-account email",
 	},
 	azure: {
 		label: "Azure Blob Storage",
 		image: "velero/velero-plugin-for-microsoft-azure:v1.10.1",
+		saAnnotation: "azure.workload.identity/client-id",
+		identityLabel: "a managed-identity client id",
 	},
 };
+
+/**
+ * The ServiceAccount velero's server AND node-agent pods run as (the chart gives the node-agent the
+ * server's account). Pinned rather than left to the chart's `<release>-server` default because it is
+ * the subject a customer's identity must trust — `system:serviceaccount:velero:velero-server` — and a
+ * subject derived from the release name moves whenever the release does.
+ */
+export const VELERO_ADDON_SA = "velero-server";
+
+/**
+ * Hetzner Object Storage's S3 endpoint: `https://<location>.your-objectstorage.com`.
+ *
+ * THE ONE EXCEPTION to keyless. Hetzner has no workload identity, so a velero backing up to Hetzner
+ * Object Storage needs an S3 key pair. It is the only S3-compatible endpoint the catalog accepts: an
+ * endpoint is where static keys would go, and the product names exactly one place where they may.
+ */
+const HETZNER_S3_ENDPOINT = /^https:\/\/[a-z0-9-]+\.your-objectstorage\.com\/?$/;
+
+/** True when `s3Url` is a Hetzner Object Storage endpoint — the named static-key exception. */
+export function isHetznerS3Endpoint(s3Url: string): boolean {
+	return HETZNER_S3_ENDPOINT.test(s3Url.trim());
+}
+
+/**
+ * The two secret fields that hold the Hetzner exception's key pair. Their keys ARE the environment
+ * variable names, on purpose: the runner seeds them into the add-on's Secret under these keys and the
+ * chart's `credentials.extraSecretRef` loads that Secret with `envFrom` into the server and the
+ * node-agent, where the S3 plugin's SDK default chain reads them. No file, no profile, nothing a
+ * pasted credentials file could smuggle in beyond the pair itself.
+ */
+export const VELERO_HETZNER_KEY_FIELDS = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"] as const;
+
+/**
+ * The key the RETIRED static credentials field was stored under (#10668). It is no longer a field,
+ * so a value an older configuration stored there is never stripped into the schema, never resolved,
+ * never fetched for a job and never seeded; the runner also removes the in-cluster Secret it left
+ * behind (packages/core/argocd/velero.go).
+ */
+export const VELERO_RETIRED_CREDENTIALS_KEY = "cloud";
+
+/**
+ * Why a velero configuration cannot work keylessly, or [] when it can (#10668). Read by the schema's
+ * superRefine, so the console and the CLI refuse the same combinations at configure time.
+ */
+export function veleroKeylessRequirements(c: {
+	provider: VeleroProvider;
+	bucket: string;
+	s3Url: string;
+	workloadIdentity: string;
+	azureStorageAccount: string;
+}): { path: string; message: string }[] {
+	const out: { path: string; message: string }[] = [];
+	if (c.s3Url.trim() !== "") {
+		if (c.provider !== "aws" || !isHetznerS3Endpoint(c.s3Url)) {
+			out.push({
+				path: "s3Url",
+				message:
+					"The only S3-compatible endpoint Velero accepts is Hetzner Object Storage " +
+					"(https://<location>.your-objectstorage.com) with the S3 plugin. Every other store must be " +
+					"reached through its cloud's workload identity, and an endpoint has none.",
+			});
+		}
+		return out;
+	}
+	if (c.bucket.trim() === "") return out;
+	const p = VELERO_PROVIDERS[c.provider];
+	if (c.workloadIdentity.trim() === "") {
+		out.push({
+			path: "workloadIdentity",
+			message:
+				`${c.provider === "aws" ? "AWS S3" : p.label} is reached through workload identity, with no stored key, so a "Workload identity" ` +
+				`is required — ${p.identityLabel}. It must be allowed to read and write the bucket and must trust ` +
+				`the ServiceAccount "${VELERO_ADDON_SA}" in the "velero" namespace.`,
+		});
+	}
+	if (c.provider === "azure" && c.azureStorageAccount.trim() === "") {
+		out.push({
+			path: "azureStorageAccount",
+			message:
+				"Azure Blob Storage needs the storage account that holds the backup container: velero " +
+				"refuses a backup location without one.",
+		});
+	}
+	return out;
+}
 
 /** How many random bytes back Harbor's data-encryption key — see `harborSecretKey`. */
 export const HARBOR_SECRET_KEY_BYTES = 12;
@@ -1171,36 +1286,57 @@ export const ADDON_CATALOG: AddOnDef[] = [
 		category: "backup",
 		icon: "Archive",
 		summary:
-			"Cluster backup + restore + migration to an object-store backup location — S3 (including S3-compatible stores), GCS or Azure Blob.",
+			"Cluster backup + restore + migration to an object-store backup location — S3, GCS or Azure Blob through workload identity, or Hetzner Object Storage.",
 		docsUrl: "https://velero.io/docs/latest/",
 		license: "Apache-2.0",
 		chartRepo: "https://vmware-tanzu.github.io/helm-charts",
 		chart: "velero",
 		version: "7.2.1",
 		namespace: "velero",
-		configSchema: z.object({
-			/** Object-store PLUGIN for the backup location — velero's own provider name, not a cloud. */
-			provider: z.enum(VELERO_PROVIDER_IDS).default("aws"),
-			/** Backup bucket name. Empty = no backup location configured (velero installs unconfigured). */
-			bucket: z.string().default(""),
-			/** Bucket region. Required by the S3 plugin; ignored by gcp. */
-			region: z.string().default(""),
-			/**
-			 * S3 endpoint URL for a NON-AWS S3-compatible store (Hetzner Object Storage, Alibaba OSS,
-			 * MinIO, Ceph). Empty = AWS's own endpoint. `provider: aws` only.
-			 */
-			s3Url: z.string().default(""),
-			/** Address buckets as `<endpoint>/<bucket>` rather than `<bucket>.<endpoint>`. */
-			s3ForcePathStyle: z.boolean().default(false),
-			/** Also back up file volumes (deploys the node-agent DaemonSet). */
-			deployNodeAgent: z.boolean().default(false),
-			/** Take cloud volume snapshots alongside object-store backups. */
-			snapshotsEnabled: z.boolean().default(true),
-			/** Provider credentials FILE contents (secret — the velero plugin's cloud file;
-			 * mounted from the runner-seeded Secret's `cloud` key, never inlined). */
-			cloud: z.string().default(""),
-		}),
-		// ── Three facts about this chart that the values below exist to honour ─────────────────
+		configSchema: z
+			.object({
+				/** Object-store PLUGIN for the backup location — velero's own provider name, not a cloud. */
+				provider: z.enum(VELERO_PROVIDER_IDS).default("aws"),
+				/** Backup bucket name. Empty = no backup location configured (velero installs unconfigured). */
+				bucket: z.string().default(""),
+				/** Bucket region. The S3 plugin's only; gcp and azure reject a `region` key in their
+				 * location config, so it is emitted for `aws` alone. */
+				region: z.string().default(""),
+				/**
+				 * Hetzner Object Storage's S3 endpoint — the ONE S3-compatible store accepted, because it
+				 * is the one named static-key exception (#10668). Empty = AWS's own endpoint. `aws` only.
+				 */
+				s3Url: z.string().default(""),
+				/** Address buckets as `<endpoint>/<bucket>` rather than `<bucket>.<endpoint>`. */
+				s3ForcePathStyle: z.boolean().default(false),
+				/** Also back up file volumes (deploys the node-agent DaemonSet). */
+				deployNodeAgent: z.boolean().default(false),
+				/** Take cloud volume snapshots alongside object-store backups. */
+				snapshotsEnabled: z.boolean().default(true),
+				/**
+				 * The cloud identity velero's pods assume: an IAM role ARN (aws), a Google service-account
+				 * email (gcp) or a managed-identity client id (azure). NOT a secret — an identifier; the
+				 * keyless path stores no credential at all. REQUIRED once a bucket is set on a cloud's own
+				 * store — see `veleroKeylessRequirements`.
+				 */
+				workloadIdentity: z.string().default(""),
+				/** The Azure storage account holding the backup container. An identifier, REQUIRED for an
+				 * azure backup location: velero refuses one without it. Ignored by aws and gcp. */
+				azureStorageAccount: z.string().default(""),
+				/** Hetzner exception: the S3 key pair (secret — encrypted at rest, delivered as the add-on's
+				 * runner-seeded Secret, never inlined). Read ONLY against a Hetzner endpoint. */
+				AWS_ACCESS_KEY_ID: z.string().default(""),
+				AWS_SECRET_ACCESS_KEY: z.string().default(""),
+			})
+			// #10668. A configuration that could only work with a stored cloud key is refused here, so
+			// the console and the CLI reject it at configure time (both call `configSchema.safeParse`).
+			// The rule lives in `veleroKeylessRequirements`; this closure only reports it.
+			.superRefine((c, ctx) => {
+				for (const missing of veleroKeylessRequirements(c)) {
+					ctx.addIssue({ code: "custom", path: [missing.path], message: missing.message });
+				}
+			}),
+		// ── Facts about this chart that the values below exist to honour ───────────────────────
 		//
 		// 1. NO PLUGIN, NO BACKUPS. `initContainers` is empty upstream and the chart's own comment
 		//    says at least one plugin image is required. See VELERO_PROVIDERS above.
@@ -1220,21 +1356,44 @@ export const ADDON_CATALOG: AddOnDef[] = [
 		//    VolumeSnapshotLocation is emitted only for a plugin talking to its own cloud — offering
 		//    a snapshot location that can never take a snapshot is the class of dead offer the
 		//    external-dns work above exists to stop repeating.
+		//
+		// 5. NO CREDENTIALS SECRET, EVER, FROM THE CHART (#10668). `credentials.useSecret` is false on
+		//    every path. On aws that is load-bearing, not tidy: see VELERO_PROVIDERS — a mounted Secret
+		//    disables IRSA inside the plugin. The Hetzner exception's key pair arrives through
+		//    `credentials.extraSecretRef` instead (`secretValues` below), which `envFrom`s the add-on's
+		//    own runner-seeded Secret into the server and the node-agent.
+		//
+		// 6. AZURE SNAPSHOTS ARE NOT OFFERED KEYLESSLY. The azure VolumeSnapshotter refuses to start
+		//    without AZURE_SUBSCRIPTION_ID and AZURE_RESOURCE_GROUP read from a credentials FILE
+		//    (velero-plugin-for-microsoft-azure v1.10.1 volume_snapshotter.go `Init`) — the location
+		//    config cannot carry them. Until the catalog builds that identifier-only file, no
+		//    VolumeSnapshotLocation is emitted on azure rather than one that fails every backup.
 		toValues: (c) => {
 			const plugin = VELERO_PROVIDERS[c.provider];
-			// S3 endpoint knobs are the aws plugin's; gcp and azure have no such config keys, and a
-			// stray one on their BSL is silently ignored rather than rejected — which is worse.
-			const s3 =
+			const hetzner = c.provider === "aws" && isHetznerS3Endpoint(c.s3Url);
+			// Each plugin's location config accepts ONLY its own keys and rejects the rest
+			// (`ValidateObjectStoreConfigKeys` in each plugin's object_store.go `Init`), so every key
+			// below is emitted for the one provider that declares it.
+			const config: Record<string, string | boolean> =
 				c.provider === "aws"
 					? {
-							...(c.s3Url ? { s3Url: c.s3Url } : {}),
-							...(c.s3ForcePathStyle ? { s3ForcePathStyle: true } : {}),
+							...(c.region ? { region: c.region } : {}),
+							...(hetzner ? { s3Url: c.s3Url.trim() } : {}),
+							...(hetzner && c.s3ForcePathStyle ? { s3ForcePathStyle: true } : {}),
 						}
-					: {};
-			const config = { ...(c.region ? { region: c.region } : {}), ...s3 };
-			// Volume snapshots need the plugin's own cloud (fact 3 above), and a snapshot location
-			// with no backup location is not a configuration velero can act on.
-			const snapshots = c.snapshotsEnabled && Boolean(c.bucket) && !c.s3Url;
+					: c.provider === "gcp"
+						? // The GSA email again, as the plugin README's workload-identity install does.
+							c.workloadIdentity
+							? { serviceAccount: c.workloadIdentity.trim() }
+							: {}
+						: {
+								...(c.azureStorageAccount ? { storageAccount: c.azureStorageAccount.trim() } : {}),
+								useAAD: "true",
+							};
+			// Volume snapshots need the plugin's own cloud (fact 3) and, on azure, a credentials file
+			// (fact 6); a snapshot location with no backup location is not one velero can act on.
+			const snapshots = c.snapshotsEnabled && Boolean(c.bucket) && !hetzner && c.provider !== "azure";
+			const identity = c.workloadIdentity.trim();
 			return {
 				// 4. THE CHART'S CRD-UPGRADE HOOK IS DEAD WEIGHT UNDER ARGOCD, AND ITS IMAGE NO
 				//    LONGER EXISTS. With `upgradeCRDs` at its default `true` the chart emits a Job
@@ -1259,6 +1418,20 @@ export const ADDON_CATALOG: AddOnDef[] = [
 				//    kept a Docker Hub pull, a rate limit and a second version to track, to run a
 				//    Job whose work ArgoCD has already done.
 				upgradeCRDs: false,
+				// Fact 5: never a chart-built or chart-mounted credentials Secret.
+				credentials: { useSecret: false },
+				// The pinned subject the customer's identity trusts. The annotation is emitted only
+				// with an identity: the schema refuses a configured cloud bucket without one, and an
+				// empty annotation value would make an unconfigured velero look half-bound.
+				serviceAccount: {
+					server: {
+						name: VELERO_ADDON_SA,
+						...(identity && !hetzner ? { annotations: { [plugin.saAnnotation]: identity } } : {}),
+					},
+				},
+				// Azure's workload-identity webhook injects only into labelled pods; `podLabels` reaches
+				// the server and the node-agent alike.
+				...(c.provider === "azure" ? { podLabels: { "azure.workload.identity/use": "true" } } : {}),
 				// The plugin binary, copied into the shared `plugins` emptyDir before velero starts.
 				initContainers: [
 					{
@@ -1287,27 +1460,34 @@ export const ADDON_CATALOG: AddOnDef[] = [
 								{
 									name: "default",
 									provider: c.provider,
-									...(c.region ? { config: { region: c.region } } : {}),
+									// `region` is the aws snapshotter's key; gcp's rejects it.
+									...(c.provider === "aws" && c.region ? { config: { region: c.region } } : {}),
 								},
 							]
 						: [],
 				},
 			};
 		},
-		// Velero mounts `credentials.existingSecret` at /credentials and every provider env
-		// (AWS_SHARED_CREDENTIALS_FILE, GOOGLE_APPLICATION_CREDENTIALS, …) points at the
-		// fixed `cloud` KEY inside it — verified via `helm template velero --version 7.2.1`.
-		// The field key is therefore `cloud`, and the whole credentials file rides the #640
-		// runner-seeded Secret (NEVER `secretContents.cloud`, which would inline it).
-		secretValues: (refs) =>
-			refs.cloud ? { credentials: { existingSecret: refs.cloud.name } } : {},
+		// THE HETZNER EXCEPTION, and nothing else. The key pair is wired only against a Hetzner
+		// endpoint and only when BOTH halves are stored; `credentials.extraSecretRef` `envFrom`s the
+		// add-on's runner-seeded Secret — whose keys are exactly the two variable names — into the
+		// server and the node-agent (chart 7.2.1 deployment.yaml and node-agent-daemonset.yaml). A key
+		// pair stored against any other configuration is never wired, and the runner drops the Secret
+		// (packages/core/argocd/velero.go) so it is not seeded unmounted either.
+		secretValues: (refs, c) => {
+			const [idKey, secretKey] = VELERO_HETZNER_KEY_FIELDS;
+			const id = refs[idKey];
+			const secret = refs[secretKey];
+			if (c.provider !== "aws" || !isHetznerS3Endpoint(c.s3Url) || !id || !secret) return {};
+			return { credentials: { extraSecretRef: id.name } };
+		},
 		fields: [
 			{
 				key: "provider",
 				label: "Object-store plugin",
 				type: "enum",
 				default: "aws",
-				help: "Velero's own provider name, not a cloud. The S3 plugin talks to any store that speaks the S3 API — set the endpoint below for one that is not AWS.",
+				help: "Velero's own provider name, not a cloud. The S3 plugin talks to AWS S3, or to Hetzner Object Storage when the endpoint below is set.",
 				// Derived from the table, so a plugin added there cannot be missing here — the
 				// descriptor↔schema guard (tests/lib/addons/field-descriptors.test.ts) checks the
 				// other direction, that every option the form offers is one the schema accepts.
@@ -1321,31 +1501,73 @@ export const ADDON_CATALOG: AddOnDef[] = [
 				label: "Backup bucket",
 				type: "string",
 				default: "",
-				help: "A bucket you own, OUTSIDE this cluster's lifecycle — a backup store destroyed with the cluster it backs up is not a backup store. Leave empty to install velero now and configure the location later.",
+				help: "A bucket you own, OUTSIDE this cluster's lifecycle — a backup store destroyed with the cluster it backs up is not a backup store. On Azure this is the blob container. Leave empty to install velero now and configure the location later.",
 			},
-			{ key: "region", label: "Region", type: "string", default: "" },
 			{
-				key: "s3Url",
-				label: "S3 endpoint URL (S3-compatible stores)",
+				key: "region",
+				label: "Region",
 				type: "string",
 				default: "",
-				help: "For a non-AWS S3 store, e.g. https://fsn1.your-objectstorage.com (Hetzner Object Storage) or https://oss-eu-central-1.aliyuncs.com (Alibaba OSS). Leave empty for AWS S3. Volume snapshots are unavailable against an S3-compatible endpoint.",
+				help: "The bucket's region. S3 plugin only (AWS, or the Hetzner location such as fsn1); Google and Azure do not take one.",
+			},
+			{
+				key: "workloadIdentity",
+				label: "Workload identity (AWS / Google / Azure)",
+				type: "string",
+				default: "",
+				help:
+					"REQUIRED once a bucket is set on AWS, Google or Azure — Velero reaches the bucket through this identity and no key is stored: " +
+					`${VELERO_PROVIDERS.aws.identityLabel} on AWS, ${VELERO_PROVIDERS.gcp.identityLabel} on Google, ` +
+					`${VELERO_PROVIDERS.azure.identityLabel} on Azure. ` +
+					`It must be allowed to read and write the bucket and must trust the ServiceAccount "${VELERO_ADDON_SA}" in the "velero" namespace. ` +
+					"Not used with Hetzner Object Storage.",
+			},
+			{
+				key: "azureStorageAccount",
+				label: "Storage account (Azure only)",
+				type: "string",
+				default: "",
+				help: "REQUIRED for Azure — the storage account that holds the backup container. The workload identity needs the Storage Blob Data Contributor role on it. Leave empty for every other plugin.",
+			},
+			{
+				key: "s3Url",
+				label: "Hetzner Object Storage endpoint",
+				type: "string",
+				default: "",
+				help: "Only for Hetzner Object Storage, e.g. https://fsn1.your-objectstorage.com. No other S3-compatible endpoint is accepted. Leave empty for AWS S3. Volume snapshots are unavailable against it.",
 			},
 			{
 				key: "s3ForcePathStyle",
 				label: "Path-style bucket addressing",
 				type: "boolean",
 				default: false,
-				help: "Required by most S3-compatible stores, including Hetzner Object Storage and MinIO.",
+				help: "Hetzner Object Storage only. Hetzner documents virtual-hosted addressing, so this normally stays off.",
 			},
 			{ key: "deployNodeAgent", label: "Back up file volumes (node-agent)", type: "boolean", default: false },
-			{ key: "snapshotsEnabled", label: "Volume snapshots", type: "boolean", default: true },
 			{
-				key: "cloud",
-				label: "Provider credentials file",
+				key: "snapshotsEnabled",
+				label: "Volume snapshots",
+				type: "boolean",
+				default: true,
+				help: "Takes cloud volume snapshots on AWS and Google. Not available with Hetzner Object Storage or, for now, on Azure.",
+			},
+			{
+				key: "AWS_ACCESS_KEY_ID",
+				label: "Hetzner S3 access key — the one stored-key exception",
 				type: "secret",
 				secret: true,
-				help: "The velero plugin's credentials file contents (e.g. an AWS credentials profile). Stored encrypted; delivered as a k8s Secret the chart mounts — never in the manifest.",
+				help:
+					"Hetzner Object Storage has no workload identity, so it is the one place Velero takes a stored key. " +
+					"Use a key pair that can reach ONLY the backup bucket: Hetzner keys reach every bucket in their project " +
+					"unless a bucket policy or a separate project restricts them. Stored encrypted; delivered as a Kubernetes " +
+					"Secret in the cluster — never in the design, the manifest or git. Ignored everywhere except Hetzner.",
+			},
+			{
+				key: "AWS_SECRET_ACCESS_KEY",
+				label: "Hetzner S3 secret key — the one stored-key exception",
+				type: "secret",
+				secret: true,
+				help: "The secret half of the Hetzner key pair above, under the same rules: scoped to the backup bucket, stored encrypted, delivered only as a cluster Secret. Ignored everywhere except Hetzner.",
 			},
 		],
 		syncWave: 3,
