@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Settings › Service tokens (AGT-L2-U3): the list's distinct answers — loading, failed, refused,
-// empty org, no match, populated — none standing in for another; no count anywhere; the filters as
-// the read's normalized key; and Revoke behind a confirmation. The list is mocked at its seam
+// Settings › Service tokens (AGT-L2-U3; org settings design 2026-12-31): the list's distinct answers —
+// loading, failed, refused, empty org, no match, populated — none standing in for another; no count
+// anywhere; the page's one-line description; the prefix under the name and the expiry on every row;
+// Edit and Revoke in the row's menu; the filters as the read's normalized key; and Revoke behind a
+// confirmation. The list is mocked at its seam
 // (`useKeysetList`) so each state is set directly; the hook's paging is its own test.
 
 import { ORPCError } from "@orpc/client";
@@ -41,6 +43,7 @@ vi.mock("@/lib/rpc/client", async () => {
 });
 
 import { ServiceTokensPage } from "@/components/settings/tokens/service-tokens-page";
+import { TokensNoAccess } from "@/components/settings/tokens/tokens-no-access";
 import { DEFAULT_SERVICE_TOKEN_FILTERS } from "@/components/settings/tokens/tokens-filters";
 import { useServiceTokenFilters } from "@/lib/stores/use-service-token-filters";
 
@@ -81,9 +84,12 @@ describe("the service tokens list's answers", () => {
 	it("denied: a refusal while live renders the no-access state, naming the permission", () => {
 		page.current = keysetList({}, { isError: true, error: new ORPCError("FORBIDDEN", { defined: true }) });
 		renderPage();
-		expect(screen.getByText("You can't manage service tokens")).toBeInTheDocument();
+		expect(screen.getByText("Service tokens are managed by owners and admins")).toBeInTheDocument();
 		expect(screen.getByText(/needs the Manage tokens permission/)).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Create token" })).toBeNull();
+		// A refusal while live has no names to give, and does not send the viewer to find a third role.
+		expect(screen.queryByText(/Ask someone/)).toBeNull();
+		expect(screen.queryByText(/Each acts in this organization/)).toBeNull();
 	});
 
 	it("empty: an org with no token gets the first-run state with Create token, and no filter bar", () => {
@@ -93,6 +99,8 @@ describe("the service tokens list's answers", () => {
 		expect(screen.getByRole("link", { name: "How a service token is used" })).toHaveAttribute("href", "/docs/reference/cli/authentication");
 		expect(screen.getByRole("button", { name: "Create token" })).toBeInTheDocument();
 		expect(screen.queryByRole("searchbox")).toBeNull();
+		// The page's description stands above the empty state too.
+		expect(screen.getByText(/Each acts in this organization as the person who created it\./)).toBeInTheDocument();
 	});
 
 	it("no match: filters that exclude every token offer Clear filters, which resets them", async () => {
@@ -104,6 +112,27 @@ describe("the service tokens list's answers", () => {
 		expect(useServiceTokenFilters.getState().filters).toEqual(DEFAULT_SERVICE_TOKEN_FILTERS);
 	});
 
+	it("a token on several projects reads as one line, the first name and +N, with the whole list on focus", () => {
+		page.current = answered([
+			{
+				...CI_DEPLOY,
+				projects: [
+					{ id: "aaaaaaaa-0000-4000-8000-0000000000a2", name: "web" },
+					{ id: "aaaaaaaa-0000-4000-8000-0000000000a3", name: "payments-api" },
+					{ id: "aaaaaaaa-0000-4000-8000-0000000000a4", name: "data-platform" },
+				],
+			},
+		]);
+		renderPage();
+		const row = within(screen.getByRole("table")).getByText("ci-deploy").closest("tr");
+		if (!row) throw new Error("ci-deploy row missing");
+		expect(row).toHaveTextContent("web+2");
+		expect(row).not.toHaveTextContent("payments-api");
+		// The "+2" is a tab stop named by the full list, so the keyboard is not shown less than the mouse.
+		const more = within(row).getByLabelText("web, payments-api, data-platform");
+		expect(more).toHaveAttribute("tabindex", "0");
+	});
+
 	it("populated: each token's fields, its status with an explicit tier, and no count", () => {
 		page.current = answered([CI_DEPLOY, OLD_JENKINS]);
 		const { container } = renderPage();
@@ -111,7 +140,12 @@ describe("the service tokens list's answers", () => {
 		const ci = within(table).getByText("ci-deploy").closest("tr");
 		expect(ci).not.toBeNull();
 		if (!ci) return;
-		expect(ci).toHaveTextContent("alethia_sat_3f9aK2xQ…");
+		// The prefix sits under the name, in the same cell; there is no Token column of its own.
+		expect(within(ci).getByText("ci-deploy").parentElement).toHaveTextContent("alethia_sat_3f9aK2xQ…");
+		expect(within(table).queryByRole("columnheader", { name: "Name" })).toBeNull();
+		expect(within(table).getByRole("columnheader", { name: "Token" })).toBeInTheDocument();
+		expect(within(table).getByRole("columnheader", { name: "Without approval" })).toBeInTheDocument();
+		expect(within(table).getByRole("columnheader", { name: "Expires" })).toBeInTheDocument();
 		expect(ci).toHaveTextContent("Read, Plan, Deploy");
 		expect(ci).toHaveTextContent("web / staging");
 		expect(ci).toHaveTextContent("Never");
@@ -121,9 +155,12 @@ describe("the service tokens list's answers", () => {
 		expect(old).toHaveTextContent("All projects");
 		expect(old).toHaveTextContent("None");
 		expect(old).toHaveTextContent("Revoked");
-		// Only an active token can be edited or revoked.
-		expect(within(ci).getByRole("button", { name: "Edit ci-deploy" })).toBeInTheDocument();
-		expect(within(old).queryByRole("button", { name: /Edit|Revoke/ })).toBeNull();
+		// Only an active token has a menu; Edit and Revoke are not loose buttons on the row.
+		expect(within(ci).getByRole("button", { name: "Actions for ci-deploy" })).toBeInTheDocument();
+		expect(within(ci).queryByRole("button", { name: /^(Edit|Revoke)/ })).toBeNull();
+		expect(within(old).queryByRole("button")).toBeNull();
+		// The page says, once, whose authority a token carries.
+		expect(screen.getByText("Tokens for CI pipelines and agents. Each acts in this organization as the person who created it.")).toBeInTheDocument();
 		// The phone's stacked list carries the same tokens.
 		expect(screen.getByRole("list", { name: "Service tokens" })).toHaveTextContent("ci-deploy");
 		// No count pill, no "N of M", no "Showing …".
@@ -131,11 +168,56 @@ describe("the service tokens list's answers", () => {
 		expect(container.textContent).not.toMatch(/\bof \d|Showing \d|\d+ tokens?\b/);
 	});
 
+	it("each row says when it expires: the date, in the interface's format, or Never", () => {
+		const expiring = { ...CI_DEPLOY, id: "cccccccc-0000-4000-8000-0000000000c9", name: "data-nightly", expiresAt: "2027-03-28T09:00:00.000Z" };
+		page.current = answered([expiring, CI_DEPLOY]);
+		renderPage();
+		const table = screen.getByRole("table");
+		const row = within(table).getByText("data-nightly").closest("tr");
+		if (!row) throw new Error("data-nightly row missing");
+		expect(row).toHaveTextContent("28 Mar 2027");
+		expect(screen.getByRole("list", { name: "Service tokens" })).toHaveTextContent("Expires: 28 Mar 2027");
+		expect(screen.getByRole("list", { name: "Service tokens" })).toHaveTextContent("Expires: Never");
+	});
+
+	it("Edit opens from the row's menu as a modal dialog, never a side sheet", async () => {
+		page.current = answered([CI_DEPLOY]);
+		renderPage();
+		const user = userEvent.setup();
+		await user.click(within(screen.getByRole("table")).getByRole("button", { name: "Actions for ci-deploy" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+		const dialog = await screen.findByRole("dialog", { name: "Edit ci-deploy" });
+		expect(dialog).toHaveAttribute("data-framed");
+		expect(document.querySelector('[data-slot="sheet-content"]')).toBeNull();
+	});
+
 	it("dims the previous rows while a new filter's first page loads", () => {
 		page.current = answered([CI_DEPLOY], { isPlaceholderData: true });
 		const { container } = renderPage();
 		expect(container.querySelector(".opacity-60")).not.toBeNull();
 		expect(container.firstElementChild).toHaveAttribute("aria-busy", "true");
+	});
+});
+
+describe("a viewer without Manage tokens (the route's first paint)", () => {
+	it("is told who manages tokens, which permission it is, and who holds it by name", () => {
+		render(<TokensNoAccess holders={{ names: ["Dana Okoye", "Rafael Costa"], more: 0 }} />);
+		expect(screen.getByRole("heading", { name: "Service tokens are managed by owners and admins" })).toBeInTheDocument();
+		expect(
+			screen.getByText("Seeing and creating them needs the Manage tokens permission. Dana Okoye and Rafael Costa have it."),
+		).toBeInTheDocument();
+	});
+
+	it("one holder reads in the singular; more than three are counted", () => {
+		const { rerender } = render(<TokensNoAccess holders={{ names: ["Dana Okoye"], more: 0 }} />);
+		expect(screen.getByText(/Dana Okoye has it\.$/)).toBeInTheDocument();
+		rerender(<TokensNoAccess holders={{ names: ["Ana", "Ben", "Cleo"], more: 1 }} />);
+		expect(screen.getByText(/Ana, Ben, Cleo and 1 other have it\.$/)).toBeInTheDocument();
+	});
+
+	it("with no names it may show (the viewer may not see members), it names the permission alone", () => {
+		render(<TokensNoAccess holders={{ names: [], more: 2 }} />);
+		expect(screen.getByText("Seeing and creating them needs the Manage tokens permission.")).toBeInTheDocument();
 	});
 });
 
@@ -164,10 +246,11 @@ describe("revoking a token", () => {
 		page.current = answered([CI_DEPLOY]);
 		renderPage();
 		const user = userEvent.setup();
-		await user.click(within(screen.getByRole("table")).getByRole("button", { name: "Revoke ci-deploy" }));
+		await user.click(within(screen.getByRole("table")).getByRole("button", { name: "Actions for ci-deploy" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Revoke" }));
 		const dialog = await screen.findByRole("alertdialog");
 		expect(dialog).toHaveTextContent("Revoke ci-deploy?");
-		expect(dialog).toHaveTextContent("Anything using this token stops working at once.");
+		expect(dialog).toHaveTextContent("Anything using ci-deploy stops working at once.");
 		expect(actions.revokeConsoleServiceToken).not.toHaveBeenCalled();
 		await user.click(within(dialog).getByRole("button", { name: "Revoke token" }));
 		await waitFor(() => expect(actions.revokeConsoleServiceToken).toHaveBeenCalledWith({ tokenId: CI_DEPLOY.id }));
@@ -177,7 +260,7 @@ describe("revoking a token", () => {
 // #7713: the release gate's audit could not click a row's Revoke at 1280px — Playwright reported the
 // app shell's page-content wrapper intercepting the click. Nothing covered the row: the table's
 // wrapper clips its x-axis by default (`@repo/ui/table`), eight unwrapped columns ran past the frame,
-// and the last column — Edit and Revoke — was cut off while still reading as visible and enabled, so
+// and the last column — then Edit and Revoke, now the row's menu — was cut off while still reading as visible and enabled, so
 // the click landed on the wrapper's padding behind it. jsdom has no layout, so this cannot measure
 // the overflow; it pins the two structural answers that make the column reachable at any width, and
 // rules out the other candidate (a closed sheet or dialog leaving a layer mounted). The geometry is
@@ -194,16 +277,22 @@ describe("the row actions stay reachable (#7713)", () => {
 		const cells = within(row).getAllByRole("cell");
 		const last = cells[cells.length - 1];
 		if (!last) throw new Error("ci-deploy row has no cells");
-		expect(within(last).getByRole("button", { name: "Revoke ci-deploy" })).toBeInTheDocument();
+		expect(within(last).getByRole("button", { name: "Actions for ci-deploy" })).toBeInTheDocument();
 	});
 
-	it("the unbounded name lists wrap rather than widening the table", () => {
+	it("every cell is one line: the table scrolls sideways rather than wrapping a name or a list word by word", () => {
 		page.current = answered([CI_DEPLOY]);
 		renderPage();
 		const table = screen.getByRole("table");
-		expect(within(table).getByText("Deploys without approval")).toHaveClass("whitespace-normal");
-		expect(within(table).getByText("web / staging").closest("ul")).toHaveClass("whitespace-normal");
-		expect(within(table).getByText("Read, Plan, Deploy")).toHaveClass("whitespace-normal");
+		expect(within(table).getByText("Read, Plan, Deploy")).toHaveClass("whitespace-nowrap");
+		expect(within(table).getByText("ci-deploy")).toHaveClass("truncate");
+		// The whole stored prefix, never cut by an ellipsis: its 8 random characters tell two tokens apart.
+		expect(within(table).getByText("alethia_sat_3f9aK2xQ…")).toHaveClass("whitespace-nowrap");
+		// An environment may break only after its slash, never inside a name.
+		const env = within(table).getByText("web /");
+		expect(env).toHaveClass("whitespace-nowrap");
+		expect(env.nextElementSibling).toHaveTextContent("staging");
+		expect(env.nextElementSibling).toHaveClass("whitespace-nowrap");
 	});
 
 	it("with every sheet and dialog closed, no overlay is mounted over the page, and Revoke opens its confirmation", async () => {
@@ -211,7 +300,9 @@ describe("the row actions stay reachable (#7713)", () => {
 		renderPage();
 		expect(document.querySelector('[data-slot$="overlay"], [role="dialog"], [role="alertdialog"]')).toBeNull();
 		// user-event (by default) refuses a click on an element with `pointer-events: none` in its ancestry.
-		await userEvent.setup().click(within(screen.getByRole("table")).getByRole("button", { name: "Revoke ci-deploy" }));
+		const user = userEvent.setup();
+		await user.click(within(screen.getByRole("table")).getByRole("button", { name: "Actions for ci-deploy" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Revoke" }));
 		expect(await screen.findByRole("alertdialog")).toHaveTextContent("Revoke ci-deploy?");
 	});
 });

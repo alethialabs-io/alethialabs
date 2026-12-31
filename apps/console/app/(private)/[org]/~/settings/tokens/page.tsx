@@ -21,8 +21,9 @@ export async function generateMetadata() {
 /**
  * `/{org}/~/settings/tokens` — the org's service tokens (AGT-L2-U3): list, create with the
  * "Deploy without approval" picker, edit environments, revoke. Listing needs `org:manage_tokens`; a
- * viewer without it gets the no-access render on the first paint. `org:manage_agents` decides whether
- * the picker is editable — asked here, from the PDP, and handed down; the page never guesses.
+ * viewer without it gets the no-access render on the first paint, naming who holds it.
+ * `org:manage_agents` decides whether the picker is editable — asked here, from the PDP, and handed
+ * down with who holds it when the viewer does not; the page never guesses.
  *
  * The first keyset page for the link's filters is prefetched in-process, so the list paints with rows.
  */
@@ -32,15 +33,16 @@ export default async function ServiceTokensRoute({
 	params: Promise<{ org: string }>;
 	searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-	const { canManageTokens, canManageAgents } = await readServiceTokenPermissions();
-	if (!canManageTokens) return <TokensNoAccess />;
+	const { canManageTokens, canManageAgents, manageTokensHolders, manageAgentsHolders } =
+		await readServiceTokenPermissions();
+	if (!canManageTokens) return <TokensNoAccess holders={manageTokensHolders} />;
 
 	const queryClient = getQueryClient();
 	await prefetchServiceTokens(queryClient, paramReader(await searchParams));
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("agents") })}>
-			<ServiceTokensPage canManageAgents={canManageAgents} />
+			<ServiceTokensPage canManageAgents={canManageAgents} manageAgentsHolders={manageAgentsHolders} />
 		</HydrationBoundary>
 	);
 }
