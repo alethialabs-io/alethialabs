@@ -220,7 +220,8 @@ export interface FailedCharge {
  */
 export function failedChargeOf(sub: Pick<Stripe.Subscription, "latest_invoice">): FailedCharge | null {
 	const invoice = sub.latest_invoice;
-	if (invoice === null || typeof invoice === "string") return null;
+	// Unexpanded (a string) or absent (a cached read from before `latest_invoice` was expanded).
+	if (!invoice || typeof invoice === "string") return null;
 	if (invoice.status !== "open" || invoice.amount_due <= 0) return null;
 	const finalized = invoice.status_transitions?.finalized_at ?? invoice.created;
 	return {
