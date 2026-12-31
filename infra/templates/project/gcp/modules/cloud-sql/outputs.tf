@@ -52,3 +52,13 @@ output "insights_config" {
   description = "The instance's planned settings.insights_config blocks: empty only when query_insights_enabled is unset (null); false plans one block with query_insights_enabled = false"
   value       = google_sql_database_instance.this.settings[0].insights_config
 }
+
+# Read off the PLANNED instance, so checks_cloud_sql_deletion.tftest.hcl fail
+# if either setting stops reading its variable.
+output "deletion_settings" {
+  description = "The instance's planned deletion_protection and settings.final_backup_config blocks."
+  value = {
+    deletion_protection = google_sql_database_instance.this.deletion_protection
+    final_backup_config = google_sql_database_instance.this.settings[0].final_backup_config
+  }
+}

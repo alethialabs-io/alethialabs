@@ -16,7 +16,7 @@
 # — so 1.35 IS available, under a spelling we never sent. The error quotes our own string back.
 #
 # WHY NOT JUST HARDCODE `1.35.7-aliyun.1`. Because the minor is the shape the whole system speaks:
-# packages/core/compat/matrix.json records `k8s_cloud.alibaba = ["1.35","1.34","1.33"]`, the other
+# packages/core/compat/matrix.json records the alibaba minors under `k8s_cloud.alibaba`, the other
 # four clouds are minors too, and checks_compat.tf gates on the minor. Pinning a PATCH here would
 # satisfy today's guard (`split(".", "1.35.7-aliyun.1")[1]` still parses `35`) and then rot silently
 # the first time Alibaba retires that patch — reintroducing this exact 400 with no code change to

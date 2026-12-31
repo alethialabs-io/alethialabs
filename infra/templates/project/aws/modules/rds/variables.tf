@@ -235,14 +235,14 @@ variable "rds_auto_minor_version_upgrade" {
 
 variable "rds_deletion_protection" {
   type        = bool
-  default     = false
-  description = "Whether the cluster refuses deletion. Off by default, so an environment can be torn down."
+  default     = null
+  description = "Whether the cluster refuses deletion. Null (the default) turns it on when environment is `production` and off otherwise. To tear down a protected cluster, set it false and apply first."
 }
 
 variable "rds_skip_final_snapshot" {
   type        = bool
-  default     = true
-  description = "Whether deleting the cluster skips the final snapshot. True by default; with false the snapshot is named after the cluster identifier."
+  default     = false
+  description = "Whether deleting the cluster skips the final snapshot. False by default: every deletion keeps a final snapshot named `<cluster identifier>-final-<suffix>`, the suffix drawn once per cluster, which costs snapshot storage until it is deleted."
 }
 
 ################################################################################

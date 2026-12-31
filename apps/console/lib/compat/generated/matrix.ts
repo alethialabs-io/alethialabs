@@ -145,33 +145,26 @@ export const MATRIX: Matrix = {
 		"k8s_cloud": {
 			"aws": {
 				"supported": [
-					"1.35",
-					"1.34",
-					"1.33"
+					"1.35"
 				],
 				"default": "1.35"
 			},
 			"gcp": {
 				"supported": [
 					"1.35",
-					"1.34",
-					"1.33"
+					"1.34"
 				],
 				"default": "1.35"
 			},
 			"azure": {
 				"supported": [
-					"1.35",
-					"1.34",
-					"1.33"
+					"1.35"
 				],
 				"default": "1.35"
 			},
 			"alibaba": {
 				"supported": [
-					"1.35",
-					"1.34",
-					"1.33"
+					"1.35"
 				],
 				"default": "1.35"
 			},

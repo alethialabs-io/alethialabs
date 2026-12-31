@@ -6,12 +6,12 @@
 # Add new checks for THIS feature here; never append to checks.tf.
 
 # COMPAT-001 (epic #1186, block-at-apply): the ACK Kubernetes minor must sit inside the Alibaba support
-# window (matrix.json k8s_cloud.alibaba = 1.33-1.35). A `check` block only WARNS, so the hard gate is the
+# window (matrix.json k8s_cloud.alibaba = 1.35). A `check` block only WARNS, so the hard gate is the
 # terraform_data precondition below; this check surfaces the same violation loudly at plan time.
 check "compat_k8s_supported" {
   assert {
-    condition     = !var.provision_ack || (local.ack_k8s_major == 1 && local.ack_k8s_minor >= 33 && local.ack_k8s_minor <= 35)
-    error_message = "COMPAT: ACK Kubernetes '${var.ack_cluster_version}' is outside the Alibaba-supported window 1.33-1.35 (packages/core/compat/matrix.json k8s_cloud.alibaba); terraform_data.compat_k8s_guard blocks apply."
+    condition     = !var.provision_ack || (local.ack_k8s_major == 1 && local.ack_k8s_minor >= 35 && local.ack_k8s_minor <= 35)
+    error_message = "COMPAT: ACK Kubernetes '${var.ack_cluster_version}' is outside the Alibaba-supported window 1.35 (packages/core/compat/matrix.json k8s_cloud.alibaba); terraform_data.compat_k8s_guard blocks apply."
   }
 }
 
@@ -22,8 +22,8 @@ check "compat_k8s_supported" {
 resource "terraform_data" "compat_k8s_guard" {
   lifecycle {
     precondition {
-      condition     = !var.provision_ack || (local.ack_k8s_major == 1 && local.ack_k8s_minor >= 33 && local.ack_k8s_minor <= 35)
-      error_message = "COMPAT-001: ACK Kubernetes '${var.ack_cluster_version}' is outside the Alibaba-supported window 1.33-1.35 (SSOT: packages/core/compat/matrix.json k8s_cloud.alibaba). Apply blocked fail-closed — align ack_cluster_version and the matrix in lockstep."
+      condition     = !var.provision_ack || (local.ack_k8s_major == 1 && local.ack_k8s_minor >= 35 && local.ack_k8s_minor <= 35)
+      error_message = "COMPAT-001: ACK Kubernetes '${var.ack_cluster_version}' is outside the Alibaba-supported window 1.35 (SSOT: packages/core/compat/matrix.json k8s_cloud.alibaba). Apply blocked fail-closed — align ack_cluster_version and the matrix in lockstep."
     }
   }
 }

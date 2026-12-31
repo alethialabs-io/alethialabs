@@ -162,6 +162,25 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 	workspaceName := fmt.Sprintf("%s-%s", names.ProjectResourceName(vc.ProjectName, vc.ResourceName), vc.EnvironmentStage)
 	fmt.Fprintf(out, "Destroying environment %s...\n", workspaceName)
 
+	wd, err := prepareDestroyWorkdir(ctx, params)
+	if err != nil {
+		return err
+	}
+	defer wd.cleanup()
+
+	// A database with deletion protection on cannot be deleted, and the destroy would find that out
+	// only when it reached the database, after everything else that can go had gone. Refuse before
+	// anything changes, the unregister below included, and name the reviewed step that turns
+	// protection off (destroy_protected_db.go). A reviewed destroy plan was checked the same way when
+	// it was planned; this also catches protection turned back on since.
+	st, serr := wd.tf.ShowStateJSON(ctx)
+	if serr != nil {
+		return fmt.Errorf("could not read the state to check database deletion protection before the teardown: %w", serr)
+	}
+	if err := protectedDatabasesError(protectedDatabasesInState(st)); err != nil {
+		return err
+	}
+
 	if params.ApiClient != nil {
 		fmt.Fprintln(out, "   Unregistering cluster from Alethia...")
 		clusterName := fmt.Sprintf("%s-cluster", workspaceName)
@@ -172,12 +191,6 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 			fmt.Fprintln(out, "   Cluster unregistered successfully.")
 		}
 	}
-
-	wd, err := prepareDestroyWorkdir(ctx, params)
-	if err != nil {
-		return err
-	}
-	defer wd.cleanup()
 
 	// BEFORE the destroy: remove the in-cluster objects that own cloud load balancers, and see them
 	// gone while the controllers that release them are still installed (#6970 — the order is argued
@@ -214,10 +227,7 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 	// from the state, which a failed apply leaves complete where it leaves the outputs empty.
 	civoScope := civoVolumeScope{}
 	if params.Provider == "civo" {
-		st, serr := wd.tf.ShowStateJSON(ctx)
-		if serr != nil {
-			fmt.Fprintf(out, "   Warning: could not read the state to find the cluster's Civo volumes: %v\n", serr)
-		}
+		// The state read before the deletion-protection check above.
 		civoScope = civoVolumeScopeFromState(params.Provider, st)
 	}
 
@@ -524,6 +534,11 @@ func RunDestroyPlan(ctx context.Context, params DestroyParams) (*tfjson.Plan, er
 	// would hand the caller something indistinguishable from "nothing to destroy".
 	if plan == nil {
 		return nil, fmt.Errorf("tofu show -json produced no destroy plan")
+	}
+	// A teardown that deletes a database with deletion protection on would fail at the database,
+	// half-way through. Refuse to plan it, naming the reviewed apply that turns protection off.
+	if err := protectedDatabasesError(protectedDatabasesInPlan(plan)); err != nil {
+		return nil, err
 	}
 	if params.PlanOutFile != "" {
 		// Copied before the deferred cleanup removes the workdir. A plan that cannot be kept is a

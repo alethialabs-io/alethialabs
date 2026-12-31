@@ -432,9 +432,7 @@ export const CATALOG: Catalog = {
 				"default_instance": "t3.large",
 				"default_k8s_version": "1.35",
 				"k8s_versions": [
-					"1.35",
-					"1.34",
-					"1.33"
+					"1.35"
 				],
 				"autoscaler_key": "enable_karpenter",
 				"instances": [
@@ -517,8 +515,7 @@ export const CATALOG: Catalog = {
 				"default_k8s_version": "1.35",
 				"k8s_versions": [
 					"1.35",
-					"1.34",
-					"1.33"
+					"1.34"
 				],
 				"autoscaler_key": "enable_autopilot",
 				"instances": [
@@ -600,9 +597,7 @@ export const CATALOG: Catalog = {
 				"default_instance": "Standard_D2s_v5",
 				"default_k8s_version": "1.35",
 				"k8s_versions": [
-					"1.35",
-					"1.34",
-					"1.33"
+					"1.35"
 				],
 				"autoscaler_key": "enable_cluster_autoscaler",
 				"instances": [
@@ -790,9 +785,7 @@ export const CATALOG: Catalog = {
 				"default_instance": "ecs.g6.large",
 				"default_k8s_version": "1.35",
 				"k8s_versions": [
-					"1.35",
-					"1.34",
-					"1.33"
+					"1.35"
 				],
 				"autoscaler_key": "enable_cluster_autoscaler",
 				"instances": [
@@ -2933,27 +2926,20 @@ export const INSTANCE_TYPES: Record<CloudProviderSlug, InstanceTypeOption[]> = {
 /** Supported Kubernetes versions per provider (latest first). */
 export const K8S_VERSIONS: Record<CloudProviderSlug, string[]> = {
 		"aws": [
-			"1.35",
-			"1.34",
-			"1.33"
+			"1.35"
 		],
 		"gcp": [
 			"1.35",
-			"1.34",
-			"1.33"
+			"1.34"
 		],
 		"azure": [
-			"1.35",
-			"1.34",
-			"1.33"
+			"1.35"
 		],
 		"hetzner": [
 			"1.35"
 		],
 		"alibaba": [
-			"1.35",
-			"1.34",
-			"1.33"
+			"1.35"
 		]
 	};
 

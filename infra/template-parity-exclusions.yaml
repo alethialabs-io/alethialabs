@@ -1788,3 +1788,36 @@ uniform:
   # worker_server_type). Civo's is a single size slug for its one default pool.
   - variable: civo_node_size
     reason: "Civo-only. The node size of the managed Civo Kubernetes default pool (a Civo size slug such as g4s.kube.medium). Every other cloud declares its own node-size variable under its own name and SKU vocabulary; the cross-cloud axis is node_size/instance_types in ProjectConfig, resolved per cloud in Go."
+
+  # ── Cluster upgrade policy (day-2 safety defaults) — one capability, per-cloud spellings ──
+  # Each managed Kubernetes service has its own upgrade model, so these are one concern spelled
+  # differently per cloud, not asymmetries: EKS bills a support tier, GKE uses windows plus
+  # exclusions, and AKS uses upgrade channels plus maintenance configurations. Alibaba ACK
+  # (auto-upgrade / maintenance window on the cluster) has no template knob yet; Hetzner's Talos
+  # cluster is upgraded only by Alethia changing its pinned version.
+  - variable: eks_support_type
+    reason: "AWS-only. EKS bills extended support per cluster hour once a version leaves standard support, and upgrade_policy.support_type chooses the tier. GKE, AKS and ACK do not sell a support tier per cluster."
+  - variable: gke_maintenance_window
+    reason: "GCP spelling of a cluster maintenance window (maintenance_policy.recurring_window). AKS's is aks_maintenance_window; ACK and Hetzner have no template knob."
+  - variable: gke_block_minor_upgrades
+    reason: "GCP-only shape: GKE upgrades minors automatically on a release channel, and a NO_MINOR_UPGRADES exclusion holds them. AKS reaches the same outcome through aks_automatic_upgrade_channel = patch; EKS never upgrades a minor by itself."
+  - variable: aks_automatic_upgrade_channel
+    reason: "Azure spelling of 'patches automatically, minors only through Alethia' (automatic_upgrade_channel). GKE's is gke_block_minor_upgrades; EKS never upgrades a minor by itself."
+  - variable: aks_node_os_upgrade_channel
+    reason: "Azure-only. AKS updates node OS images on a channel of its own; GKE and EKS roll node images with the node pool version, and Talos on Hetzner with the Talos release."
+  - variable: aks_maintenance_window
+    reason: "Azure spelling of a cluster maintenance window (maintenance_window_auto_upgrade / _node_os). GKE's is gke_maintenance_window; ACK and Hetzner have no template knob."
+
+  # ── Managed-database deletion safety (day-2 safety defaults) ──
+  # The same two concerns, deletion protection and a final backup on delete, spelled per service.
+  # Azure Database for PostgreSQL/MySQL flexible server has neither a final-backup setting nor a
+  # deletion-protection argument (a resource lock is the Azure mechanism), and Hetzner's database is
+  # an in-cluster CloudNativePG cluster. Alibaba RDS has deletion protection but no template knob yet.
+  - variable: rds_deletion_protection
+    reason: "AWS spelling of database deletion protection (aws_rds_cluster.deletion_protection). GCP's is cloud_sql_deletion_protection; Azure flexible servers have no such argument."
+  - variable: rds_skip_final_snapshot
+    reason: "AWS spelling of a final backup on delete (skip_final_snapshot plus a per-cluster snapshot name). GCP's is cloud_sql_final_backup_retention_days; Azure flexible servers delete their backups with the server and offer no final backup."
+  - variable: cloud_sql_deletion_protection
+    reason: "GCP spelling of database deletion protection (google_sql_database_instance.deletion_protection). AWS's is rds_deletion_protection; Azure flexible servers have no such argument."
+  - variable: cloud_sql_final_backup_retention_days
+    reason: "GCP spelling of a final backup on delete (settings.final_backup_config). AWS's is rds_skip_final_snapshot; Azure flexible servers offer no final backup."

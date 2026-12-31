@@ -548,7 +548,7 @@ A run that reclaimed an orphan may still finish clean; the incident counts remai
 |---|---|
 | `infra/offer-exclusions.yaml` | exclusions: 26 · baseline: 6 · wired: 2 · carried_in_cluster: 6 |
 | `infra/config-carriage-exclusions.yaml` | exclusions: 38 · baseline: 1 · wired: 2 · carried_in_cluster: 6 |
-| `infra/template-parity-exclusions.yaml` | exclusions: 0 · baseline: 312 · uniform: 29 |
+| `infra/template-parity-exclusions.yaml` | exclusions: 0 · baseline: 312 · uniform: 39 |
 | `apps/console/e2e/gate-baseline.json` | failed: 0 · fixme: 0 · skip: 0 |
 
 ### Provenance

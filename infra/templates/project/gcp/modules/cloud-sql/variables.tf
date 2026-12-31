@@ -103,6 +103,23 @@ variable "backup_retention_days" {
   default     = 7
 }
 
+variable "deletion_protection" {
+  type        = bool
+  description = "Whether OpenTofu refuses to delete the instance. Null (the default) turns it on when environment is production and off otherwise. To tear down a protected instance, set it false and apply first."
+  default     = null
+}
+
+variable "final_backup_retention_days" {
+  type        = number
+  description = "Days Cloud SQL keeps the final backup it takes when the instance is deleted, from 1 to 365; 0 takes no final backup."
+  default     = 30
+
+  validation {
+    condition     = var.final_backup_retention_days >= 0 && var.final_backup_retention_days <= 365 && floor(var.final_backup_retention_days) == var.final_backup_retention_days
+    error_message = "final_backup_retention_days must be a whole number of days from 0 to 365."
+  }
+}
+
 ################################################################################
 # Authentication
 ################################################################################

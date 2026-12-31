@@ -62,7 +62,9 @@ The module refuses the plan when one does not, naming the prefixes.
 
 ## Cluster
 
-Kubernetes `eks_cluster_version` (default `1.35`); authentication mode `API_AND_CONFIG_MAP`; the
+Kubernetes `eks_cluster_version` (default `1.35`); upgrade policy `eks_support_type` (default
+`STANDARD`, always sent: the EKS API defaults a cluster created without one to `EXTENDED`, which bills
+the extended-support rate once the version leaves standard support); authentication mode `API_AND_CONFIG_MAP`; the
 private endpoint on, and the public endpoint on for `cluster_endpoint_public_access_cidrs` (default
 `0.0.0.0/0`); IPv4; control-plane interfaces in `control_plane_subnet_ids`, the data plane and every
 node group in `subnet_ids`. Control-plane logs `cluster_enabled_log_types` (all five by default) are

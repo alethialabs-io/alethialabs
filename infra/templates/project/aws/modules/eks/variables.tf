@@ -52,6 +52,17 @@ variable "eks_cluster_version" {
   }
 }
 
+variable "eks_support_type" {
+  type        = string
+  default     = "STANDARD"
+  description = "The cluster's upgrade policy: `STANDARD` or `EXTENDED`. EKS itself defaults to EXTENDED when a cluster is created through its API without one, which bills the extended-support rate once the version leaves standard support. STANDARD is stated here so that charge is a choice; with STANDARD, EKS upgrades the control plane when standard support ends. EKS refuses STANDARD for a cluster whose version is already in extended support: upgrade it to a standard-support version first, or set EXTENDED for it."
+
+  validation {
+    condition     = contains(["STANDARD", "EXTENDED"], var.eks_support_type)
+    error_message = "eks_support_type must be STANDARD or EXTENDED."
+  }
+}
+
 variable "allow_long_names" {
   type        = bool
   default     = true

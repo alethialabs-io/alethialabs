@@ -6,12 +6,23 @@
 # version decide the state addresses of everything beneath it; the Karpenter submodule the root
 # calls is pinned to the same version, so bump both together.
 
+# The upgrade policy, in a local so module_eks.tftest.hcl can pin it: a test cannot read the cluster
+# resource inside the upstream module. Always stated, never left to the EKS API default (EXTENDED).
+locals {
+  upgrade_policy = {
+    support_type = var.eks_support_type
+  }
+}
+
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
   version = "21.30.2"
 
   name               = var.eks_cluster_name
   kubernetes_version = var.eks_cluster_version
+
+  # Standard support unless the caller chose extended (variables.tf, eks_support_type).
+  upgrade_policy = local.upgrade_policy
 
   # The cluster role is "<cluster>-cluster": an exact name, or that name and a dash as a prefix.
   iam_role_use_name_prefix = !var.allow_long_names

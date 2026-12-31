@@ -12,6 +12,7 @@ module "eks" {
   environment         = var.environment
   eks_cluster_name    = local.eks_name
   eks_cluster_version = var.eks_cluster_version
+  eks_support_type    = var.eks_support_type
   allowed_cidr_blocks = var.vpc_allowed_cidr_blocks
 
   cluster_admins                       = var.eks_cluster_admins

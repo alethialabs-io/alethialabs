@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 # modules/rds
 
 Creates one Aurora cluster (PostgreSQL by default, with Serverless v2 capacity) through
-`cloudposse/rds-cluster/aws` (pinned to 2.6.0), encrypted with a key of its own. It generates the
+`cloudposse/rds-cluster/aws` 2.6.0 (a copy in `rds-cluster/` with one added input; see its README), encrypted with a key of its own. It generates the
 cluster's admin password and stores the admin credentials, and a second "extra" set of
 credentials, in two Secrets Manager secrets encrypted with a second key of its own.
 
@@ -58,10 +58,16 @@ default for it.
 - Enhanced Monitoring every `rds_monitoring_interval` seconds (default 10) with a role the module
   creates (`rds_monitoring_role_enabled`), and Performance Insights (`rds_performance`, default on)
   encrypted with the cluster key and kept `rds_performance_retention` days (default 7).
-- `rds_deletion_protection` (default off) and `rds_skip_final_snapshot` (default true): a destroy,
-  or a replacement, drops the database without a snapshot unless the caller turns one of them
-  around. Both are in-place changes on an existing cluster. Deletion protection also blocks an
-  environment teardown until it is turned off again.
+- `rds_skip_final_snapshot` (default false): every deletion of the cluster, a destroy or a
+  replacement, first takes a final snapshot named `<cluster identifier>-final-<suffix>`. The suffix
+  is a `random_id` drawn once per cluster (it is in state and shown in the plan), so a cluster
+  re-created under the same identifier gets a new name and its teardown is not refused over the
+  first one's snapshot. The snapshot is kept, and billed for storage, until someone deletes it.
+- `rds_deletion_protection` (default null: on when `environment` is `production`, off otherwise).
+  Both are in-place changes on an existing cluster. A protected cluster blocks an environment
+  teardown: turn protection off with a reviewed apply (`rds_deletion_protection = false`) first. The
+  runner refuses to plan or run a destroy while a database in the state is still protected, so a
+  teardown does not stop half-way.
 - Admitted: one ingress rule per entry of `rds_security_groups` and one for all of
   `rds_allowed_cidr_blocks`, on the database port. The number of group rules follows the list's
   length, so the length must be known when the plan is made. An entry may be null; that plans only

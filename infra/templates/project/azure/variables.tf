@@ -135,6 +135,59 @@ variable "aks_cluster_version" {
   description = "Desired Kubernetes version for the AKS cluster (must be a STANDARD-support minor; LTS-only minors need LTS enabled)"
 }
 
+variable "aks_automatic_upgrade_channel" {
+  type        = string
+  default     = "patch"
+  description = "AKS cluster auto-upgrade channel: `patch` (the default) moves the cluster to each new patch of its minor inside aks_maintenance_window; `none` turns automatic upgrades off. AKS leaves this at none when unset. The minor-moving channels (stable, rapid) are not offered: a minor upgrade happens only when aks_cluster_version changes."
+
+  validation {
+    condition     = contains(["patch", "none"], var.aks_automatic_upgrade_channel)
+    error_message = "aks_automatic_upgrade_channel must be patch or none; minor upgrades go through aks_cluster_version."
+  }
+}
+
+variable "aks_node_os_upgrade_channel" {
+  type        = string
+  default     = "NodeImage"
+  description = "AKS node OS upgrade channel: NodeImage (the default: a new node image weekly, inside aks_maintenance_window), SecurityPatch, Unmanaged or None."
+
+  validation {
+    condition     = contains(["NodeImage", "SecurityPatch", "Unmanaged", "None"], var.aks_node_os_upgrade_channel)
+    error_message = "aks_node_os_upgrade_channel must be NodeImage, SecurityPatch, Unmanaged or None."
+  }
+}
+
+variable "aks_maintenance_window" {
+  type = object({
+    day_of_week = string
+    start_time  = string
+    duration    = number
+    utc_offset  = string
+  })
+  default = {
+    day_of_week = "Sunday"
+    start_time  = "01:00"
+    duration    = 6
+    utc_offset  = "+00:00"
+  }
+  description = "The weekly window in which AKS applies the automatic cluster patch upgrades and node OS upgrades above: a day, a start time HH:mm, a duration in hours (4 to 24, AKS's bounds) and a UTC offset. AKS treats planned maintenance as best effort."
+
+  validation {
+    condition     = contains(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], var.aks_maintenance_window.day_of_week)
+    error_message = "aks_maintenance_window.day_of_week must be a day name such as Sunday."
+  }
+
+  validation {
+    condition     = can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", var.aks_maintenance_window.start_time)) && can(regex("^[+-](0[0-9]|1[0-4]):[0-5][0-9]$", var.aks_maintenance_window.utc_offset))
+    error_message = "aks_maintenance_window.start_time must be HH:mm and utc_offset +HH:mm or -HH:mm."
+  }
+
+  validation {
+    condition     = var.aks_maintenance_window.duration >= 4 && var.aks_maintenance_window.duration <= 24 && floor(var.aks_maintenance_window.duration) == var.aks_maintenance_window.duration
+    error_message = "aks_maintenance_window.duration must be a whole number of hours from 4 to 24."
+  }
+}
+
 variable "aks_instance_types" {
   # Equal to the catalog default (packages/core/catalog/catalog.json compute.azure.default_instance)
   # by rule: TestTemplateNodeDefaultsEqualTheCatalog fails when they differ (#5266).
