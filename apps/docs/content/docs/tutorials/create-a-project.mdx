@@ -1,0 +1,240 @@
+---
+title: Create a project three ways
+description: Create a project from a template, from a scan of a repository, and from a description on the New project page, then make the same projects from the CLI and from an AI agent over MCP.
+---
+
+In this tutorial you create the same kind of project five times, once for each way in:
+
+- On the console's **New project** page: from a **template**, from a **scan of a repository**, and
+  from a **description** that the assistant reads.
+- From a terminal, with `alethia project create --template`.
+- From an AI agent, over the Alethia MCP server, with `scan_repo` and `create_project`.
+
+Every way makes the same thing: a draft project with one environment, `production`, that opens on
+its **Architecture** page. A create provisions nothing, so no step here starts a cloud bill. Scans
+and the assistant use AI credits from your plan. The tutorial takes about 20 minutes.
+
+## What you build
+
+Five draft projects, and a view of how each way in maps to the others:
+
+| Project | Made from | Made with |
+| --- | --- | --- |
+| `tutorial-template` | the Standard template | the New project page |
+| `tutorial-scan` | a scan of one of your repositories | the New project page |
+| `tutorial-described` | one sentence about what the project runs | the New project page |
+| `tutorial-cli` | the Standard template | `alethia project create` |
+| `tutorial-agent` | a new scan of a repository | your agent, over MCP |
+
+The **Do this from your agent** panel on the page connects them. For each form, it shows the request to
+give an agent, the MCP call the agent makes, and the CLI line that makes the same project.
+
+## Before you begin
+
+You need:
+
+- An organization where your role can create projects. If it cannot, the New project page names
+  the people who can.
+- A connected cloud account. To connect one, follow the first part of a
+  [quickstart](/get-started), or see [Connectors](/guides/connectors).
+- The [GitHub app installed](/guides/git/install-the-github-app), with access to one repository that
+  has a Dockerfile, a compose file, a Helm chart, Kubernetes manifests or an OpenTofu module. The
+  scan reads those files. It never runs the repository.
+- AI turned on for your organization. The **Describe it** start and repository scans use it.
+- The `alethia` CLI, [installed](/get-started/install-the-cli) and signed in with `alethia login`.
+- An AI agent connected to the [Alethia MCP server](/guides/assistant/mcp), for example
+  [Claude Code](/agents/claude-code) or [Cursor](/agents/cursor).
+
+On the Hobby plan, the number of repository scans each day is limited. The tutorial uses two.
+
+## Step 1 — Create from a template
+
+A template gives the project a cluster that is shaped for the cloud of your account.
+
+1. Select **Overview** in the sidebar, then select **Create**, then **Project**. The
+   **New project** page opens.
+2. Under **Start from**, select **Template**. Three choices appear under it:
+
+   | Choice | What the project starts with |
+   | --- | --- |
+   | **Standard** | The cluster, then a starter apps repository to copy for ArgoCD. |
+   | **AI workloads (CPU)** | The same cluster, then a CPU-only RAG starter. No GPU is provisioned. |
+   | **Cluster only** | The same cluster and no starter. You attach your own repositories on Architecture. |
+
+3. Select **Standard**.
+4. Under **Cloud account**, select the account you connected. **Region** fills in with a
+   suggestion. The hint next to it says where the suggestion comes from.
+5. In **Project name**, enter `tutorial-template`. **Available** appears under the field when no
+   project in the organization has that name.
+6. Read the line above **Create project**. It says what Create makes:
+
+   ```text
+   Creates tutorial-template with one environment, production, on <your account> in <region>.
+   ```
+
+7. Select **Do this from your agent**. The panel shows three things for this form: the request to
+   ask your agent, **The MCP call it makes**, and **Or in a terminal**, the CLI line. You use the
+   same shapes in Steps 4 and 5.
+8. Select **Create project**.
+
+The project opens on **Architecture** with the template's cluster on the canvas. Nothing exists in
+your cloud yet. You plan and deploy from Architecture when you are ready.
+
+## Step 2 — Create from a scan of a repository
+
+A scan reads a repository and proposes the components it needs. The proposal is not applied: it
+opens on Architecture as proposed changes that you accept, edit or reject.
+
+1. Open **New project** again, as in Step 1.
+2. Under **Start from**, select **Repository**. The list shows the repositories the GitHub app can
+   read. For a repository that is not in the list, select **Enter a URL** and paste its `https://`
+   URL.
+3. Select **Import** next to your repository. Its row shows **Scanning**, usually for under a
+   minute. You can fill in the rest of the form while it runs.
+4. When the row shows **Scanned**, read the table under **What Create starts with**. Each row is
+   one component: its **Shape**, where it was **Found in** your code, and its price **Per month**.
+5. Under **Cloud account**, select your account. The shapes and prices follow that account's cloud.
+   With no account, the table says the components are not priced yet.
+6. **Project name** is filled in from the repository, with the line **Named after** under it.
+   Replace it with `tutorial-scan`.
+7. Select **Create project**.
+
+The project opens on **Architecture** with the proposal attached. Review each proposed component
+there before you plan. If a scan is still running when you select Create, the project is created
+anyway, and the proposal appears on Architecture when the scan finishes.
+
+## Step 3 — Create from a description
+
+With **Describe it**, the assistant reads a few sentences and fills in the form for you.
+
+1. Open **New project** again.
+2. Under **Start from**, select **Describe it**.
+3. Enter what the project runs, for example:
+
+   ```text
+   An API for our checkout, with a Postgres database and a Redis cache for carts.
+   ```
+
+   You can also select one of the **Examples** under the field.
+4. Select **Fill in**, or press **Ctrl + Enter**. Each Fill in uses one AI turn.
+5. If the assistant asks a question, select an answer. It asks at most one.
+6. Read the result. The line **Filled in** says what changed: the name, the components, and
+   sometimes the region. Each component in the table has a **Why** column that quotes the words it
+   came from. Select **Undo** to go back to the form as it was.
+7. Check **Cloud account** and **Region**. In **Project name**, enter `tutorial-described`.
+8. Select **Do this from your agent**. The panel says there is no create to hand to an agent: a
+   described project is made from the proposal that Fill in stored on this page.
+9. Select **Create project**.
+
+The project opens on **Architecture**, and the components the assistant proposed are proposed
+changes, as in Step 2.
+
+<Callout type="info">
+  What Fill in stores can expire before you select Create. The page then asks you to fill in
+  again. Your description is kept.
+</Callout>
+
+## Step 4 — Create from the terminal
+
+`--template` and `--from-scan` make the project the New project page makes: one environment,
+`production`.
+
+1. Find the label of your cloud account:
+
+   ```bash
+   alethia connector list
+   ```
+
+   Note the value in the **Account** column.
+2. Create the project. Replace `my-account` with that value, and `eu-west-1` with a region of the
+   account's cloud:
+
+   ```bash
+   alethia project create tutorial-cli --region eu-west-1 --cloud-account my-account --template standard --no-manifest
+   ```
+
+   `--no-manifest` makes the command ignore any `alethia.yaml` in the current directory. Without
+   `--template` or `--from-scan`, the command makes a production and a preview environment instead.
+   If the region is one the template cannot build in, the command refuses it and lists the regions
+   it can use.
+3. Check the result:
+
+   ```bash
+   alethia project list
+   ```
+
+   `tutorial-cli` is in the list. Nothing has been applied to it yet.
+
+To start from a scan instead, pass `--from-scan` with the scan's job id. Repeat the flag for each
+scan. The CLI cannot start a scan itself. The job id comes from an agent's `scan_repo`, as in
+Step 5, or from the CLI line in the page's **Do this from your agent** panel.
+
+## Step 5 — Create from your agent
+
+An agent makes the same project with two MCP tools. `scan_repo` starts a scan and returns its job
+id. `create_project` creates the project and attaches the scan's proposal.
+
+1. Ask your agent, with your own values:
+
+   ```text
+   Create the Alethia project tutorial-agent from https://github.com/my-org/my-repo on my-account in eu-west-1.
+   ```
+
+2. The agent starts a scan and waits for it to finish:
+
+   ```text
+   scan_repo({ "repo": "https://github.com/my-org/my-repo", "idempotency_key": "…" })
+   wait_for_job({ "job_id": "…" })
+   ```
+
+3. Then it creates the project from the finished scan:
+
+   ```text
+   create_project({
+     "name": "tutorial-agent",
+     "region": "eu-west-1",
+     "cloud_account": "…",
+     "from_scans": ["…"],
+     "idempotency_key": "…"
+   })
+   ```
+
+4. Read what the agent reports. `create_project` returns `status` `created`, the project's `url`,
+   and the `proposal_id` of the attached proposal. Open the `url`: the project is on Architecture
+   with the proposal, as in Step 2.
+
+To make a project from a template instead, the call carries `"template": "standard"` and no
+`from_scans`. A template needs `cloud_account`. If a value is wrong, `create_project` answers
+`invalid` and names the argument and how to fix it, for example the regions the account's cloud
+has.
+
+If the agent sends the same call again with the same `idempotency_key`, it gets the project the
+first call made, and nothing is created twice.
+
+## Clean up
+
+Delete the five projects. Nothing was provisioned, so nothing in your cloud needs a teardown:
+
+```bash
+alethia project delete tutorial-template --yes
+alethia project delete tutorial-scan --yes
+alethia project delete tutorial-described --yes
+alethia project delete tutorial-cli --yes
+alethia project delete tutorial-agent --yes
+```
+
+A delete removes the project's record and its environments, and it cannot be undone.
+
+## What you did
+
+You:
+
+- Created a project from a template, from a scan and from a description on the New project page.
+- Saw that a scan's and a description's components open as proposed changes, to review on
+  Architecture before anything is planned.
+- Made the same projects from the terminal and from an agent, which the **Do this from your agent**
+  panel spells out for any form.
+
+Next, deploy one of them: follow the deploy part of a [quickstart](/get-started). For every
+`alethia project create` flag, see the [CLI reference](/reference/cli/project#alethia-project-create).
+For every MCP argument, see the [change tools](/agents/change-tools).
