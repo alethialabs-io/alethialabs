@@ -97,8 +97,8 @@ describe("OrgGeneral — a slug it refuses", () => {
 
 		const alert = await screen.findByRole("alert");
 		expect(alert).toHaveTextContent(TAKEN);
-		// The question closed: the field and its sentence are what is on screen.
-		expect(screen.queryByRole("alertdialog")).toBeNull();
+		// The question closed (after its exit animation): the field and its sentence are what is on screen.
+		await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 		expect(slug).toHaveAttribute("aria-invalid", "true");
 		expect(slug).toHaveAttribute("aria-describedby", alert.id);
 		expect(saveOrgGeneral).toHaveBeenCalledWith(expect.objectContaining({ slug: "globex" }));
