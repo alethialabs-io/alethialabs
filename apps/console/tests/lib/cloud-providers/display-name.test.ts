@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import {
 	byCloudDisplayOrder,
-	CLOUD_DISPLAY_ORDER,
 	cloudDisplayName,
 	cloudDisplayNameOf,
 } from "@/lib/cloud-providers/display-name";
@@ -21,9 +20,14 @@ describe("cloudDisplayName", () => {
 		expect(cloudDisplayName("aws")).toBe("AWS");
 	});
 
-	it("names every provisioning cloud, and the order lists each exactly once", () => {
+	it("names every provisioning cloud, and gives each its own place in the order", () => {
 		for (const slug of CLOUD_PROVIDER_SLUGS) expect(cloudDisplayName(slug)).not.toBe("");
-		expect([...CLOUD_DISPLAY_ORDER].sort()).toEqual([...CLOUD_PROVIDER_SLUGS].sort());
+		const ordered = [...CLOUD_PROVIDER_SLUGS].sort(byCloudDisplayOrder);
+		ordered.slice(1).forEach((slug, i) => {
+			const before = ordered[i];
+			if (before === undefined) throw new Error("no cloud before this one");
+			expect(byCloudDisplayOrder(before, slug)).toBeLessThan(0);
+		});
 	});
 
 	it("reads a plain string, and answers nothing for a slug that is not a cloud", () => {
