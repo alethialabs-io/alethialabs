@@ -144,9 +144,41 @@
 	],
 	"company-ops-notes": [
 		".claude/COORDINATION.md",
-		"PROGRAMME.md",
+		"PROGRAMME.md"
+	],
+	"harness-private": [
+		".claude/hooks/guard-compose.sh",
+		".claude/hooks/guard-destroy.sh",
+		".claude/hooks/guard-merge.sh",
+		".claude/hooks/guard-runtime.sh",
+		".claude/hooks/guard-spend.sh",
+		".claude/hooks/guard-worktree.sh",
+		".claude/hooks/lib/cmdline.sh",
+		".claude/hooks/session-cleanup.sh",
+		".claude/hooks/session-runtime.sh",
+		".claude/skills/console-prod-qa/SKILL.md",
+		".claude/skills/console-prod-qa/allowlist.yaml",
+		".claude/skills/console-prod-qa/b2-record.mjs",
+		".claude/skills/decompose/SKILL.md",
+		".claude/skills/dev/SKILL.md",
+		".claude/skills/foundry/SKILL.md",
+		"scripts/backups-ls.sh",
+		"scripts/board-dashboard.mjs",
+		"scripts/check-one-board.mjs",
+		"scripts/claim-work.sh",
+		"scripts/complete-work.sh",
+		"scripts/coordinate.sh",
 		"scripts/creds.py",
-		"scripts/creds/profiles.json"
+		"scripts/creds/profiles.json",
+		"scripts/decompose-validate.mjs",
+		"scripts/engine.sh",
+		"scripts/lib/board-body-fixtures.json",
+		"scripts/lib/board-labels.json",
+		"scripts/lib/board-pr.sh",
+		"scripts/lib/scope-overlap.mjs",
+		"scripts/programme-fetch.sh",
+		"scripts/programme-rollup.mjs",
+		"scripts/seed-launch-board.sh"
 	],
 	"dead": []
 }
