@@ -32,12 +32,16 @@ export async function settleThrown<T>(call: () => Promise<T>): Promise<ActionRes
 	}
 }
 
-/** A server action's own answer: a value, or a refusal sentence about one form field. */
-export type FieldRefusalOutcome<T> = { ok: true; value: T } | { ok: false; error: string };
+/**
+ * A server action's own answer: a value, or a refusal sentence about one form field — `field` when
+ * the action names it, else the caller's default.
+ */
+export type FieldRefusalOutcome<T> = { ok: true; value: T } | { ok: false; error: string; field?: string };
 
 /**
  * Runs a server action that RETURNS a refusal about one form field (`{ ok: false, error }`), as an
- * `ActionResult`: the refusal becomes a `validation` result on `field`, which `useActionMutation`
+ * `ActionResult`: the refusal becomes a `validation` result on the field it names, else on `field`
+ * (the default), which `useActionMutation`
  * hands to the form rather than to a toast. A thrown failure is handled as in {@link settleThrown}.
  */
 export async function settleFieldRefusal<T>(
@@ -50,7 +54,11 @@ export async function settleFieldRefusal<T>(
 	if (!outcome.ok) {
 		return {
 			ok: false,
-			error: { kind: "validation", message: outcome.error, fields: { [field]: [outcome.error] } },
+			error: {
+				kind: "validation",
+				message: outcome.error,
+				fields: { [outcome.field ?? field]: [outcome.error] },
+			},
 		};
 	}
 	return { ok: true, data: outcome.value };

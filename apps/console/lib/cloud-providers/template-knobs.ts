@@ -229,7 +229,7 @@ export function withheldCredentialKnobs(
  */
 const CREDENTIAL_GUIDANCE: Readonly<Record<string, string>> = {
 	"database:rds_extra_credentials":
-		"Alethia generates the extra database user's password and stores the user, password and database name in AWS Secrets Manager. Read them from there after deploy; the secret's ARN is recorded on the database as extra_secret_ref. The user name and database name share this one variable with the password, so they keep the template defaults (demouser on demodb).",
+		"Alethia generates the extra database user's password and stores the user, password and database name in AWS Secrets Manager. Read them there after deploy. The user name and database name are set together with the password, so they keep their defaults.",
 	"secret:value":
 		"Turn off Auto-generate value: Alethia then creates the secret with a placeholder and you set the real value in AWS Secrets Manager after deploy. Or make a secrets connector (Vault, Doppler, Infisical, 1Password) the environment's secrets store and write the value there.",
 };

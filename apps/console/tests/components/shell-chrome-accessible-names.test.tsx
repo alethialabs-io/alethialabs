@@ -131,7 +131,7 @@ describe("shell chrome — accessible names", () => {
 	it("names every button in the topbar inside a project, with the env switcher mounted", async () => {
 		pathname.current = "/acme/atlas/architecture";
 		environments.current = [
-			{ id: "env_1", project_id: "p_atlas", name: "production", stage: "production", is_default: true },
+			{ id: "env_1", project_id: "p_atlas", name: "production", stage: "production", is_default: true, fabric_id: null, placement_mode: "dedicated" },
 		];
 		const { container } = render(<Topbar onOpenSidebar={() => {}} />);
 		// The env switcher mounts only with its list — wait for it, or this asserts against a
@@ -169,7 +169,7 @@ describe("shell chrome — accessible names", () => {
 	it("puts the switcher's purpose ahead of the current selection", async () => {
 		pathname.current = "/acme/atlas/architecture";
 		environments.current = [
-			{ id: "env_1", project_id: "p_atlas", name: "production", stage: "production", is_default: true },
+			{ id: "env_1", project_id: "p_atlas", name: "production", stage: "production", is_default: true, fabric_id: null, placement_mode: "dedicated" },
 		];
 		render(<Topbar onOpenSidebar={() => {}} />);
 

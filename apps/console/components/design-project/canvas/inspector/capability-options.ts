@@ -23,6 +23,7 @@
 import {
 	CACHE_NODE_TYPES,
 	dbEngine,
+	dbEngineFamily,
 	INSTANCE_TYPES,
 	K8S_VERSIONS,
 	NOSQL,
@@ -218,7 +219,8 @@ export function k8sVersionOptions(ctx: FieldCtx): FieldOption[] {
  *
  * Fail-open like every other resolver (#918): with no account rows it returns the catalog's whole
  * offline baseline, so the list is never empty. It returns [] only when no provider or no engine is
- * chosen yet, where an empty list is the honest answer rather than a wrong one.
+ * chosen yet, or the catalog does not model the engine — and the field is then not rendered (`engine_version` in
+ * `config-schema.ts`), because a select that opens on nothing is a defect, not an answer.
  *
  * That fallback used to be the single `default_version`, which made the unsynced case a "picker"
  * with exactly one option — a fresh connect or a failed sync silently lost the axis rather than
@@ -228,8 +230,7 @@ export function k8sVersionOptions(ctx: FieldCtx): FieldOption[] {
 export function dbVersionOptions(ctx: FieldCtx): FieldOption[] {
 	const { provider } = ctx;
 	if (!provider) return [];
-	const family =
-		typeof ctx.config.engine_family === "string" ? ctx.config.engine_family : null;
+	const family = nodeDbFamily(ctx);
 	if (!family) return [];
 	const engine = dbEngine(provider, family);
 	if (!engine) return [];
@@ -243,6 +244,19 @@ export function dbVersionOptions(ctx: FieldCtx): FieldOption[] {
 		return match.versions.map((v) => ({ value: v, label: v, advisory }));
 	}
 	return engine.versions.map((v) => ({ value: v, label: v }));
+}
+
+/**
+ * The node's database engine family, or null when none is chosen: the `engine_family` column when
+ * set, else the family its `engine` value names, read by `dbEngineFamily` as the header reads it. A
+ * database that carries only `engine` ("aurora-postgresql") used to get NO versions while its header
+ * said "PostgreSQL" (#10761 look). With neither set nothing is guessed.
+ */
+export function nodeDbFamily(ctx: FieldCtx): string | null {
+	const { engine_family: family, engine } = ctx.config;
+	if (typeof family === "string" && family) return family;
+	if (typeof engine !== "string" || !engine) return null;
+	return dbEngineFamily({ engine });
 }
 
 /**
@@ -262,10 +276,9 @@ export function dbVersionOptions(ctx: FieldCtx): FieldOption[] {
 export function dbInstanceClassOptions(ctx: FieldCtx): FieldOption[] {
 	const { provider } = ctx;
 	if (!provider) return [];
-	const family =
-		typeof ctx.config.engine_family === "string" ? ctx.config.engine_family : null;
 	// No engine chosen (or one the catalog doesn't model) ⇒ don't narrow: showing the account's whole
 	// SKU set is more useful than showing none, and the engine-agnostic rows are correct either way.
+	const family = nodeDbFamily(ctx);
 	const engineValue = (family ? dbEngine(provider, family) : null)?.value ?? null;
 	const rows = accountRows(ctx, ctx.caps.dbInstanceClasses).filter(
 		(r) => r.engine === null || engineValue === null || r.engine === engineValue,

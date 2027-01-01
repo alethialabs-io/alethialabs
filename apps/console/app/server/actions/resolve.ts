@@ -265,4 +265,8 @@ export interface SwitcherEnv {
 	name: string;
 	stage: string;
 	is_default: boolean;
+	/** The Fabric (cluster) this environment is placed on; null until a dedicated one is deployed. */
+	fabric_id: string | null;
+	/** How it is placed: on a cluster of its own (`dedicated`), or in a namespace on a shared one. */
+	placement_mode: "dedicated" | "namespace" | "vcluster";
 }
