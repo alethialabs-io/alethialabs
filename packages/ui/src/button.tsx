@@ -46,16 +46,26 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        // The critical signal at rest — its ink for the label AND the border — with a transparent
-        // fill, the critical surface on hover, and the base focus ring. It used to be
-        // `border-border text-foreground`, which computed to exactly the ink, fill and border of
-        // the outline Cancel beside it: an armed destructive action that looked like Cancel.
-        // `--destructive` IS `--signal-critical` (packages/brand/src/tokens.css); the system has no
-        // hue, so the difference from outline is the full-strength critical border against
-        // outline's faint `--input` hairline. packages/ui/tests/button-variants.test.tsx refuses a
-        // destructive class list that resolves to outline's paint.
+        // A destructive ACTION is red: the failed-status red the console already keeps for
+        // `StatusBadge` (`--status-failed-fg`, apps/console/app/globals.css, "A · Graphite, part 3"),
+        // for the label AND the border — at rest, on hover and on keyboard focus — with a
+        // transparent fill, the critical surface on hover, and the base focus ring outside the
+        // border (maintainer ruling 2027-01-01, #10845).
+        //
+        // It names `--status-failed-fg` directly, NOT `--destructive`: `--destructive` is
+        // `--signal-critical`, which is the text ink in both themes and also colours form errors,
+        // invalid-field borders, `InlineStatus`, `Notice`, `Alert` and `Badge`. Re-pointing that
+        // token would turn ~170 unrelated sites red. The fallback is `--destructive`, so a surface
+        // that does not load the console's stylesheet still draws the grayscale critical signal.
+        //
+        // Disabled and NOT pending, it drops the red and reads as a disabled outline button: an
+        // action that cannot run must not look armed. Pending keeps the red (dimmed by the base
+        // `disabled:opacity-50`): that is the armed action running.
+        //
+        // packages/ui/tests/button-variants.test.tsx resolves this class list through both
+        // stylesheets and measures every state.
         destructive:
-          "border border-destructive bg-transparent text-destructive shadow-xs hover:bg-[var(--signal-critical-surface)]",
+          "border border-[color:var(--status-failed-fg,var(--destructive))] bg-transparent text-[color:var(--status-failed-fg,var(--destructive))] shadow-xs hover:bg-[var(--signal-critical-surface)] focus-visible:border-[color:var(--status-failed-fg,var(--destructive))] [&:disabled:not([data-pending])]:border-input [&:disabled:not([data-pending])]:text-foreground",
         outline:
           "border border-input bg-input-fill shadow-xs hover:bg-input-fill-hover hover:text-accent-foreground",
         secondary:
