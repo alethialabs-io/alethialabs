@@ -14,7 +14,8 @@
     },
     "required": [
       "job_id"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Read a job's evidence",

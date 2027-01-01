@@ -26,9 +26,11 @@ vi.mock("@/lib/ai/mcp/approval-store", () => ({
 	destroyPlanFor: vi.fn(),
 }));
 vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
+vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 
-import { boundedLogPage, createHandlers, type HandlerDeps, LOG_PAGE_BYTES } from "@/lib/ai/mcp/handlers";
-import type { HandlerContext } from "@/lib/ai/mcp/served";
+import { boundedLogPage, createHandlers, type HandlerDeps, LOG_PAGE_BYTES, MORE_TOOLS_NAMED_NOTE } from "@/lib/ai/mcp/handlers";
+import type { JobProgress } from "@/lib/ai/mcp/domains/core/facts";
+import { type HandlerContext, McpToolRefusal } from "@/lib/ai/mcp/served";
 import type { ApprovalView } from "@/lib/approvals/read";
 import { ApprovalError } from "@/lib/approvals/refusal";
 import type { Actor } from "@/lib/authz/types";
@@ -79,6 +81,8 @@ function deps(over: Partial<HandlerDeps> = {}): HandlerDeps {
 		approvePath: vi.fn(async (_orgId: string, id: string) => `/acme/~/approvals?selected=${id}`),
 		destroyPlanFor: unexpected("destroyPlanFor"),
 		jobStatus: unexpected("jobStatus"),
+		jobProgress: unexpected("jobProgress"),
+		cloudAccountState: unexpected("cloudAccountState"),
 		jobLogPage: unexpected("jobLogPage"),
 		cancelJob: unexpected("cancelJob"),
 		queueScan: unexpected("queueScan"),
@@ -203,7 +207,13 @@ describe("request_apply", () => {
 			),
 			queueDeploy: vi.fn(async () => ({ jobId: "deploy-1" })),
 		});
-		await createHandlers(d).request_apply.call({ plan_job_id: PLAN, project_id: "proj-other" }, CTX);
+		// A target the caller names is not even read: an argument the tool does not declare is refused
+		// before anything is queued (SL-D16), and the queue is told the approval's own record.
+		await expect(
+			createHandlers(d).request_apply.call({ plan_job_id: PLAN, project_id: "proj-other" }, CTX),
+		).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("Allowed keys: plan_job_id, reason") });
+		expect(d.queueDeploy).not.toHaveBeenCalled();
+		await createHandlers(d).request_apply.call({ plan_job_id: PLAN }, CTX);
 		expect(d.queueDeploy).toHaveBeenCalledWith(
 			expect.objectContaining({ projectId: "proj-recorded", environmentId: "env-recorded" }),
 		);
@@ -328,24 +338,29 @@ describe("plan", () => {
 	});
 });
 
+/** A job's progress, as `wait_for_job` reads it. */
+function progress(status: string, over: Partial<JobProgress> = {}): JobProgress {
+	return { status, queuedAt: new Date(0), startedAt: null, phase: null, ...over };
+}
+
 describe("wait_for_job", () => {
 	it("refuses input naming neither a job nor an approval, reading nothing", async () => {
 		const d = deps();
 		await expect(createHandlers(d).wait_for_job.call({}, CTX)).rejects.toThrow();
-		expect(d.jobStatus).not.toHaveBeenCalled();
+		expect(d.jobProgress).not.toHaveBeenCalled();
 		expect(d.readApproval).not.toHaveBeenCalled();
 	});
 
-	it("reports a finished job as done, with no next poll", async () => {
-		const d = deps({ jobStatus: vi.fn(async () => ({ status: "SUCCESS", error_message: null })) });
+	it("reports a finished job as done, with no next poll and a stage that says how it ended", async () => {
+		const d = deps({ jobProgress: vi.fn(async () => progress("SUCCESS")) });
 		const result = await createHandlers(d).wait_for_job.call({ job_id: "job-1" }, CTX);
-		expect(result).toEqual({ subject: "job", status: "SUCCESS", stage: null, done: true, job_id: "job-1", next_poll_s: null });
+		expect(result).toEqual({ subject: "job", status: "SUCCESS", stage: "succeeded", done: true, job_id: "job-1", next_poll_s: null });
 	});
 
 	it("polls until the timeout and then tells the caller when to ask again", async () => {
 		let clock = 0;
 		const d = deps({
-			jobStatus: vi.fn(async () => ({ status: "PROCESSING", error_message: null })),
+			jobProgress: vi.fn(async () => progress("PROCESSING")),
 			sleep: vi.fn(async (ms: number) => {
 				clock += ms;
 			}),
@@ -357,13 +372,67 @@ describe("wait_for_job", () => {
 		expect(d.sleep).toHaveBeenCalled();
 	});
 
+	it("honours a timeout of 110 seconds and refuses one past it (A-22)", async () => {
+		let clock = 0;
+		const d = deps({
+			jobProgress: vi.fn(async () => progress("PROCESSING")),
+			sleep: vi.fn(async (ms: number) => {
+				clock += ms;
+			}),
+			now: () => clock,
+		});
+		await createHandlers(d).wait_for_job.call({ job_id: "job-1", timeout_s: 110 }, CTX);
+		expect(clock).toBeGreaterThan(100_000);
+		expect(clock).toBeLessThanOrEqual(110_000);
+		await expect(createHandlers(d).wait_for_job.call({ job_id: "job-1", timeout_s: 111 }, CTX)).rejects.toThrow();
+	});
+
+	it("names the runner's phase and its minutes, so the stage moves at least once a minute", async () => {
+		let clock = 0;
+		const stages: string[] = [];
+		const d = deps({
+			jobProgress: vi.fn(async () =>
+				progress("PROCESSING", { startedAt: new Date(0), phase: { name: "apply", at: new Date(0) } }),
+			),
+			sleep: vi.fn(async (ms: number) => {
+				clock += ms;
+			}),
+			now: () => clock,
+		});
+		const result = await createHandlers(d).wait_for_job.call(
+			{ job_id: "job-1", timeout_s: 110 },
+			{ ...CTX, progress: async (stage) => void stages.push(stage) },
+		);
+		expect(result.stage).toBe("apply 1 min");
+		expect(stages[0]).toBe("apply <1 min");
+		expect(stages).toContain("apply 1 min");
+		// Told again at least every 15 seconds while it waits, which keeps a quiet stream alive.
+		expect(stages.length).toBeGreaterThanOrEqual(7);
+	});
+
+	it("never answers a null stage, for a queued job or one whose runner names no phase", async () => {
+		const queued = deps({ jobProgress: vi.fn(async () => progress("QUEUED")), now: () => 180_000 });
+		expect((await createHandlers(queued).wait_for_job.call({ job_id: "job-1", timeout_s: 1 }, CTX)).stage).toBe("queued 3 min");
+		const started = deps({ jobProgress: vi.fn(async () => progress("PROCESSING", { startedAt: new Date(0) })), now: () => 60_000 });
+		expect((await createHandlers(started).wait_for_job.call({ job_id: "job-1", timeout_s: 1 }, CTX)).stage).toBe("starting 1 min");
+	});
+
+	it("stops waiting when the client cancels the call", async () => {
+		const abort = new AbortController();
+		abort.abort();
+		const d = deps({ jobProgress: vi.fn(async () => progress("PROCESSING")) });
+		const result = await createHandlers(d).wait_for_job.call({ job_id: "job-1", timeout_s: 110 }, { ...CTX, signal: abort.signal });
+		expect(result.done).toBe(false);
+		expect(d.sleep).not.toHaveBeenCalled();
+	});
+
 	it("reports an approved approval as done, with no job yet", async () => {
 		const d = deps({ readApproval: vi.fn(async () => approval("approved")) });
 		const result = await createHandlers(d).wait_for_job.call({ approval_id: "apr-1" }, CTX);
 		expect(result).toEqual({
 			subject: "approval",
 			status: "approved",
-			stage: null,
+			stage: "approved",
 			done: true,
 			job_id: null,
 			next_poll_s: null,
@@ -371,11 +440,66 @@ describe("wait_for_job", () => {
 		expect(d.readApproval).toHaveBeenCalledWith(ACTOR, "apr-1");
 	});
 
+	it("says a pending approval waits for a person, and how long it has left", async () => {
+		const d = deps({
+			readApproval: vi.fn(async () => approval("pending", { expires_at: new Date(52 * 60_000).toISOString() })),
+		});
+		const result = await createHandlers(d).wait_for_job.call({ approval_id: "apr-1", timeout_s: 1 }, CTX);
+		expect(result.stage).toBe("waiting for a person, 52 min left");
+	});
+
 	it("never queues anything, whatever the approval says", async () => {
 		const d = deps({ readApproval: vi.fn(async () => approval("approved")) });
 		await createHandlers(d).wait_for_job.call({ approval_id: "apr-1" }, CTX);
 		expect(d.queueDeploy).not.toHaveBeenCalled();
 		expect(d.queueDestroy).not.toHaveBeenCalled();
+	});
+});
+
+describe("plan — a refusal names what a person must do", () => {
+	/** The refusal the queueing action throws when a project cannot be planned. */
+	function jobRefusal(message: string): Error {
+		const err = new Error(message);
+		err.name = "JobRefusalError";
+		return err;
+	}
+	const INPUT = { project_id: "11111111-1111-4111-8111-000000000001", environment_id: "11111111-1111-4111-8111-000000000002", idempotency_key: "plan-key-0001" };
+
+	it.each([
+		["missing", "no_cloud_account"],
+		["unverified", "cloud_not_verified"],
+	] as const)("a project whose cloud account is %s is refused %s, keeping the sentence", async (state, code) => {
+		const d = deps({
+			queuePlan: vi.fn(async () => {
+				throw jobRefusal("This project has no cloud identity.");
+			}),
+			cloudAccountState: vi.fn(async () => state),
+		});
+		const err = await createHandlers(d).plan.call(INPUT, CTX).catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(McpToolRefusal);
+		expect(err).toMatchObject({ code, message: "This project has no cloud identity." });
+		expect(d.cloudAccountState).toHaveBeenCalledWith(ACTOR, INPUT.project_id);
+	});
+
+	it("any other refusal to queue goes out as it was thrown", async () => {
+		const thrown = jobRefusal("A job is already running.");
+		const d = deps({
+			queuePlan: vi.fn(async () => {
+				throw thrown;
+			}),
+			cloudAccountState: vi.fn(async () => "other" as const),
+		});
+		await expect(createHandlers(d).plan.call(INPUT, CTX)).rejects.toBe(thrown);
+	});
+
+	it("a failure that is not a refusal is not looked into", async () => {
+		const d = deps({
+			queuePlan: vi.fn(async () => {
+				throw new TypeError("boom");
+			}),
+		});
+		await expect(createHandlers(d).plan.call(INPUT, CTX)).rejects.toThrow("boom");
+		expect(d.cloudAccountState).not.toHaveBeenCalled();
 	});
 });
 
@@ -532,6 +656,25 @@ describe("scan_repo", () => {
 			createHandlers(deps({ queueScan })).scan_repo.call({ repo: "https://github.com/acme/api", idempotency_key: "k" }, CTX),
 		).rejects.toThrow();
 		expect(queueScan).not.toHaveBeenCalled();
+	});
+});
+
+describe("list_more_tools", () => {
+	const UNLISTED = [{ name: "get_evidence", title: "Read a job's evidence", description: "Reads a receipt.", group: "operations" }];
+
+	it("returns the tools the server says this connection can call and is not listed, and no note", async () => {
+		const result = await createHandlers(deps()).list_more_tools.call({}, { ...CTX, connection: { unlisted: UNLISTED, featuresNamed: false } });
+		expect(result).toEqual({ tools: UNLISTED, note: null });
+	});
+
+	it("says a person changes the groups on a connection whose URL named them", async () => {
+		const result = await createHandlers(deps()).list_more_tools.call({}, { ...CTX, connection: { unlisted: [], featuresNamed: true } });
+		expect(result).toEqual({ tools: [], note: MORE_TOOLS_NAMED_NOTE });
+	});
+
+	it("answers an empty list outside a served connection, and refuses an argument it does not take", async () => {
+		expect(await createHandlers(deps()).list_more_tools.call({}, CTX)).toEqual({ tools: [], note: null });
+		await expect(createHandlers(deps()).list_more_tools.call({ group: "access" }, CTX)).rejects.toMatchObject({ code: "invalid_input" });
 	});
 });
 

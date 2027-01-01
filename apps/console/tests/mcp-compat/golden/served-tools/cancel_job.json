@@ -13,7 +13,8 @@
     },
     "required": [
       "job_id"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Cancel a job",

@@ -10,7 +10,8 @@
 // required property, a wrong type, null, past every length and numeric bound, a non-integer, a
 // non-member of an enum, an extra property, a non-object root). Each is sent through the route.
 //
-// THE ORACLE is the tool's own zod schema — the validator the server runs. Asserted:
+// THE ORACLE is the tool's own zod schema plus its refusal of a key the schema does not name — the
+// validator the server runs. Asserted:
 //   · no answer is a 5xx or a non-JSON-RPC body; every refusal names a reason;
 //   · a call the validator refuses never reaches the handler (no partial write can follow);
 //   · a call it accepts reaches the handler once, with exactly the parsed input, and its result is
@@ -102,6 +103,7 @@ vi.mock("@/app/server/actions/projects", () => ({ planProject: vi.fn(), provisio
 vi.mock("@/app/server/actions/jobs", () => ({ cancelJob: vi.fn() }));
 vi.mock("@/app/server/actions/scanner", () => ({ scanRepo: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobStatus: vi.fn() }));
+vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 vi.mock("@/lib/ai/mcp/approval-store", () => ({
 	findOwnApproval: vi.fn(),
 	requestOwnApproval: vi.fn(),
@@ -110,8 +112,9 @@ vi.mock("@/lib/ai/mcp/approval-store", () => ({
 }));
 vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 
+import { unknownArguments } from "@/lib/ai/mcp/portable-schema";
 import { listExternalTools, type NamedExternalTool } from "@/lib/ai/mcp/surface";
-import { type CallOutcome, type ListedTool, listedTools, outcomeOf, refusalReason, rpc } from "./route-client";
+import { type CallOutcome, type ListedTool, listedTools, MCP_URL, outcomeOf, refusalReason, rpc } from "./route-client";
 import {
 	ARGUMENT_SENTINEL,
 	generateValid,
@@ -153,10 +156,12 @@ function seedOf(name: string, i: number): number {
 }
 
 const DECLARED = listExternalTools();
+/** The URL that lists every declared tool: the default list leaves some out (A-20). */
+const EVERY_TOOL_URL = `${MCP_URL}?features=all`;
 let advertised = new Map<string, ListedTool>();
 
 beforeAll(async () => {
-	const answer = await rpc(1, "tools/list");
+	const answer = await rpc(1, "tools/list", {}, { url: EVERY_TOOL_URL });
 	if (answer.status !== 200) throw new Error(`tools/list answered ${answer.status}`);
 	const tools = listedTools(answer);
 	if (tools === null) throw new Error(`tools/list did not answer a tool list: ${JSON.stringify(answer.body).slice(0, 300)}`);
@@ -190,7 +195,7 @@ function refusedWithReason(outcome: CallOutcome): boolean {
 async function callAndCheck(tool: NamedExternalTool, args: JsonValue, label: string) {
 	const reachedBefore = reached.length;
 	const rowsBefore = db.inserted.length;
-	const answer = await rpc(2, "tools/call", { name: tool.name, arguments: args });
+	const answer = await rpc(2, "tools/call", { name: tool.name, arguments: args }, { url: EVERY_TOOL_URL });
 	const outcome = outcomeOf(answer);
 	expect(answer.status, `${label}: a 5xx or other HTTP failure`).toBeLessThan(500);
 	expect(answer.rpc, `${label}: the body is not a JSON-RPC response`).not.toBeNull();
@@ -251,6 +256,16 @@ describe("schema fuzz — the denominator", () => {
 	});
 });
 
+/**
+ * The server's own verdict on `args`: the tool's zod schema, and no key the schema does not name
+ * (SL-D16: a key zod would strip is refused instead; lib/ai/mcp/portable-schema.ts).
+ */
+function validatorVerdict(tool: NamedExternalTool, args: unknown) {
+	const parsed = tool.inputSchema.safeParse(args);
+	if (parsed.success && unknownArguments(tool.inputSchema, args).length > 0) return { success: false as const };
+	return parsed;
+}
+
 describe("schema fuzz — every declared tool", () => {
 	it.each(DECLARED.map((tool): [string, NamedExternalTool] => [tool.name, tool]))("%s", async (name, tool) => {
 		const schema = advertised.get(name)?.inputSchema;
@@ -263,7 +278,7 @@ describe("schema fuzz — every declared tool", () => {
 			const seed = seedOf(name, i);
 			const args = generateValid(schema, schema, seededRandom(seed));
 			const label = `${name} valid seed=${seed}`;
-			const verdict = tool.inputSchema.safeParse(args);
+			const verdict = validatorVerdict(tool, args);
 			const { outcome, reachedNow, rows } = await callAndCheck(tool, args, label);
 			if (verdict.success) {
 				accepted++;
@@ -288,7 +303,7 @@ describe("schema fuzz — every declared tool", () => {
 		const drift: string[] = [];
 		for (const mutation of mutationsOf(base, schema)) {
 			const label = `${name} ${mutation.label}`;
-			const verdict = tool.inputSchema.safeParse(mutation.args);
+			const verdict = validatorVerdict(tool, mutation.args);
 			const { outcome, reachedNow, rows } = await callAndCheck(tool, mutation.args, label);
 			if (mutation.advertisedForbids && verdict.success) drift.push(mutation.label);
 			if (verdict.success && isRecord(mutation.args)) {
