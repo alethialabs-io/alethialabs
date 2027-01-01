@@ -9,8 +9,8 @@
 //   · the caller's organization — explicitly (`projects.org_id = actor.orgId`) as well as by the
 //     transaction's row-level security, whose owner arm would otherwise also admit the caller's
 //     personal-workspace projects while they act in a team organization;
-//   · the plan's Activity retention, clamped on the server the way the Activity log is
-//     (`activityRetentionFloor`, DECISIONS A-39): whatever cursor the caller sends, nothing older.
+//   · the plan's Activity retention, clamped on the server the way the Activity log is (DECISIONS
+//     A-39, lib/design-history/retention.ts): whatever cursor the caller sends, nothing older.
 // A write that changed nothing (a no-op save still moves the revision) is not an entry.
 //
 // Paged by the console keyset standard over (created_at ms, audit id), like every list.
@@ -23,7 +23,8 @@ import { withActorScope } from "@/lib/db";
 import { auditLog, projects } from "@/lib/db/schema";
 import { ACTOR_KINDS, EVENT_VIA } from "@/lib/events/kinds";
 import { DESIGN_WRITE_ACTIONS } from "@/lib/projects/design-revision";
-import { activityReadScopeOf, activityRetentionFloor } from "@/lib/queries/activity";
+import { getEnterprise } from "@/lib/enterprise";
+import { designHistoryRetentionDays, designHistoryRetentionFloor } from "./retention";
 import {
 	type KeysetListPage,
 	type KeysetPageRequest,
@@ -104,7 +105,10 @@ export async function readDesignHistoryPage(
 	req: DesignHistoryRequest,
 	now: Date = new Date(),
 ): Promise<KeysetListPage<DesignHistoryEntry>> {
-	const readScope = await activityReadScopeOf(actor);
+	// The plan's entitlements from the scope, else resolved for the org now (a CLI actor may be built
+	// without them), else Community (lib/design-history/retention.ts; #10834's helper replaces this).
+	const entitlements = actor.entitlements ?? (await getEnterprise()?.resolveEntitlements?.(actor.orgId));
+	const readScope = { orgId: actor.orgId, retentionDays: designHistoryRetentionDays(entitlements) };
 	const sortKey = keysetSortKey(auditLog.created_at);
 	const rows = await withActorScope(actor, (tx) =>
 		tx
@@ -117,7 +121,7 @@ export async function readDesignHistoryPage(
 					inArray(auditLog.action, [...DESIGN_WRITE_ACTIONS]),
 					sql`(${auditLog.changes}->'design'->>'environment_id' = ${req.environmentId}) IS TRUE`,
 					sql`(${auditLog.changes}->'design'->'components' <> '[]'::jsonb) IS TRUE`,
-					gte(auditLog.created_at, activityRetentionFloor(readScope.retentionDays, now)),
+					gte(auditLog.created_at, designHistoryRetentionFloor(readScope.retentionDays, now)),
 					keysetAfter(sortKey, auditLog.id, req.cursor, "integer"),
 				),
 			)

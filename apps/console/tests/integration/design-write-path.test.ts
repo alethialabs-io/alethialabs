@@ -18,7 +18,10 @@
 //       gives none;
 //   (6) tenancy: a caller from another organization — or the same person acting in another
 //       organization — reads no entry;
-//   (7) no secret value reaches audit_log.
+//   (7) no secret value reaches audit_log;
+//   (8)/(9) CONCURRENCY: two saves of one environment at once — through the writer and through the
+//       action — both succeed, serialize, and leave exactly one design: no duplicate row, no lost
+//       component, no deadlock.
 //
 // Stubbed: the PDP guard (its own suites pin it) and the after-commit Activity writer (asserted as
 // called); the write, the reconcile, row-level security and the read are real.
@@ -85,6 +88,8 @@ const ENV_RESAVED = randomUUID();
 const ENV_FRESH = randomUUID();
 /** The acceptance environment. */
 const ENV_HISTORY = randomUUID();
+/** The concurrency environment. */
+const ENV_CONCURRENT = randomUUID();
 const CANARY = "canary-design-history-s3cr3t";
 
 const image = { kind: "image" as const, image: "nginx:1.27" };
@@ -130,6 +135,7 @@ describeIfDb("the design write path — stable component ids and the Design hist
 			{ id: ENV_RESAVED, project_id: PROJ, user_id: USER, name: "resaved" },
 			{ id: ENV_FRESH, project_id: PROJ, user_id: USER, name: "fresh" },
 			{ id: ENV_HISTORY, project_id: PROJ, user_id: USER, name: "history" },
+			{ id: ENV_CONCURRENT, project_id: PROJ, user_id: USER, name: "concurrent" },
 		]);
 	});
 
@@ -403,5 +409,55 @@ describeIfDb("the design write path — stable component ids and the Design hist
 		expect((await readDesignHistoryPage(samePersonElsewhere, { projectId: PROJ, environmentId: ENV_HISTORY, limit: 10 })).rows).toEqual([]);
 		// The positive control: the owning organization does read them.
 		expect((await readDesignHistoryPage(actorOf("session"), { projectId: PROJ, environmentId: ENV_HISTORY, limit: 10 })).rows.length).toBe(3);
+	});
+
+	it("(8) CONCURRENCY: two saves of one environment at once serialize — no duplicate, no lost component, no deadlock", async () => {
+		await save(ENV_CONCURRENT, designWith([{ name: "shared", source: image }, { name: "x", source: image }]));
+		const sharedId = (await serviceIds(ENV_CONCURRENT)).get("shared");
+
+		for (let round = 0; round < 5; round++) {
+			const a = designWith([{ name: "shared", source: image, replicas: 2 }, { name: "x", source: image }, { name: `a${round}`, source: image }]);
+			const b = designWith([{ name: "shared", source: image, replicas: 4 }, { name: "y", source: image }, { name: `b${round}`, source: image }]);
+			const outcomes = await Promise.allSettled([save(ENV_CONCURRENT, a), save(ENV_CONCURRENT, b)]);
+			expect(outcomes.map((o) => o.status)).toEqual(["fulfilled", "fulfilled"]);
+
+			// The environment holds exactly ONE of the two designs — whichever committed last — whole.
+			const rows = await getServiceDb()
+				.select({ id: projectServices.id, name: projectServices.name, replicas: projectServices.replicas })
+				.from(projectServices)
+				.where(eq(projectServices.environment_id, ENV_CONCURRENT));
+			const names = rows.map((r) => r.name).sort();
+			expect([["a" + round, "shared", "x"].sort(), ["b" + round, "shared", "y"].sort()]).toContainEqual(names);
+			expect(new Set(names).size).toBe(names.length);
+			const shared = rows.find((r) => r.name === "shared");
+			expect(shared?.id).toBe(sharedId);
+			expect(shared?.replicas).toBe(names.includes("x") ? 2 : 4);
+			// Singletons stay single.
+			const clusters = await getServiceDb().select({ id: projectCluster.id }).from(projectCluster).where(eq(projectCluster.environment_id, ENV_CONCURRENT));
+			expect(clusters).toHaveLength(1);
+		}
+
+		// Two identical saves at once: the same ids, one row each.
+		const same = designWith([{ name: "shared", source: image }, { name: "x", source: image }]);
+		await Promise.all([save(ENV_CONCURRENT, same), save(ENV_CONCURRENT, same)]);
+		const after = await serviceIds(ENV_CONCURRENT);
+		expect([...after.keys()].sort()).toEqual(["shared", "x"]);
+		expect(after.get("shared")).toBe(sharedId);
+	});
+
+	it("(9) CONCURRENCY: two design writes through the action at once both land, one after the other", async () => {
+		vi.mocked(authorizeDeferred).mockResolvedValue(actorOf("session"));
+		vi.mocked(authorize).mockResolvedValue(actorOf("session"));
+		const outcomes = await Promise.allSettled([
+			updateProjectDesign(PROJ, ENV_CONCURRENT, designWith([{ name: "shared", source: image, replicas: 6 }]), { surface: "console" }),
+			updateProjectDesign(PROJ, ENV_CONCURRENT, designWith([{ name: "shared", source: image, replicas: 7 }]), { surface: "cli" }),
+		]);
+		expect(outcomes.map((o) => o.status)).toEqual(["fulfilled", "fulfilled"]);
+		const rows = await getServiceDb()
+			.select({ name: projectServices.name, replicas: projectServices.replicas })
+			.from(projectServices)
+			.where(eq(projectServices.environment_id, ENV_CONCURRENT));
+		expect(rows).toHaveLength(1);
+		expect([6, 7]).toContain(rows[0]?.replicas);
 	});
 });

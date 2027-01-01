@@ -28,6 +28,9 @@
 // `created_at` is kept from the row's first insert (it used to be reset on every save). Rows are
 // written in design order, one statement per table, so the stored order is the design's, as before.
 //
+// CONCURRENCY. A write takes a transaction-scoped advisory lock on its environment before it reads, so
+// two writes of one environment serialize and the later one reconciles against what the earlier left.
+//
 // DELETE. Only the rows whose key the design no longer holds are deleted, after the upsert, so their
 // dependants behave as the foreign keys say (SET NULL for deployments and backups, CASCADE for the
 // children). The normalized children of a kept row (cluster_admins, topic_subscriptions,
@@ -244,6 +247,11 @@ export async function writeComponents(
 	opts?: WriteComponentsOptions,
 ): Promise<ComponentWriteResult> {
 	const renames = opts?.renames ?? [];
+	// Two writes of ONE environment run one after the other: the second waits here until the first
+	// commits, then reads what it left. Without it, each would delete the rows it did not keep while the
+	// other's inserts were still invisible to it, and the result would depend on timing. Taken first,
+	// before any read or write, and held to commit (transaction-scoped), so it cannot deadlock with itself.
+	await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`design-write:${environmentId}`}, 0))`);
 	const stored = await readEnvComponents(tx, projectId, environmentId);
 	const before = designRowsOf(stored);
 	await applyRenames(tx, projectId, environmentId, stored, renames);
