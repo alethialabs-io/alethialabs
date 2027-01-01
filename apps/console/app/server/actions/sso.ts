@@ -17,6 +17,7 @@
 // path the CLI's `alethia sso create|update|delete` shares (#8317), where the port writes the rows
 // itself. Domain verification still reaches @better-auth/sso's own endpoints through `callAuth`.
 
+import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
 import type {
 	PortResult,
 	SsoConfigFields,
@@ -103,6 +104,20 @@ export interface SsoBootstrap {
 	slug: string;
 	/** Public origin, for the SP URLs shown to the IdP admin. */
 	origin: string;
+	/**
+	 * The addressed org's display name, read on the server so every section names it the same way in
+	 * the server's render and the browser's (the workspace store is not loaded on the server).
+	 */
+	orgName: string;
+	/**
+	 * The viewer is an ACTIVE owner (or the person of a personal workspace): the role that changes
+	 * sign-in requirements and enforcement. The sections' own reads still decide every control.
+	 */
+	viewerIsOwner: boolean;
+	/** The organization's active owners, asked only when the viewer is not one; null otherwise. */
+	owners: PermissionHolders | null;
+	/** Who holds `member:manage_members`, asked only when the viewer does not; null otherwise. */
+	managers: PermissionHolders | null;
 }
 
 /** The refusal an organization without single sign-on is given, and the one with no port at all. */

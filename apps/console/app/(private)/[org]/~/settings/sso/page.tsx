@@ -11,16 +11,15 @@ import { GROUP_MAPPING_ANCHOR } from "@/components/settings/sso-group-mapping/gr
 import { GroupMappingSection } from "@/components/settings/sso-group-mapping/group-mapping-section";
 import { EnforcementSection } from "@/components/settings/sso-policy/enforcement-section";
 import { ENFORCEMENT_ANCHOR } from "@/components/settings/sso-policy/sso-policy-copy";
+import { SsoAccessNotice } from "@/components/settings/sso/sso-access-notice";
 import { SsoManager } from "@/components/settings/sso/sso-manager";
 import { SsoNoAccess } from "@/components/settings/sso/sso-no-access";
 import { SsoReadFailed } from "@/components/settings/sso/sso-read-failed";
-import { ssoQueryFromUrl } from "@/components/settings/sso/sso-filters";
 import { SignInRequirementsSection } from "@/components/settings/sign-in-policy/sign-in-requirements-section";
 import { SIGN_IN_REQUIREMENTS_ANCHOR } from "@/components/settings/sign-in-policy/policy-copy";
 import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
 import { getSignInPolicyGate } from "@/lib/enterprise";
 import { getQueryClient } from "@/lib/query/client";
-import { paramReader } from "@/lib/query/filter-url-codec";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
 import { PERSONAL_ORG_SLUG } from "@/lib/routing";
@@ -44,11 +43,19 @@ export async function generateMetadata() {
  * gets the upsell as the page's whole body — no provider read prefetched, no toolbar, no filter bar
  * over it — and `loading.tsx` draws the same answer from the same request-cached actor.
  *
- * With the entitlement, the pristine provider list (the facet counts' universe) and the list for
- * the link's filters are prefetched, so the browser fetches nothing on mount (B1).
+ * With the entitlement, the provider list is prefetched, so the browser fetches nothing on mount
+ * (B1). It is one bounded table with no filters (org settings design 2026-12-31, Δ1), so there is
+ * one key.
+ *
+ * ONE NOTICE SAYS WHO CAN CHANGE WHAT (Δ3), under the description, from the bootstrap's own answer
+ * (the owners, and the holders of Manage members); the sections show values with no buttons.
+ *
+ * THE ORGANIZATION'S NAME COMES FROM THE BOOTSTRAP, read here, and is handed to every section: the
+ * workspace store the sections used to read is empty during the server render, so the server wrote
+ * the slug and the browser the name, and the page changed under the reader as it hydrated.
  *
  * THE PAGE IS SECTIONS (EDN-E5-UI, #8650), each under a `SectionHeading`: Identity providers (the
- * manager, unchanged), Enforcement (enforced single sign-on, whose read is prefetched with the
+ * provider table, which heads itself: its heading carries Connect provider), Enforcement (enforced single sign-on, whose read is prefetched with the
  * provider list), Group mapping (EDN-E6-UI, #8651: below Enforcement, Q10; its bootstrap and
  * mappings are prefetched too, and it heads itself, because its heading carries "Apply now"), then
  * SCIM provisioning (EDN-E7-UI, #8652), whose bootstrap and connections are prefetched with them.
@@ -64,15 +71,11 @@ export async function generateMetadata() {
  * SSO upsell rather than only the upsell. It is drawn only where a sign-in policy gate enforces it
  * (an enterprise build) and never in the personal organization; its read is prefetched with the rest.
  *
- * Without SSO, sign-in requirements or SCIM connections, the upsell stays the page's whole body.
+ * Without SSO, sign-in requirements or SCIM connections, the upsell stays the page's whole body. It
+ * is the page's ONE upsell (Δ4): it says that session limits come with Enterprise too, so the
+ * lifetimes above it carry no sales link of their own.
  */
-export default async function SsoPage({
-	params,
-	searchParams,
-}: {
-	params: Promise<{ org: string }>;
-	searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default async function SsoPage({ params }: { params: Promise<{ org: string }> }) {
 	const t = await getTranslations("access.ssoPage");
 	const queryClient = getQueryClient();
 	const rpc = serverOrpc();
@@ -96,15 +99,17 @@ export default async function SsoPage({
 	if (signInPolicy) {
 		await queryClient.prefetchQuery(rpc.signInPolicy.policy.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	}
+	const orgName = bootstrap.orgName || bootstrap.slug;
 	const requirements = signInPolicy ? (
 		<section id={SIGN_IN_REQUIREMENTS_ANCHOR} aria-label={t("requirementsTitle")} className="scroll-mt-4 space-y-3">
 			<SectionHeading
 				title={t("requirementsTitle")}
 				description={t("requirementsDescription")}
 			/>
-			<SignInRequirementsSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+			<SignInRequirementsSection orgName={orgName} orgSlug={bootstrap.slug} />
 		</section>
 	) : null;
+	const upsell = <FeatureUpsell feature="sso" title={t("upsellTitle")} blurb={t("upsellBlurb")} />;
 
 	if (!bootstrap.sso) {
 		await scimReads;
@@ -112,22 +117,27 @@ export default async function SsoPage({
 			? undefined
 			: queryClient.getQueryData(rpc.scim.connections.queryOptions({ input: undefined }).queryKey);
 		const hasScim = scimConnections !== undefined && scimConnections.length > 0;
-		if (!requirements && !hasScim) return <FeatureUpsell feature="sso" />;
+		if (!requirements && !hasScim) return upsell;
 		return (
 			<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("signInPolicy", "scim") })}>
 				<div className="space-y-8">
+					<SsoAccessNotice
+						bootstrap={bootstrap}
+						ownerScope={requirements ? "requirements" : null}
+						manageScope={hasScim ? "scim" : null}
+					/>
 					{requirements}
 					{requirements ? (
 						<section aria-label={t("singleSignOn")} className="space-y-3">
 							<SectionHeading title={t("singleSignOn")} />
-							<FeatureUpsell feature="sso" />
+							{upsell}
 						</section>
 					) : (
-						<FeatureUpsell feature="sso" />
+						upsell
 					)}
 					{hasScim ? (
 						<section id={SCIM_ANCHOR} aria-label={t("scim")} className="scroll-mt-4">
-							<ScimSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+							<ScimSection orgName={orgName} />
 						</section>
 					) : null}
 				</div>
@@ -135,10 +145,8 @@ export default async function SsoPage({
 		);
 	}
 
-	const filtered = ssoQueryFromUrl(paramReader(await searchParams));
 	await Promise.all([
 		queryClient.prefetchQuery(rpc.sso.providers.queryOptions({ input: {}, retry: retryUnlessRefused })),
-		queryClient.prefetchQuery(rpc.sso.providers.queryOptions({ input: filtered, retry: retryUnlessRefused })),
 		personal
 			? Promise.resolve()
 			: queryClient.prefetchQuery(rpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused })),
@@ -158,26 +166,32 @@ export default async function SsoPage({
 			})}
 		>
 			<div className="space-y-8">
-				<PageToolbar description={t("toolbar")} />
+				<div className="space-y-3">
+					<PageToolbar description={t("toolbar")} />
+					{personal ? null : (
+						<SsoAccessNotice
+							bootstrap={bootstrap}
+							ownerScope={requirements ? "both" : "enforcement"}
+							manageScope="all"
+						/>
+					)}
+				</div>
 				{requirements}
-				<section aria-label={t("identityProviders")} className="space-y-3">
-					<SectionHeading title={t("identityProviders")} />
-					<SsoManager bootstrap={bootstrap} />
-				</section>
+				<SsoManager bootstrap={bootstrap} />
 				{personal ? null : (
 					<section id={ENFORCEMENT_ANCHOR} aria-label={t("enforcement")} className="scroll-mt-4 space-y-3">
 						<SectionHeading title={t("enforcement")} />
-						<EnforcementSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+						<EnforcementSection orgName={orgName} orgSlug={bootstrap.slug} />
 					</section>
 				)}
 				{personal ? null : (
 					<section id={GROUP_MAPPING_ANCHOR} aria-label={t("groupMapping")} className="scroll-mt-4">
-						<GroupMappingSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+						<GroupMappingSection orgName={orgName} orgSlug={bootstrap.slug} />
 					</section>
 				)}
 				{personal ? null : (
 					<section id={SCIM_ANCHOR} aria-label={t("scim")} className="scroll-mt-4">
-						<ScimSection orgId={bootstrap.orgId} orgSlug={bootstrap.slug} />
+						<ScimSection orgName={orgName} />
 					</section>
 				)}
 			</div>
