@@ -87,6 +87,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `azure_dns_zone_name` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `azure_waf_enabled` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `azure_waf_rules` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `bucket_bindings` | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 | baseline | Per-service bucket identity (#10824), built where the cloud can mint an identity limited to one bucket for one ServiceAccount (IRSA role; managed identity with a container-scoped data role). gcp and alibaba are debt under #10683; the plan refuses a bucket binding there with that sentence. hetzner is a ceiling today: an Object Storage key can only be created by hand in the Hetzner Console, so none can be minted per service. civo: bucket binding is not offered. (#10683) |
 | `bucket_configuration` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `buckets` | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | ✅ | baseline |  (#2004) |
 | `civo_node_size` | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | uniform | Civo-only. The node size of the managed Civo Kubernetes default pool (a Civo size slug such as g4s.kube.medium). Every other cloud declares its own node-size variable under its own name and SKU vocabulary; the cross-cloud axis is node_size/instance_types in ProjectConfig, resolved per cloud in Go. |
