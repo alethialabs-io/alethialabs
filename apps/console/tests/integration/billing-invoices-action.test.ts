@@ -30,7 +30,7 @@ import { BUILTIN_ROLE_IDS } from "@/lib/authz/registry";
 import { seedAuthz } from "@/lib/authz/seed";
 import type { Actor, Entitlements } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
-import { authzActivityLog, grants, invoice, member, organization, user } from "@/lib/db/schema";
+import { authzActivityLog, grants, invoice, member, organization, organizationBilling, user } from "@/lib/db/schema";
 import { describeIfDb, purgeAuthzActivityLog, purgeRetainedRows } from "./db";
 
 const ORG = randomUUID();
@@ -38,6 +38,7 @@ const OTHER_ORG = randomUUID();
 const OWNER = randomUUID(); // holds manage_billing (built-in owner role)
 const INVOICE_MINE = randomUUID();
 const INVOICE_THEIRS = randomUUID();
+const INVOICE_OTHER_CUSTOMER = randomUUID();
 
 const ENTITLEMENTS: Entitlements = {
 	organizations: true,
@@ -94,11 +95,17 @@ describeIfDb("listInvoices without Stripe configured (#3731)", () => {
 			resource_type: "org",
 			resource_id: null,
 		});
+		// The list shows the invoices billed to the org's OWN Stripe customer, so each org has one.
+		await db.insert(organizationBilling).values([
+			{ organizationId: ORG, stripeCustomerId: `cus_it_${ORG.slice(0, 8)}` },
+			{ organizationId: OTHER_ORG, stripeCustomerId: `cus_it_${OTHER_ORG.slice(0, 8)}` },
+		]);
 		await db.insert(invoice).values([
 			{
 				id: INVOICE_MINE,
 				organizationId: ORG,
 				stripeInvoiceId: `in_test_${INVOICE_MINE.slice(0, 12)}`,
+				stripeCustomerId: `cus_it_${ORG.slice(0, 8)}`,
 				number: "IT-0001",
 				// An issued фактура: only those show their number (EA-7c, #7341).
 				facturaStatus: "issued",
@@ -112,6 +119,7 @@ describeIfDb("listInvoices without Stripe configured (#3731)", () => {
 				id: INVOICE_THEIRS,
 				organizationId: OTHER_ORG,
 				stripeInvoiceId: `in_test_${INVOICE_THEIRS.slice(0, 12)}`,
+				stripeCustomerId: `cus_it_${OTHER_ORG.slice(0, 8)}`,
 				number: "IT-9999",
 				// An issued фактура: only those show their number (EA-7c, #7341).
 				facturaStatus: "issued",
@@ -120,6 +128,20 @@ describeIfDb("listInvoices without Stripe configured (#3731)", () => {
 				amountTotal: 9900,
 				currency: "usd",
 				paidAt: new Date("2026-05-02T00:00:00Z"),
+			},
+			{
+				// Recorded under this org but billed to a customer that is not the org's own.
+				id: INVOICE_OTHER_CUSTOMER,
+				organizationId: ORG,
+				stripeInvoiceId: `in_test_${INVOICE_OTHER_CUSTOMER.slice(0, 12)}`,
+				stripeCustomerId: `cus_it_${OTHER_ORG.slice(0, 8)}`,
+				number: "IT-5555",
+				facturaStatus: "issued",
+				pdfKey: `test/IT-5555.pdf`,
+				status: "paid",
+				amountTotal: 4200,
+				currency: "usd",
+				paidAt: new Date("2026-05-03T00:00:00Z"),
 			},
 		]);
 	});
@@ -159,5 +181,11 @@ describeIfDb("listInvoices without Stripe configured (#3731)", () => {
 	it("stays scoped to the actor's org", async () => {
 		const rows = await runWithActor(owner, () => listInvoices({}));
 		expect(rows.map((r) => r.number)).not.toContain("IT-9999");
+	});
+
+	// The list is the org's own customer's invoices: a row billed to any other customer is not one.
+	it("lists only invoices billed to the org's own Stripe customer", async () => {
+		const rows = await runWithActor(owner, () => listInvoices({}));
+		expect(rows.map((r) => r.number)).not.toContain("IT-5555");
 	});
 });

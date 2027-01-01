@@ -112,6 +112,29 @@ describe("readWorkspaceContext", () => {
 		expect(ctx.organizations.find((o) => o.id === "org-2")?.plan).toBe("community"); // canceled → downgraded
 	});
 
+	// Page look 31 Dec: during past due the Billing card said "Pro · Past due" and this chip said
+	// HOBBY. Both now name the plan through `namedPlan`: a past-due Pro is still Pro by name.
+	it("names a past-due plan by its plan, and an expired grant as Hobby", async () => {
+		mockDb([
+			{ id: "org-1", name: "Acme", slug: "acme", logo: null, role: "owner", plan: "pro", status: "past_due" },
+			{
+				id: "org-2",
+				name: "Beta",
+				slug: "beta",
+				logo: null,
+				role: "owner",
+				plan: "pro",
+				status: "active",
+				currentPeriodEnd: new Date("2020-01-01T00:00:00Z"),
+				stripeSubscriptionId: null,
+				paddleSubscriptionId: null,
+			},
+		]);
+		const ctx = await readWorkspaceContext(actor("org-1"));
+		expect(ctx.organizations.find((o) => o.id === "org-1")?.plan).toBe("pro");
+		expect(ctx.organizations.find((o) => o.id === "org-2")?.plan).toBe("community");
+	});
+
 	it("keeps a slug-less org's slug null — never the personal `~`", async () => {
 		mockDb([{ id: "org-3", name: "No Slug", slug: null, logo: null, role: "owner", plan: null, status: null }]);
 		const ctx = await readWorkspaceContext(actor("org-3"));

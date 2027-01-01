@@ -143,6 +143,11 @@ function edition(expr: string): Decision {
 const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
   "apps/console/app/(private)/[org]/layout.tsx": [edition('edition.edition !== "enterprise"')],
   "apps/console/app/(private)/[org]/page.tsx": [plan('search.start === "pro"', "the plan the hand-off sells")],
+  // Billing's Start Pro opens the same hand-off over the page, for a Hobby org only (design 2026-12-31).
+  "apps/console/app/(private)/[org]/~/settings/billing/page.tsx": [
+    plan('search.start === "pro"', "the plan the hand-off sells"),
+    paid('summary.plan === "community"', "inverse"),
+  ],
   "apps/console/app/server/actions/billing.ts": [
     plan('plan === "pro"', "a Pro checkout carries the trial"),
     plan('plan === "pro"', "Pro is billed per seat"),
@@ -201,8 +206,18 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
     display('searchParams.get("keep") === "pro"', "a URL parameter"),
     paid('summary.plan === "community"', "inverse"),
     display('layout?.planCard === "enterprise"', "a layout choice"),
+    plan('plan === "pro"', "only Pro's included minutes quote a per-minute rate"),
+  ],
+  // The radio the person picks in Change to a paid plan: their choice, not the organization's plan.
+  "apps/console/components/settings/billing/change-to-paid-dialog.tsx": [
+    display('chosen === "pro"', "the plan the person picked in the dialog"),
+    display('chosen === "enterprise"', "the plan the person picked in the dialog"),
+    display('chosen === "pro"', "the plan the person picked in the dialog"),
+    display('chosen === "pro"', "the plan the person picked in the dialog"),
+  ],
+  "apps/console/components/settings/billing/plan-card-model.ts": [
+    plan('summary.plan === "enterprise"', "granted Enterprise draws a card of its own (billing Δ1)"),
     paid('summary.plan === "community"', "inverse"),
-    display('layout?.planCard === "enterprise"', "a layout choice"),
   ],
   "apps/console/components/settings/license/license-page.tsx": [edition('read.build === "community"')],
   "apps/console/components/settings/upgrade/upsell-actions.tsx": [
@@ -286,7 +301,7 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
   "apps/console/lib/rpc/procedures/audit-stream.ts": [edition('editionState().kind === "community"')],
   "apps/console/lib/rpc/procedures/billing.ts": [
     paid('effectivePlan !== "community"', "same"),
-    paid('billing.plan !== "community"', "same"),
+    paid('held !== "community"', "same"),
   ],
   "apps/console/lib/rpc/procedures/members.ts": [feature('opts.plan === "community"', "organizations", "inverse")],
   "apps/console/lib/scanner/scan-limits.ts": [
@@ -308,7 +323,7 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
  * diff (where a reviewer sees it), and a removed one fails until it is lowered. Raising it needs a reason
  * in the review: an unproven entry is a plan read nothing checks.
  */
-const UNPROVEN_COUNTS: Readonly<Record<UnprovenClass, number>> = { plan: 35, display: 19, edition: 15 };
+const UNPROVEN_COUNTS: Readonly<Record<UnprovenClass, number>> = { plan: 38, display: 22, edition: 15 };
 
 /** Per file, the plan-name LIST literals it holds (`["pro", "enterprise"]`); see the header. Pinned. */
 const PLAN_LISTS: Readonly<Record<string, number>> = {

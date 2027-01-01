@@ -22,7 +22,6 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { DataTable } from "@/components/data-table";
 import { RegionRefusal, refusalOf } from "@/components/settings/billing/read-state";
-import { SettingsSection } from "@/components/settings/settings-ui";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { orpc } from "@/lib/rpc/client";
@@ -104,7 +103,9 @@ export function InvoicesPanel() {
 	}, [choice, now]);
 
 	return (
-		<SettingsSection title={t("title")}>
+		// The page's tab names this list (Invoices / Payments), so it carries no second heading of the
+		// same name; the region keeps it as its accessible name.
+		<section aria-label={t("title")} className="mb-[18px]">
 			<div aria-busy={busy}>
 				{/* No search (see the header): the row is the Status facet, then the paid-date range in
 				    `extra` — its "All time" unbounded choice is this page's own variation. */}
@@ -172,7 +173,7 @@ export function InvoicesPanel() {
 				open={previewOpen}
 				onOpenChange={setPreviewOpen}
 			/>
-		</SettingsSection>
+		</section>
 	);
 }
 

@@ -19,7 +19,7 @@
 // pre-tax subtotal it adds VAT to as merchant of record.
 
 import { type Money, money } from "@repo/format";
-import { asSupportedCurrency } from "@repo/plan-catalog";
+import { asSupportedCurrency, planMeta, type SupportedCurrency } from "@repo/plan-catalog";
 import type { LivePlanPrice } from "@/lib/billing/pricing";
 
 /** The fields of a Stripe subscription this module reads (a `Stripe.Subscription` is one). */
@@ -131,4 +131,49 @@ export function listedAmountIn(price: Pick<LivePlanPrice, "amounts" | "currency"
  */
 export function taxExcludedNote(currency: string): string {
 	return currency.toLowerCase() === "eur" ? "excl. VAT" : "excl. tax";
+}
+
+/**
+ * What a purchase of `plan` would charge per seat, as the page may quote it: the amount, in the
+ * currency the charge is made in, and the Stripe sale quote the purchase sends back.
+ */
+export interface SeatQuote {
+	/** Per seat a month, excluding VAT, in the charge's currency. */
+	amount: Money;
+	/** `LivePlanPrice.priceQuote`: bound by the purchase (`bindQuote`); null only where Stripe does not sell. */
+	priceQuote: string | null;
+}
+
+/**
+ * THE per-seat price of `plan` that a purchase would CHARGE, in `currency` — the ONE call the Start Pro
+ * modal, the Billing plan card (for an organization with no subscription of its own to read) and the
+ * purchase's own price step quote from, so the three cannot name two amounts or two currencies.
+ *
+ * `currency` is the charge's: the organization's currency lock, else its declared billing country (EUR
+ * in the EU and its neighbours, USD elsewhere — `orgSaleCurrency`). The buyer does not choose it, and
+ * checkout mints the subscription in it.
+ *
+ * The amount is Stripe's, when Stripe is the seller here (`stripeSells`): the sell-now Price's figure in
+ * that currency, with its quote. A purchase binds that quote (`bindQuote`) and refuses a missing one, so
+ * when the Price cannot bill `currency` (no `currency_options` entry — `getPlanPrice` then fills the gap
+ * from the catalogue and gives no quote) or Stripe cannot be read, NOTHING is chargeable and this
+ * returns null: the page says the plan cannot be bought in that currency instead of quoting a catalogue
+ * figure no checkout would take. Only where Stripe does not sell (no key, a Paddle-routed organization)
+ * is the catalogue's figure the price shown — nothing is charged through Stripe there.
+ *
+ * A subscribed organization's card shows its subscription's own price instead: that is what Stripe
+ * charges, and the purchase charged exactly the quote this function produced when it was made.
+ */
+export function saleSeatQuote(
+	price: Pick<LivePlanPrice, "amounts" | "priceQuote">,
+	plan: Parameters<typeof planMeta>[0],
+	currency: SupportedCurrency,
+	stripeSells: boolean,
+): SeatQuote | null {
+	if (stripeSells) {
+		const live = price.priceQuote === null ? undefined : price.amounts[currency];
+		return live ? { amount: live, priceQuote: price.priceQuote } : null;
+	}
+	const listed = planMeta(plan).priceMonthly?.[currency];
+	return listed == null ? null : { amount: money(listed, currency), priceQuote: null };
 }
