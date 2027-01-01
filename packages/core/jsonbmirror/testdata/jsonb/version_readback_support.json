@@ -1,0 +1,9 @@
+{
+  "plan": "standard",
+  "standardEnd": "2026-03-23",
+  "extendedEnd": "2027-03-23",
+  "end": "2026-03-23",
+  "source": "dated_table",
+  "sourceUrl": "https://kubernetes.io/releases/",
+  "asOf": "2026-12-31"
+}

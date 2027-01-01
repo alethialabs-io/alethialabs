@@ -1,0 +1,22 @@
+{
+  "state": "read",
+  "provider": "aws",
+  "readAt": "2027-01-01T08:00:00Z",
+  "method": "eks-api",
+  "controlPlane": { "version": "1.32", "platformVersion": "eks.12" },
+  "nodePools": [{ "name": "workers", "version": "1.31" }],
+  "nodePoolsRead": 2,
+  "nodePoolsUnread": "eks ListNodegroups: throttled after the first page",
+  "designed": "1.31",
+  "drift": { "status": "ahead", "level": "minor" },
+  "support": {
+    "plan": "standard",
+    "standardEnd": "2026-03-23",
+    "extendedEnd": "2027-03-23",
+    "end": "2026-03-23",
+    "source": "provider_api",
+    "sourceUrl": "https://docs.aws.amazon.com/eks/latest/APIReference/API_DescribeClusterVersions.html"
+  },
+  "supportUnknown": "shape fixture: a real read carries either support or supportUnknown",
+  "error": "shape fixture: a real read carries an error only when not_read"
+}

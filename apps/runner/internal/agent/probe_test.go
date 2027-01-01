@@ -106,3 +106,28 @@ func TestProbeClusterIsWired(t *testing.T) {
 		}
 	}
 }
+
+// The version read-back gets exactly the client for the job's cloud, built from the credentials the
+// job already activated: an EKS client on aws, a GCP token source on gcp, an ARM token source on
+// azure, and none on hetzner (it reads through the probe's own kubectl) or any other cloud.
+func TestVersionReadbackClientsPerProvider(t *testing.T) {
+	vc := &types.ProjectConfig{Region: "eu-west-1"}
+	cases := []struct {
+		provider               string
+		eks, gcp, arm, kubectl bool
+	}{
+		{"aws", true, false, false, false},
+		{"gcp", false, true, false, false},
+		{"azure", false, false, true, false},
+		{"hetzner", false, false, false, false},
+		{"alibaba", false, false, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.provider, func(t *testing.T) {
+			got := versionReadbackClients(context.Background(), c.provider, vc)
+			if (got.EKS != nil) != c.eks || (got.GCPToken != nil) != c.gcp || (got.ARMToken != nil) != c.arm || (got.Kubectl != nil) != c.kubectl {
+				t.Fatalf("clients for %s: eks=%v gcp=%v arm=%v kubectl=%v", c.provider, got.EKS != nil, got.GCPToken != nil, got.ARMToken != nil, got.Kubectl != nil)
+			}
+		})
+	}
+}

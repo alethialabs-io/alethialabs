@@ -12,7 +12,9 @@
 //   · the main column: the ways out of a cluster found deleted, the components each with their own
 //     status, cluster access and ArgoCD;
 //   · a Details column that says what the cluster IS: its name, node pool, nodes, disk, cloud account,
-//     region, Kubernetes, drift, monthly estimate, last deploy and classification.
+//     region, Kubernetes, drift, monthly estimate, last deploy and classification. Kubernetes is the
+//     version the cloud reports it RUNS (#10669, components/clusters/cluster-version.tsx); the
+//     designed version appears only labelled as designed.
 //
 // NO COMMAND TEXT. The kubeconfig command and the cloud-CLI alternative stay in the read (the CLI and
 // the MCP use them) and are not printed here: access is the endpoint, the read-only download and a
@@ -35,6 +37,7 @@ import {
 import { postureWordText } from "@/components/clusters/clusters-facets";
 import { KubeconfigDownload } from "@/components/clusters/kubeconfig-download/kubeconfig-download";
 import { MissingClusterActions } from "@/components/clusters/missing-cluster-actions";
+import { ClusterSupportNotice, ClusterVersionFact, SentenceTime, runningVersion } from "@/components/clusters/cluster-version";
 import { RelativeStamp } from "@/components/environments/env-ui";
 import { envHref, projectHref } from "@/lib/routing";
 import type { ClusterListItem } from "@/lib/rpc/procedures/clusters";
@@ -78,9 +81,13 @@ const LAYOUT = "grid grid-cols-1 items-start gap-8 xl:grid-cols-[minmax(0,1fr)_3
 const CODE =
 	"min-w-0 flex-1 truncate rounded-sm border bg-surface-sunken px-2 py-1 font-mono text-ui-xs text-text-secondary";
 
-/** The cluster's one-line identity: cloud, region, Kubernetes version. */
+/**
+ * The cluster's one-line identity: cloud, region, and the Kubernetes version it RUNS — read back from
+ * the cloud (#10669). A version not read yet is left out here rather than replaced by the designed
+ * one; the Details column says it was not read.
+ */
 export function clusterMeta(cluster: ClusterListItem): string {
-	const k8s = cluster.project_cluster.k8s_version;
+	const k8s = runningVersion(cluster.project_cluster.version);
 	return [cloudLabel(cluster), cluster.region, k8s ? `Kubernetes ${k8s}` : null].filter(Boolean).join(" · ");
 }
 
@@ -125,10 +132,13 @@ function ObservationLine({ observed, envStatus }: { observed: Observed; envStatu
 	const { observation } = observed;
 	const tAll = useTranslations("environments");
 	const t = useTranslations("environments.clusters.detail");
-	/** A rich-text slot that renders `at` as a relative time. */
+	/**
+	 * A rich-text slot that renders `at` as a relative time. Inside a sentence, so it is as wide as its
+	 * text: RelativeStamp's fixed slot left a blank gap before the comma that follows it.
+	 */
 	const stamp = (at: string) =>
 		function When() {
-			return <RelativeStamp at={at} />;
+			return <SentenceTime at={at} />;
 		};
 	return (
 		<div data-slot="cluster-observed" className="flex flex-col gap-1 text-ui-sm text-text-tertiary">
@@ -428,12 +438,14 @@ function Details({ cluster: data }: { cluster: ClusterListItem }) {
 				<Fact label={tr("facts.region")}>
 					<span className="font-mono">{data.region}</span>
 				</Fact>
-				<Fact label={tr("facts.kubernetes")}>{cluster.k8s_version ?? none}</Fact>
+				<Fact label={tr("facts.kubernetes")}>
+					<ClusterVersionFact view={cluster.version} />
+				</Fact>
 				<Fact
 					label={tr("facts.drift")}
 					sub={
 						facts.drift && !missing && facts.drift.drifted > 0
-							? tr.rich("checkedAt", { when: () => <RelativeStamp at={facts.drift?.checked_at ?? ""} /> })
+							? tr.rich("checkedAt", { when: () => <SentenceTime at={facts.drift?.checked_at ?? ""} /> })
 							: undefined
 					}
 				>
@@ -444,7 +456,7 @@ function Details({ cluster: data }: { cluster: ClusterListItem }) {
 					) : facts.drift.drifted > 0 ? (
 						tr("drifted", { count: facts.drift.drifted })
 					) : (
-						tr.rich("inSync", { when: () => <RelativeStamp at={facts.drift?.checked_at ?? ""} /> })
+						tr.rich("inSync", { when: () => <SentenceTime at={facts.drift?.checked_at ?? ""} /> })
 					)}
 				</Fact>
 				<Fact label={tr("facts.monthlyEstimate")}>
@@ -500,6 +512,8 @@ export function ClusterRecordView({
 				/>
 				<ObservationLine observed={observed} envStatus={cluster.status} />
 			</div>
+			{/* Support for the running version ends within 60 days, or has ended (#10669). */}
+			<ClusterSupportNotice view={cluster.project_cluster.version} />
 			<div className={LAYOUT}>
 				<div className="flex min-w-0 flex-col gap-8">
 					{/* A cluster found deleted outside Alethia: nothing changes by itself — these are the ways
