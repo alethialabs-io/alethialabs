@@ -254,12 +254,14 @@ describe("readSsoBootstrap — the SP origin", () => {
 	/** Stubs the org lookup and the auth server's base URL. */
 	function seed(baseURL: string) {
 		const db: Record<string, unknown> = {};
+		// The org row and the viewer's own membership both resolve to this: an owner of "acme".
 		Object.assign(db, {
 			select: () => db,
 			from: () => db,
+			innerJoin: () => db,
 			where: () => db,
 			limit: () => db,
-			then: (resolve: (v: unknown) => void) => resolve([{ slug: "acme" }]),
+			then: (resolve: (v: unknown) => void) => resolve([{ slug: "acme", name: "Acme Cloud", role: "owner" }]),
 		});
 		vi.mocked(getServiceDb).mockReturnValue(db as never);
 		vi.mocked(getAuthConfig).mockReturnValue({
@@ -275,6 +277,7 @@ describe("readSsoBootstrap — the SP origin", () => {
 		const bootstrap = await readSsoBootstrap();
 		expect(bootstrap.origin).toBe("https://alethia.example.com");
 		expect(bootstrap.slug).toBe("acme");
+		expect(bootstrap.orgName).toBe("Acme Cloud");
 	});
 
 	it("propagates a missing auth origin instead of defaulting to the hosted service", async () => {
@@ -283,5 +286,67 @@ describe("readSsoBootstrap — the SP origin", () => {
 			throw new Error("Invalid auth configuration");
 		});
 		await expect(readSsoBootstrap()).rejects.toThrow(/Invalid auth configuration/);
+	});
+});
+
+// WHO CAN CHANGE WHAT (org settings design 2026-12-31, Δ3): the bootstrap names the owners only to a
+// viewer who is not one, and the Manage members holders only to a viewer who lacks it. An owner who
+// manages members is asked nothing.
+describe("readSsoBootstrap — who can change what", () => {
+	/**
+	 * Each query resolves by WHAT it selects, so the answer does not depend on the order the read's
+	 * parallel queries happen to settle in: the org row (`slug`), the viewer's own membership (`role`
+	 * alone) and the members list (`name` and `role`).
+	 */
+	function seedBy(answers: { org: unknown[]; membership: unknown[]; members?: unknown[] }) {
+		vi.mocked(getServiceDb).mockImplementation(() => {
+			let fields: Record<string, unknown> = {};
+			const db: Record<string, unknown> = {};
+			Object.assign(db, {
+				select: (f: Record<string, unknown>) => {
+					fields = f;
+					return db;
+				},
+				from: () => db,
+				innerJoin: () => db,
+				where: () => db,
+				limit: () => db,
+				then: (resolve: (v: unknown) => void) =>
+					resolve("slug" in fields ? answers.org : "name" in fields ? (answers.members ?? []) : answers.membership),
+			});
+			return db as never;
+		});
+		vi.mocked(getAuthConfig).mockReturnValue({
+			secret: "test-secret",
+			baseURL: "https://alethialabs.io",
+			trustedIpHeader: "cf-connecting-ip",
+			providers: { github: null, google: null, gitlab: null, bitbucket: null },
+		});
+	}
+
+	it("an owner is told nobody: there is nothing on the page they cannot change", async () => {
+		seedBy({ org: [{ slug: "acme", name: "Acme Cloud" }], membership: [{ role: "owner" }] });
+		const bootstrap = await readSsoBootstrap();
+		expect(bootstrap.viewerIsOwner).toBe(true);
+		expect(bootstrap.owners).toBeNull();
+		expect(bootstrap.managers).toBeNull();
+	});
+
+	it("an admin is named the active owners, alphabetically, and an owner with no name is counted", async () => {
+		seedBy({
+			org: [{ slug: "acme", name: "Acme Cloud" }],
+			membership: [{ role: "admin" }],
+			members: [
+				{ name: "Rafael Costa", role: "admin" },
+				{ name: "Dana Okoye", role: "owner" },
+				{ name: null, role: "owner" },
+				{ name: "Mei Lin", role: "viewer" },
+			],
+		});
+		const bootstrap = await readSsoBootstrap();
+		expect(bootstrap.viewerIsOwner).toBe(false);
+		expect(bootstrap.owners).toEqual({ names: ["Dana Okoye"], more: 1 });
+		// The PDP mock allows manage_members, so the managers are not asked.
+		expect(bootstrap.managers).toBeNull();
 	});
 });

@@ -5,6 +5,11 @@
 // design draws it: off and on for an owner, read-only (lapsed, and never bought), an admin and a
 // member, no verified provider, the turn-on confirmation with who it would lock out (nobody, a few,
 // more than the read names), turning off, and the read pending and failed.
+//
+// Org settings design 2026-12-31: the verified providers and domains are no longer repeated here
+// (Δ2) — when enforced, the summary names the domains invitations are held to; only an owner sees a
+// button, and who may change it is said once in the page's notice, not in a tooltip (Δ3); the lead
+// says "a connected identity provider" (Δ6).
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -37,7 +42,8 @@ vi.mock("@/components/enterprise/talk-to-sales-sheet", () => ({
 vi.mock("sonner", () => ({ toast: h.toast }));
 
 import { EnforcementCard, EnforcementSection } from "@/components/settings/sso-policy/enforcement-section";
-import { SSO_ENFORCEMENT_NEEDS_VERIFIED_PROVIDER, SSO_ENFORCEMENT_OWNERS_ONLY, SSO_ENFORCEMENT_UPSELL } from "@/lib/validations/sso-enforcement";
+import { useSsoVerifyTarget } from "@/components/settings/sso/verify-target";
+import { SSO_ENFORCEMENT_NEEDS_VERIFIED_PROVIDER } from "@/lib/validations/sso-enforcement";
 
 /** One provider row. */
 function provider(providerId: string, domainVerified = true, domain = "acme.com"): SsoProviderRow {
@@ -106,14 +112,16 @@ beforeEach(() => {
 });
 
 describe("the Enforcement row, by state and by who is looking", () => {
-	it("owner, not enforced: a badge, Turn on…, the facts, and the owners' entry linking to Activity", () => {
+	it("owner, not enforced: a badge, Turn on…, the lock-out fact, and the owners' entry linking to Activity", () => {
 		renderCard(state());
 		const card = document.querySelector("[data-slot='sso-enforcement']");
 		if (!(card instanceof HTMLElement)) throw new Error("no card");
 		expect(within(card).getByText("Not enforced")).toBeTruthy();
 		expect(screen.getByRole("button", { name: "Turn on…" })).toBeEnabled();
-		expect(within(card).getByText("okta")).toBeTruthy();
-		expect(within(card).getByText("acme.com")).toBeTruthy();
+		expect(within(card).getByText(/Members must sign in through a connected identity provider to enter acme\./)).toBeTruthy();
+		// Δ2: the provider table above already shows each provider, its domain and its status.
+		expect(within(card).queryByText("Verified providers")).toBeNull();
+		expect(within(card).queryByText("Verified domains")).toBeNull();
 		expect(within(card).getByText(/3 members have not signed in through okta yet\. You'll see who before you confirm\./)).toBeTruthy();
 		expect(within(card).getByText(/If the identity provider breaks/)).toBeTruthy();
 		expect(screen.getByRole("link", { name: "Activity" })).toHaveAttribute(
@@ -133,7 +141,7 @@ describe("the Enforcement row, by state and by who is looking", () => {
 		expect(screen.getByText("Enforced")).toBeTruthy();
 		expect(screen.getByText(/Turned on by Ana Petrova on 5 Dec 2026\./)).toBeTruthy();
 		expect(screen.getByRole("button", { name: "Turn off…" })).toBeEnabled();
-		expect(screen.getByText(/Only addresses in these domains can be invited/)).toBeTruthy();
+		expect(screen.getByText(/Only addresses in acme\.com can be invited while it is on\./)).toBeTruthy();
 		expect(screen.queryByText("Would lock out")).toBeNull();
 	});
 
@@ -142,11 +150,9 @@ describe("the Enforcement row, by state and by who is looking", () => {
 		expect(screen.getByText(/Turned on by ana@acme\.com on 5 Dec 2026\./)).toBeTruthy();
 	});
 
-	it("lapsed and still enforced: Turn off… disabled with the server's sentence, and why it is still on", () => {
+	it("lapsed and still enforced: no button, and why it is still on, in the open", () => {
 		renderCard(state({ enforced: true, entitled: false, readOnly: true, canManage: false }));
-		const off = screen.getByRole("button", { name: "Turn off…" });
-		expect(off).toBeDisabled();
-		expect(off).toHaveAccessibleDescription(SSO_ENFORCEMENT_UPSELL);
+		expect(screen.queryByRole("button", { name: "Turn off…" })).toBeNull();
 		expect(screen.getByText(/Enterprise plan has ended, so this setting is read-only/)).toBeTruthy();
 		expect(screen.queryByText(/Turned on by/)).toBeNull();
 	});
@@ -161,11 +167,10 @@ describe("the Enforcement row, by state and by who is looking", () => {
 		expect(screen.getByTestId("talk-to-sales")).toBeTruthy();
 	});
 
-	it("an admin: Turn on… disabled for owners only, and the three people named inline with Members", () => {
+	it("an admin: no button (the page's notice names the owners), and the three people named inline with Members", () => {
 		renderCard(state({ canManage: false }));
-		const on = screen.getByRole("button", { name: "Turn on…" });
-		expect(on).toBeDisabled();
-		expect(on).toHaveAccessibleDescription(SSO_ENFORCEMENT_OWNERS_ONLY);
+		expect(screen.queryByRole("button", { name: "Turn on…" })).toBeNull();
+		expect(screen.getByText(/Members must sign in through a connected identity provider to enter acme\./)).toBeTruthy();
 		expect(screen.getByText(/3 members have not signed in through okta yet: Bo Lind, Cara Diaz and m3@gmail\.test\./)).toBeTruthy();
 		expect(screen.getByRole("link", { name: "Members" })).toHaveAttribute("href", "/acme/~/settings/members");
 	});
@@ -173,7 +178,8 @@ describe("the Enforcement row, by state and by who is looking", () => {
 	it("a member: no button at all and no lock-out row — null is 'not told', never 'nobody'", () => {
 		renderCard(state({ canManage: false, enforced: true, wouldLockOut: null }));
 		expect(screen.queryByRole("button")).toBeNull();
-		expect(screen.getByText(/You sign in to acme through okta\. Owners decide this setting\./)).toBeTruthy();
+		expect(screen.getByText("You sign in to acme through okta.")).toBeTruthy();
+		expect(screen.queryByText(/Owners decide/)).toBeNull();
 		expect(screen.queryByText("Would lock out")).toBeNull();
 		expect(screen.getByText("Owners' email-code entry")).toBeTruthy();
 	});
@@ -187,13 +193,14 @@ describe("the Enforcement row, by state and by who is looking", () => {
 		expect(screen.queryByText("Verified providers")).toBeNull();
 	});
 
-	it("a provider whose domain is not verified yet: points at verifying it, and selects it in the rail", async () => {
+	it("a provider whose domain is not verified yet: points at verifying it, and asks the table for its Verify domain modal", async () => {
+		useSsoVerifyTarget.setState({ id: null });
 		const { container } = renderCard(state({ verifiedProviders: 0, verifiedDomains: [] }), [provider("okta", false)]);
 		expect(container.textContent).toContain("Verify acme.com on okta first.");
-		expect(screen.getAllByText("None")).toHaveLength(2);
+		expect(screen.queryByText("None")).toBeNull();
 		expect(screen.queryByText("Would lock out")).toBeNull();
 		await userEvent.setup().click(screen.getByRole("button", { name: "Verify the domain" }));
-		expect(window.location.search).toContain("row-okta");
+		expect(useSsoVerifyTarget.getState().id).toBe("row-okta");
 	});
 });
 
@@ -277,7 +284,7 @@ describe("the section's read", () => {
 	it("pending is a skeleton, never 'Not enforced'", () => {
 		h.handlers["ssoEnforcement.state"] = () => new Promise(() => {});
 		h.handlers["sso.providers"] = async () => [];
-		render(<EnforcementSection orgId="org-acme" orgSlug="acme" />, { wrapper });
+		render(<EnforcementSection orgName="acme" orgSlug="acme" />, { wrapper });
 		expect(screen.queryByText("Not enforced")).toBeNull();
 		expect(document.querySelector("[data-slot='sso-enforcement']")).toBeNull();
 	});
@@ -287,7 +294,7 @@ describe("the section's read", () => {
 			throw new Error("boom");
 		};
 		h.handlers["sso.providers"] = async () => [];
-		render(<EnforcementSection orgId="org-acme" orgSlug="acme" />, { wrapper });
+		render(<EnforcementSection orgName="acme" orgSlug="acme" />, { wrapper });
 		expect(await screen.findByText("Couldn't load the sign-in policy")).toBeTruthy();
 		expect(screen.getByText("Couldn't read whether acme enforces single sign-on.")).toBeTruthy();
 		expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -297,8 +304,8 @@ describe("the section's read", () => {
 	it("answers with the row once read", async () => {
 		h.handlers["ssoEnforcement.state"] = async () => state();
 		h.handlers["sso.providers"] = async () => [provider("okta")];
-		render(<EnforcementSection orgId="org-acme" orgSlug="acme" />, { wrapper });
+		render(<EnforcementSection orgName="acme" orgSlug="acme" />, { wrapper });
 		expect(await screen.findByText("Not enforced")).toBeTruthy();
-		expect(screen.getByText("okta")).toBeTruthy();
+		expect(screen.getByText(/have not signed in through okta yet/)).toBeTruthy();
 	});
 });
