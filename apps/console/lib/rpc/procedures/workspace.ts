@@ -16,7 +16,7 @@ import { withScope } from "@/lib/db";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import type { Actor, Entitlements } from "@/lib/authz/types";
 import { deploymentMode } from "@/lib/billing/config";
-import { entitlementStatus, isBillingActive } from "@/lib/billing/plan";
+import { namedPlan } from "@/lib/billing/plan";
 import { getServiceDb } from "@/lib/db";
 import {
 	cloudIdentities,
@@ -48,8 +48,8 @@ export interface WorkspaceOrg {
 	/** Served logo URL, or null → monogram. */
 	logo: string | null;
 	role: string;
-	/** Effective billing plan — the org's plan while its subscription is live, else
-	 * `community`. Drives the plan badge in the switcher. */
+	/** The plan as a person names it (`namedPlan`): the org's plan while it is held — live, or past
+	 * due — else `community`. Drives the plan badge in the switcher; never an entitlement. */
 	plan: BillingPlan;
 	/** Subscription status — drives the "Trial" highlight in the switcher. */
 	status: BillingStatus;
@@ -89,6 +89,9 @@ export async function readWorkspaceContext(actor: Actor): Promise<WorkspaceConte
 			status: organizationBilling.status,
 			billingProvider: organizationBilling.billingProvider,
 			currentPeriodStart: organizationBilling.currentPeriodStart,
+			currentPeriodEnd: organizationBilling.currentPeriodEnd,
+			stripeSubscriptionId: organizationBilling.stripeSubscriptionId,
+			paddleSubscriptionId: organizationBilling.paddleSubscriptionId,
 		})
 		.from(member)
 		.innerJoin(organization, eq(member.organizationId, organization.id))
@@ -105,18 +108,19 @@ export async function readWorkspaceContext(actor: Actor): Promise<WorkspaceConte
 					slug: r.slug,
 					logo: r.logo,
 					role: r.role,
-					// Effective plan: the paid plan only while the subscription is live.
+					// The plan as a person names it — the same answer the Billing plan card shows
+					// (`namedPlan`): Pro stays Pro while a payment is past due.
 					plan:
-						r.plan &&
-						r.status &&
-						isBillingActive(
-							entitlementStatus({
-								status: r.status,
-								billingProvider: r.billingProvider,
-								currentPeriodStart: r.currentPeriodStart,
-							}),
-						)
-							? r.plan
+						r.plan && r.status
+							? namedPlan({
+									plan: r.plan,
+									status: r.status,
+									billingProvider: r.billingProvider,
+									currentPeriodStart: r.currentPeriodStart,
+									currentPeriodEnd: r.currentPeriodEnd,
+									stripeSubscriptionId: r.stripeSubscriptionId,
+									paddleSubscriptionId: r.paddleSubscriptionId,
+								})
 							: "community",
 					status: r.status ?? "none",
 				}))

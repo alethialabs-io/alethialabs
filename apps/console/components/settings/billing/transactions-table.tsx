@@ -19,7 +19,6 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { DataTable } from "@/components/data-table";
 import { RegionRefusal, refusalOf } from "@/components/settings/billing/read-state";
-import { SettingsSection } from "@/components/settings/settings-ui";
 import { ClockText } from "@/components/settings/usage/clock-text";
 import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
@@ -124,12 +123,14 @@ export function TransactionsTable() {
 	const shown = awaiting ? { ...list, query: { ...list.query, isError: false, isLoading: true } } : list;
 
 	return (
-		<SettingsSection title={t("title")}>
+		// The page's tab names this list (Invoices / Payments), so it carries no second heading of the
+		// same name; the region keeps it as its accessible name.
+		<section aria-label={t("title")} className="mb-[18px]">
 			{refusal ? (
 				<RegionRefusal refusal={refusal} />
 			) : (
 				<DataTable columns={columns} keyset={shown} skeletonRows={4} emptyMessage={t("empty")} />
 			)}
-		</SettingsSection>
+		</section>
 	);
 }

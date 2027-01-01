@@ -2,11 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Recent invoices — the compact invoice list on the main Billing panel. Shows the five most
+// Recent invoices — the compact invoice list on the main Billing panel. Shows the three most
 // recent mirrored invoices (reusing the shared InvoicesTable + preview dialog) under an
-// Invoices section whose action links to the full invoices page.
+// Invoices section whose action links to the full invoices page (org-settings design 2026-12-31,
+// billing Δ7). The link is always there: that page's Payments tab is where every charge is —
+// failed and refunded ones included — so an org with a failed charge and no invoice yet still has
+// the way to it.
 //
-// The read is the FIRST PAGE of `billing.invoices` with `RECENT_INVOICES_INPUT` (a page of five),
+// The read is the FIRST PAGE of `billing.invoices` with `RECENT_INVOICES_INPUT` (a page of three),
 // over GET, prefetched by the route (#6127). A preview, not a list: it never pages, and its link is
 // the way to the rest (#7493). A failed read is an error with a retry: it used to be set to `[]` and rendered as
 // "No invoices yet", a statement about the account made on the strength of a failed request.
@@ -27,7 +30,7 @@ import { InvoicePreviewDialog } from "./invoice-preview-dialog";
 import { RECENT_INVOICES_INPUT } from "./invoices-filters";
 import { InvoicesTable } from "./invoices-table";
 
-/** The Invoices section of the Billing page: the newest five, and a link to all of them. */
+/** The Invoices section of the Billing page: the newest three, and a link to all of them. */
 export function RecentInvoices() {
 	const { org } = useParams<{ org: string }>();
 	const t = useTranslations("billingSettings.invoices");
@@ -65,10 +68,7 @@ export function RecentInvoices() {
 	);
 
 	return (
-		<SettingsSection
-			title={t("title")}
-			action={invoices && invoices.length > 0 ? viewAll : undefined}
-		>
+		<SettingsSection title={t("title")} action={viewAll}>
 			{invoices !== undefined ? (
 				<InvoicesTable
 					rows={invoices}

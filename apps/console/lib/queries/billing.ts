@@ -39,6 +39,7 @@ import type { SQL } from "drizzle-orm";
 import { and, count, eq, gte, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import type { InvoiceListFilters } from "@/lib/billing/invoices";
+import { ownInvoiceScope } from "@/lib/billing/invoice-scope";
 import { getStripe } from "@/lib/billing/stripe";
 import { getServiceDb } from "@/lib/db";
 import { type Invoice, invoice, type PaddleTransaction, paddleTransaction } from "@/lib/db/schema";
@@ -135,7 +136,7 @@ async function invoiceFirstPage(orgId: string): Promise<{ facets: InvoiceFacets;
 		db
 			.select({ status: invoice.status, n: count() })
 			.from(invoice)
-			.where(eq(invoice.organizationId, orgId))
+			.where(ownInvoiceScope(orgId))
 			.groupBy(invoice.status),
 		db
 			.select({ status: PADDLE_STATUS_SQL, n: count() })
@@ -176,7 +177,7 @@ export async function queryInvoicesPage(
 	filters: InvoicePageFilters,
 	request: KeysetPageRequest,
 ): Promise<KeysetListPage<InvoiceListRow, InvoiceFacets>> {
-	const local: (SQL | undefined)[] = [eq(invoice.organizationId, orgId)];
+	const local: (SQL | undefined)[] = [ownInvoiceScope(orgId)];
 	if (filters.status?.length) {
 		// `open` and `overdue` are Paddle-only states: a filter of only those matches no local row,
 		// and must not reach Postgres as an `invoice_status` value it would reject.

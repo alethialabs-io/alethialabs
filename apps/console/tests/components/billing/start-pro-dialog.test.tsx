@@ -278,3 +278,99 @@ describe("StartProDialog — card checkout switched off on this deployment", () 
 		expect(screen.queryByRole("button", { name: "Pay now" })).toBeNull();
 	});
 });
+
+// Billing mockup 06 (page look 31 Dec): on an organization's Billing page there is nothing to choose.
+describe("StartProDialog — on Billing, where the organization is known", () => {
+	/** Renders the Billing page's modal on `acme`, with two paid seats today. */
+	function renderKnown(
+		orgs: StartProOrg[],
+		trialDays: number | null = 30,
+		cardCheckoutRefusal: string | null = null,
+	) {
+		const view: StartProView = { orgs, includedMinutes: 500, trialDays, cardCheckoutRefusal };
+		return render(
+			<StartProDialog
+				view={view}
+				orgSlug="acme"
+				shownCurrency={null}
+				closeHref="/acme/~/settings/billing"
+				knownOrg={{ seats: 2 }}
+			/>,
+		);
+	}
+
+	it("lists no organizations, names this one, and shows the mockup's two choice cards", () => {
+		renderKnown([org("acme"), org("blue"), org("big", { kind: "plan", plan: "Enterprise" })]);
+		const dialog = screen.getByRole("dialog", { name: "Start Pro" });
+		expect(screen.queryByText("Which organization")).toBeNull();
+		expect(screen.queryByRole("radio", { name: /Org blue/ })).toBeNull();
+		expect(dialog.className).toContain("sm:max-w-[560px]");
+		expect(
+			screen.getByText(
+				/^€18\.00 per seat a month excl\. VAT; viewers are free\. 500 runner minutes a month included, then €0\.\d+ a minute\.$/,
+			),
+		).toBeInTheDocument();
+		const trial = screen.getByRole("radio", { name: /30 days free, no card/ });
+		expect(trial).toHaveAttribute("aria-checked", "true");
+		expect(trial).toHaveTextContent("Pro starts on Org acme now and nothing is charged.");
+		expect(screen.getByRole("radio", { name: /Pay now/ })).toHaveTextContent(
+			"2 seats, €36.00 a month excl. VAT. Checkout opens next.",
+		);
+		// No native radio: the design system's choice card, never the browser's blue control.
+		expect(document.querySelector('input[type="radio"]')).toBeNull();
+		// Two buttons, as the mockup has them.
+		expect(screen.getByRole("button", { name: "Not now" })).toBeEnabled();
+		expect(screen.getByRole("button", { name: "Start 30 days free" })).toBeEnabled();
+		expect(screen.queryByRole("button", { name: "Pay now" })).toBeNull();
+	});
+
+	// Page look 1 Jan: an EU org on a Stripe account whose Pro Price bills only dollars was quoted the
+	// catalogue's €18 that no checkout would take. With nothing chargeable in euros, the modal says so,
+	// offers no choice and starts nothing (saleSeatQuote; the server blocks the org as `unpriced`).
+	it("quotes no price and starts nothing when nothing is chargeable in the org's currency", () => {
+		renderKnown([
+			org("acme", { kind: "unpriced", currency: "eur" }, { priceCents: null, priceQuote: null }),
+		]);
+		expect(screen.getByText("Pro can't be bought in EUR yet: there is no price to charge in it.")).toBeInTheDocument();
+		expect(screen.queryByText(/€/)).toBeNull();
+		expect(screen.queryByRole("radio")).toBeNull();
+		expect(screen.getByRole("button", { name: "Start 30 days free" })).toBeDisabled();
+	});
+
+	it("the primary button follows the chosen card, and starts what it says", async () => {
+		startProFor.mockResolvedValue({ ok: true, data: { kind: "needs-payer", message: "Tell us who is buying." } });
+		const user = userEvent.setup();
+		renderKnown([org("acme")]);
+		await user.click(screen.getByRole("radio", { name: /Pay now/ }));
+		await user.click(screen.getByRole("button", { name: "Continue to checkout" }));
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: "price_pro_now+price_meter_now" });
+	});
+
+	it("an account past its trial sees the pay sentence alone and Continue to checkout", () => {
+		renderKnown([org("acme")], null);
+		expect(screen.queryByRole("radio")).toBeNull();
+		expect(screen.getByText("2 seats, €36.00 a month excl. VAT. Checkout opens next.")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Continue to checkout" })).toBeEnabled();
+	});
+
+	it("a deployment that cannot take a card shows Pay now disabled, with the reason", () => {
+		renderKnown([org("acme")], 30, "Card checkout is switched off here.");
+		const pay = screen.getByRole("radio", { name: /Pay now/ });
+		expect(pay).toHaveAttribute("aria-disabled", "true");
+		expect(pay).toHaveTextContent("Card checkout is switched off here.");
+		expect(screen.getByRole("button", { name: "Start 30 days free" })).toBeEnabled();
+	});
+
+	it("an EU consumer is shown the per-seat price and the monthly figure with VAT", () => {
+		renderKnown([org("acme", null, { consumerPrice: true })]);
+		expect(screen.getByText(/^€21\.60 per seat a month incl\. 20% VAT; viewers are free\./)).toBeInTheDocument();
+		expect(screen.getByRole("radio", { name: /Pay now/ })).toHaveTextContent("2 seats, €43.20 a month incl. 20% VAT.");
+	});
+
+	it("Not now goes back to Billing", async () => {
+		const user = userEvent.setup();
+		renderKnown([org("acme")]);
+		await user.click(screen.getByRole("button", { name: "Not now" }));
+		expect(replace).toHaveBeenCalledWith("/acme/~/settings/billing");
+	});
+});

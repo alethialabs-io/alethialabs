@@ -358,6 +358,17 @@ export const F7_UNDRIVEN = /** @type {const} */ ({
 			"tests/lib/rpc/connectors-procedures.test.ts (`readConnectionsPage` answers the same facets with and " +
 			"without a filter).",
 	},
+	readInvoicesPage: {
+		file: "apps/console/lib/rpc/procedures/billing.ts",
+		owner: "#10635",
+		why:
+			"it passes on the facets of `queryInvoicesPage` (the mirror's two passes, listed here too) and adds ONE " +
+			"count to them: the past-due organization's open Stripe invoice under `overdue`, read live through the " +
+			"cached subscription read, which the F7 harness's recording db cannot reach. That count is taken before " +
+			"and apart from the filter (`openFailedInvoice(orgId)` takes none; only the row's inclusion reads it), " +
+			"and tests/lib/rpc/billing-invoices-page.test.ts asserts the facets are identical with and without a " +
+			"status filter.",
+	},
 	queryInvoicesPage: {
 		file: "apps/console/lib/queries/billing.ts",
 		owner: "#7533",
