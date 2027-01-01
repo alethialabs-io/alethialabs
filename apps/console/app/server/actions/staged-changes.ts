@@ -119,7 +119,8 @@ export async function applyStagedChanges(
 	await guardComponentWrite(actor, projectId, "edit");
 	// Read before the write: the diff against what was live is what this save speaks for.
 	const rows = await boardDiff(projectId, environmentId, data);
-	await updateProjectDesign(projectId, environmentId, data);
+	// The dock and the canvas are the console's design surface (the Design history's `surface`, #10694).
+	await updateProjectDesign(projectId, environmentId, data, { surface: "console" });
 	await withActorScope(actor, async (tx) => {
 		await clearBoardStaging(tx, { projectId, environmentId }, rows);
 	});

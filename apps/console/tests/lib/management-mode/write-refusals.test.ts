@@ -274,7 +274,8 @@ describe("a UI-managed project writes as before", () => {
 	it("canvas save writes the design and clears the staged rows", async () => {
 		const result = await saveDesignAction({ projectId: PROJECT, environmentId: ENV, design: DESIGN });
 		expect(result).toEqual({ ok: true, data: { environmentId: ENV } });
-		expect(updateProjectDesign).toHaveBeenCalledWith(PROJECT, ENV, DESIGN);
+		// The dock names its surface, so the Design history records "console" (#10694).
+		expect(updateProjectDesign).toHaveBeenCalledWith(PROJECT, ENV, DESIGN, { surface: "console" });
 		expect(state.deleted).toEqual([projectChanges]);
 	});
 

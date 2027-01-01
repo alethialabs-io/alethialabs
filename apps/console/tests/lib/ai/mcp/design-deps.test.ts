@@ -76,13 +76,13 @@ describe("defaultDesignDeps", () => {
 		expect(getProjectAsFormData).toHaveBeenCalledWith("p1", undefined);
 	});
 
-	it("saves through updateProjectDesign to the resolved environment, with the key", async () => {
+	it("saves through updateProjectDesign to the resolved environment, with the key and the MCP surface", async () => {
 		expect(await defaultDesignDeps.writeDesign({ projectId: "p1", environmentId: undefined, design: DESIGN, keyHash: "h" })).toEqual({
 			ok: true,
 			value: null,
 		});
 		expect(resolveCliWriteEnvironment).toHaveBeenCalledWith("p1", undefined);
-		expect(updateProjectDesign).toHaveBeenCalledWith("p1", "e1", DESIGN, { idempotencyKey: "h" });
+		expect(updateProjectDesign).toHaveBeenCalledWith("p1", "e1", DESIGN, { idempotencyKey: "h", surface: "mcp" });
 	});
 
 	it("answers an environment that does not resolve as a refusal, saving nothing", async () => {

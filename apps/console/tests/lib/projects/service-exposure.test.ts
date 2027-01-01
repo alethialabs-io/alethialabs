@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The carry rule for a service's exposure across a design save (#10685): the input's own value wins,
-// an omitted key keeps the earlier row's value by NAME, a new name is private, and a hostname never
-// survives onto a private service. The rename case is pinned as the stated gap, not as a feature.
+// an omitted key keeps its own stored row's value, a new name is private, and a hostname never
+// survives onto a private service. The stored rows are indexed under their names AFTER a save's explicit
+// renames (#10694, lib/projects/write-components.ts), so a renamed service keeps its exposure there;
+// here, with no rename said, a new name is a new service.
 
 import { describe, expect, it } from "vitest";
 import {
@@ -52,8 +54,13 @@ describe("carriedServiceExposure", () => {
 		expect(carriedServiceExposure({ name: "web", public: null }, prior)).toEqual({ public: true, hostname: null });
 	});
 
-	it("THE GAP: a service renamed in one save is a new name, so it is private", () => {
+	it("a name with no stored row and no rename said is a new service, so it is private", () => {
 		expect(carriedServiceExposure({ name: "website" }, prior)).toEqual({ public: false, hostname: null });
+	});
+
+	it("a service renamed explicitly keeps its exposure once the stored rows are indexed under the new name", () => {
+		const renamed = exposureByName([{ name: "storefront", public: true, hostname: "store" }]);
+		expect(carriedServiceExposure({ name: "storefront" }, renamed)).toEqual({ public: true, hostname: "store" });
 	});
 });
 
