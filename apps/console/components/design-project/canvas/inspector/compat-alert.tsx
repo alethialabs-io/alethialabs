@@ -25,8 +25,8 @@
 import { useMemo } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@repo/ui/alert";
-import { evaluate } from "@/lib/compat";
-import type { CloudProviderSlug } from "@/lib/cloud-providers";
+import { evaluate, MATRIX, type CompatControlResult } from "@/lib/compat";
+import { type CloudProviderSlug, getProvider } from "@/lib/cloud-providers";
 
 export function CompatAlert({
 	provider,
@@ -65,10 +65,10 @@ export function CompatAlert({
 				<ul className="space-y-1">
 					{fails.map((c) => (
 						<li key={c.id} className="text-muted-foreground">
-							{/* The engine already phrases this as "requires Kubernetes 1.25+, cluster is 1.24".
-							    Rendering its own message keeps one wording across the console, the plan
-							    artifact and the runner's apply gate. */}
-							{c.findings?.[0]?.message ?? c.title}
+							{/* The engine already phrases most of these ("requires Kubernetes 1.25+, cluster is
+							    1.24"), and its wording is kept. The one exception is the cloud check, whose
+							    engine text names the cloud by its id — see `findingText`. */}
+							{findingText(c, provider, k8sVersion)}
 						</li>
 					))}
 				</ul>
@@ -86,4 +86,28 @@ export function CompatAlert({
 			</AlertDescription>
 		</Alert>
 	);
+}
+
+/** The id prefix of the engine's "is this Kubernetes version offered on this cloud" control. */
+const K8S_CLOUD_CONTROL = "COMPAT-K8S-CLOUD-";
+
+/**
+ * One failed control as a sentence. The engine's message mirrors the Go gate's and names the cloud
+ * by its id ("not offered by aws"), which is right in a plan artifact and reads like code here; so
+ * the cloud check is said with this cloud's own name (#10855). Every other control keeps the
+ * engine's wording, which is one wording across the console, the plan and the apply gate.
+ */
+export function findingText(
+	control: CompatControlResult,
+	provider: CloudProviderSlug | null,
+	k8sVersion: string | undefined,
+): string {
+	if (provider && k8sVersion && control.id.startsWith(K8S_CLOUD_CONTROL)) {
+		const supported = MATRIX.k8s_cloud[provider]?.supported ?? [];
+		const name = getProvider(provider).shortName;
+		const offered =
+			supported.length === 0 ? "" : ` ${name} offers ${supported.join(", ")}.`;
+		return `Kubernetes ${k8sVersion} is not offered on ${name}.${offered}`;
+	}
+	return control.findings?.[0]?.message ?? control.title;
 }

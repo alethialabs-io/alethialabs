@@ -340,13 +340,13 @@ describe("only what can be shown truthfully", () => {
 		}
 	});
 
-	it("the help is one sentence, with no HCL type and no empty default", () => {
+	it("the help is one sentence, or absent, with no HCL type and no empty default", () => {
 		for (const cloud of BETA) {
 			for (const kind of KINDS) {
 				for (const field of templateKnobFields(cloud, kind)) {
 					if (field.description?.includes("A value stored here before")) continue; // a credential's note
 					const d = field.description ?? "";
-					expect({ cloud, kind, key: field.key, ok: /^[^]+?[.!?]$/.test(d) && !/JSON, typed|Template default: \./.test(d) }).toEqual({
+					expect({ cloud, kind, key: field.key, ok: (d === "" || /^[^]+?[.!?]$/.test(d)) && !/JSON, typed|Template default: \./.test(d) }).toEqual({
 						cloud,
 						kind,
 						key: field.key,
@@ -391,15 +391,18 @@ describe("only what can be shown truthfully", () => {
 	it.each([
 		["azure_db_log_workspace_id", "Resource id of an existing Log Analytics workspace to receive azure_db_log_exports.", "code-in-text"],
 		["azure_cache_log_workspace_id", "Resource id of an existing Log Analytics workspace to receive azure_cache_log_categories.", "code-in-text"],
-		["aks_authorized_ip_ranges", "CIDRs allow-listed on the AKS public API server (api_server_access_profile.authorized_ip_ranges).", "code-in-text"],
+		// The rule reads the text, so a knob with written copy (knob-copy.ts) is named otherwise here:
+		// the real aks_authorized_ip_ranges, azure_db_storage_mb and rds_skip_final_snapshot are SHOWN
+		// with their copy (#10855, see "settings a person would miss" below).
+		["aks_api_ranges", "CIDRs allow-listed on the AKS public API server (api_server_access_profile.authorized_ip_ranges).", "code-in-text"],
 		["admin_kubeconfig_cert_lifetime", "TTL for the Talos admin kubeconfig client cert (.cluster.adminKubeconfig.certLifetime).", "code-in-text"],
-		["aks_automatic_upgrade_channel", "AKS cluster auto-upgrade channel: `patch` (the default) moves the cluster to each new patch of its minor; `none` turns automatic upgrades off.", "code-in-text"],
+		["aks_upgrade_mode", "AKS cluster auto-upgrade channel: `patch` (the default) moves the cluster to each new patch of its minor; `none` turns automatic upgrades off.", "code-in-text"],
 		["mysql_server_identity_id", "OPTIONAL, MySQL only.", "internal-note"],
 		["talos_image_cache", "Talos snapshot cache mode: enabled (reuse a matching cached snapshot), refresh (rebuild and supersede the cached entry), disabled (rebuild per cluster, no cache entry — pre-#3027 behaviour).", "internal-note"],
 		["azure_cache_sku", "SKU for Azure Cache for Redis (Basic, Standard, or Premium)", "retired-product"],
-		["azure_db_storage_mb", "Maximum storage size in MB for the Azure Database flexible server", "raw-label"],
+		["azure_db_disk_mb", "Maximum storage size in MB for the Azure Database flexible server", "raw-label"],
 		["valkey_create_valkey_user_and_secret", "Create an access-controlled Valkey user and store its password in Secrets Manager.", "raw-label"],
-		["rds_skip_final_snapshot", "Whether deleting the database skips its final snapshot.", "raw-label", "aws"],
+		["rds_skip_last_snapshot", "Whether deleting the database skips its final snapshot.", "raw-label", "aws"],
 	])("hides %s — %s", (name, description, reason, cloud = "azure") => {
 		expect(knobHiddenReason(knob(name, description, cloud))).toBe(reason);
 	});

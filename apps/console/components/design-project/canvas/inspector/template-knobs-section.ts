@@ -23,7 +23,9 @@
 // HIDDEN from the section (`hiddenTemplateKnobs` lists it with its reason; a value already stored is
 // kept and still carried): no description, a JSON shape, text that names a variable or carries a
 // maintainer's note, a retired or other cloud's product, or a label that is still the variable read
-// aloud (`knobHiddenReason`). Those are for the design lane to give real text and controls to. A knob
+// aloud (`knobHiddenReason`). Those are for the design lane to give real text and controls to. The
+// few a person would miss — the Kubernetes API allow-list, storage size, node labels, taints and
+// pools — have written copy and controls in `knob-copy.ts` instead, and are always shown. A knob
 // whose words name one engine (`mysql_…`, `valkey_…`) is shown only on a node running that engine.
 //
 // What is left is the mapping from a tofu type to a control, and the one rule that makes the whole
@@ -42,7 +44,8 @@ import {
 } from "@/lib/cloud-providers/template-knobs";
 import { toRecord, toStr, toStrArray } from "@/lib/coerce";
 import type { NodeKind } from "../graph/types";
-import type { FieldDef, FieldOption } from "./config-schema";
+import type { FieldDef, FieldOption, SubresourceSpec } from "./config-schema";
+import { type KnobCopyControl, knobCopy } from "./knob-copy";
 
 /** A node config as the generic field engine sees it — an open bag of JSONB-backed columns. */
 type AnyConfig = Record<string, unknown>;
@@ -194,7 +197,9 @@ export type KnobHiddenReason =
 /**
  * Text that reads as source code rather than as a sentence: a backticked token, a snake_case or
  * camelCase identifier (a tfvar such as `azure_db_log_exports`, an enum such as `BUILT_IN`), a dotted
- * path (`settings.insights_config`, `.cluster.adminKubeconfig`, `var.region`, `dns.tf`).
+ * path (`settings.insights_config`, `.cluster.adminKubeconfig`, `var.region`, `dns.tf`), API values
+ * in capitals offered as a choice ("STANDARD or EXTENDED"), a JSON array (`["c7g", "m7g"]`), or a
+ * bracketed list of raw values ("(pd-standard, pd-ssd, pd-balanced)") — the r5 look (#10855).
  */
 const CODE_IN_TEXT: readonly RegExp[] = [
 	/`/,
@@ -202,6 +207,9 @@ const CODE_IN_TEXT: readonly RegExp[] = [
 	/\b[a-z]{2,}[A-Z][a-z][A-Za-z0-9]*\b/,
 	/\b[A-Za-z_]\w+\.[A-Za-z_]\w+/,
 	/(?:^|[\s(])\.[A-Za-z]/,
+	/\b[A-Z]{4,}\b,? (?:or|and) [A-Z]{4,}\b/,
+	/\[\s*["\u201c\u201d]/,
+	/\((?:[a-z0-9]+-[a-z0-9-]+, ?)+(?:or |and )?[a-z0-9]+-[a-z0-9-]+\)/,
 ];
 
 /**
@@ -276,14 +284,20 @@ function firstSentence(text: string): string {
  *   other-cloud     — its label names another cloud's product ({@link CLOUD_PRODUCTS}).
  *   raw-label       — its label is still the variable name read aloud ({@link labelReadsRaw}).
  *
- * The help checked is the sentence the section SHOWS ({@link knobDescription}), not the whole
- * description, whose later sentences are never rendered.
+ * The help checked is the sentence the section would show (the first), not the whole description,
+ * whose later sentences are never rendered.
+ *
+ * A knob with written copy (`knob-copy.ts`) is always shown: the copy replaces the text these rules
+ * read, and its control replaces the JSON box. Those are the settings a person would miss (#10855).
  */
 export function knobHiddenReason(knob: TemplateKnob): KnobHiddenReason | null {
+	if (knobCopy(knob.cloud, knob.name)) return null;
 	if (!knob.description.trim()) return "no-description";
 	if (knobControl(knob) === "json") return "json";
 	const label = knobLabel(knob.name);
-	const help = knobDescription(knob);
+	// The template's own sentence, before a repeated label is dropped from it: dropping "DNS provider"
+	// from "DNS provider slug; …" must not launder the note it carried.
+	const help = curlyQuotes(firstSentence(knob.description));
 	const text = [label, help];
 	if (text.some((t) => CODE_IN_TEXT.some((re) => re.test(t)))) return "code-in-text";
 	if (text.some((t) => INTERNAL_NOTE.some((re) => re.test(t)))) return "internal-note";
@@ -354,7 +368,18 @@ function nodeEngine(
  * a person and is why JSON-shaped knobs are hidden.
  */
 function knobDescription(knob: TemplateKnob): string {
-	return curlyQuotes(firstSentence(knob.description));
+	const sentence = curlyQuotes(firstSentence(knob.description));
+	// A help that opens by repeating its label ("EKS AMI type — EKS AMI type of the default node
+	// group.") says nothing the label did not; it is dropped rather than shown twice (#10855).
+	return repeatsLabel(sentence, knobLabel(knob.name)) ? "" : sentence;
+}
+
+/** Whether a sentence opens with the label's own words, ignoring case and the closing stop. */
+export function repeatsLabel(sentence: string, label: string): boolean {
+	const norm = (t: string) => t.toLowerCase().replace(/[.!?]$/, "").trim();
+	const s = norm(sentence);
+	const l = norm(label);
+	return l !== "" && (s === l || s.startsWith(`${l} `));
 }
 
 /** Straight double quotes as typographic ones, as the rest of the console writes them. */
@@ -435,10 +460,24 @@ function boolOptions(knob: TemplateKnob): FieldOption[] {
 
 /** One knob's control. Exported so a synthetic knob can be pinned without the real manifest. */
 export function knobField(knob: TemplateKnob): FieldDef {
+	const copy = knobCopy(knob.cloud, knob.name);
+	const field = generatedKnobField(knob);
+	if (!copy) return field;
+	const written: FieldDef = {
+		...field,
+		label: copy.label,
+		description: copy.help ?? undefined,
+		...(copy.unit ? { unit: copy.unit } : {}),
+	};
+	return copy.control ? writtenControlField(knob, written, copy.control) : written;
+}
+
+/** A knob's control from its template alone: label, help and control all generated. */
+function generatedKnobField(knob: TemplateKnob): FieldDef {
 	const control = knobControl(knob);
 	const key = knobFieldKey(knob);
 	const label = knobLabel(knob.name);
-	const description = knobDescription(knob);
+	const description = knobDescription(knob) || undefined;
 	const fallback = defaultText(knob);
 
 	switch (control) {
@@ -544,6 +583,155 @@ export function knobField(knob: TemplateKnob): FieldDef {
 				placeholder: knob.sensitive ? undefined : (fallback ?? undefined),
 				get: (config) => displayText(knob, readKnob(knob, config)),
 				set: textSetter(knob, (text) => text),
+			};
+	}
+}
+
+/** The rows of a list-of-objects knob as stored: every entry that is an object, in order. */
+function readRows(knob: TemplateKnob, config: AnyConfig): Record<string, unknown>[] {
+	const raw = readKnob(knob, config);
+	if (!Array.isArray(raw)) return [];
+	return raw.filter((row) => typeof row === "object" && row !== null && !Array.isArray(row)).map(toRecord);
+}
+
+/** Writing a list-of-objects knob: an empty list is the unset signal, so the key is deleted. */
+function writeRows(knob: TemplateKnob) {
+	return (value: unknown, config: AnyConfig): Partial<AnyConfig> => {
+		const rows = Array.isArray(value) ? value.filter((row) => typeof row === "object" && row !== null) : [];
+		return writeKnob(knob, config, rows.length === 0 ? undefined : rows);
+	};
+}
+
+/** `key=value, key=value` → a map; a pair with no key is dropped, and no pairs at all is unset. */
+export function parseKeyValues(text: string): Record<string, string> | undefined {
+	const out: Record<string, string> = {};
+	for (const pair of text.split(",")) {
+		const at = pair.indexOf("=");
+		const k = (at < 0 ? pair : pair.slice(0, at)).trim();
+		if (!k) continue;
+		out[k] = at < 0 ? "" : pair.slice(at + 1).trim();
+	}
+	return Object.keys(out).length === 0 ? undefined : out;
+}
+
+/** A map as `key=value, key=value` — the inverse of {@link parseKeyValues}. */
+function formatKeyValues(raw: unknown): string {
+	if (typeof raw === "string") return raw;
+	return Object.entries(toRecord(raw))
+		.map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v) ?? ""}`)
+		.join(", ");
+}
+
+/** The three taint effects Kubernetes accepts — the template's own check. */
+const TAINT_EFFECTS: FieldOption[] = [
+	{ value: "NoSchedule", label: "Do not schedule" },
+	{ value: "PreferNoSchedule", label: "Avoid scheduling" },
+	{ value: "NoExecute", label: "Do not schedule, evict running pods" },
+];
+
+/** One row editor per list-of-objects control in `knob-copy.ts`. */
+const ROW_EDITORS: Readonly<Record<"taints" | "cidr-blocks" | "node-pools", SubresourceSpec>> = {
+	taints: {
+		singular: "taint",
+		title: (row) => toStr(row.key),
+		create: () => ({ key: "", value: "", effect: "NoSchedule" }),
+		fields: [
+			{ key: "key", type: "text", label: "Key", mono: true },
+			{ key: "value", type: "text", label: "Value", mono: true },
+			{ key: "effect", type: "select", label: "Effect", options: TAINT_EFFECTS },
+		],
+	},
+	"cidr-blocks": {
+		singular: "address range",
+		title: (row) => toStr(row.display_name) || toStr(row.cidr_block),
+		create: () => ({ cidr_block: "", display_name: "" }),
+		fields: [
+			{ key: "cidr_block", type: "text", label: "Address range", mono: true, placeholder: "203.0.113.0/24" },
+			{ key: "display_name", type: "text", label: "Name", placeholder: "office" },
+		],
+	},
+	"node-pools": {
+		singular: "node pool",
+		title: (row) => toStr(row.name),
+		create: () => ({ name: "", instance_type: "", min_size: 1, max_size: 3, arch: "amd64", capacity_type: "on-demand" }),
+		// A pool's own labels and taints are kept as stored: rows are patched, never rebuilt.
+		fields: [
+			{ key: "name", type: "text", label: "Name", mono: true, transform: (v) => v.toLowerCase() },
+			{ key: "instance_type", type: "text", label: "Machine type", mono: true },
+			{ key: "min_size", type: "number", label: "Minimum nodes" },
+			{ key: "max_size", type: "number", label: "Maximum nodes" },
+			{
+				key: "arch",
+				type: "select",
+				label: "Architecture",
+				options: [
+					{ value: "amd64", label: "x86 (amd64)" },
+					{ value: "arm64", label: "Arm (arm64)" },
+				],
+			},
+			{
+				key: "capacity_type",
+				type: "select",
+				label: "Capacity",
+				options: [
+					{ value: "on-demand", label: "On-demand" },
+					{ value: "spot", label: "Spot" },
+				],
+				// Hetzner sells no spot capacity.
+				visibleWhen: (_row, ctx) => ctx.provider !== "hetzner",
+			},
+		],
+	},
+};
+
+/**
+ * A written knob's own control (`knob-copy.ts`): a fixed-value select, a `key=value` box for a map,
+ * or a row editor for a list of objects — each still writing `provider_config[name]`, and each
+ * deleting the key when emptied, like every generated control.
+ */
+function writtenControlField(
+	knob: TemplateKnob,
+	field: FieldDef,
+	control: KnobCopyControl,
+): FieldDef {
+	const base = { key: field.key, label: field.label, description: field.description, unit: field.unit };
+	switch (control.kind) {
+		case "select": {
+			const fallback = defaultText(knob);
+			const named = control.options.find((o) => o.value === fallback)?.label ?? fallback;
+			return {
+				...base,
+				type: "select",
+				options: [
+					{ value: KNOB_UNSET, label: named === null ? "Template default" : `Template default (${named})` },
+					...control.options,
+				],
+				get: (config) => {
+					const raw = readKnob(knob, config);
+					return typeof raw === "string" ? raw : "";
+				},
+				set: (value, config) => {
+					const text = toStr(value);
+					return writeKnob(knob, config, text === "" || text === KNOB_UNSET ? undefined : text);
+				},
+			};
+		}
+		case "key-value":
+			return {
+				...base,
+				type: "text",
+				mono: true,
+				placeholder: "app=payments, tier=web",
+				get: (config) => formatKeyValues(readKnob(knob, config)),
+				set: (value, config) => writeKnob(knob, config, parseKeyValues(toStr(value))),
+			};
+		default:
+			return {
+				...base,
+				type: "subresource",
+				sub: ROW_EDITORS[control.kind],
+				get: (config) => readRows(knob, config),
+				set: writeRows(knob),
 			};
 	}
 }
