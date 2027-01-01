@@ -23,7 +23,7 @@
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useRef, useState } from "react";
-import { formatMoney, money } from "@repo/format";
+import { type DateLocale, formatMoney, money } from "@repo/format";
 import { formatRunnerMinuteRate } from "@repo/plan-catalog";
 import { BG_STANDARD_VAT_RATE_PERCENT, consumerGrossPrice } from "@repo/legal/commerce";
 import { Button } from "@repo/ui/button";
@@ -74,10 +74,10 @@ export interface StartProDialogProps {
 	closeHref?: string;
 	/**
 	 * Set where the page already names the organization (Billing): no chooser, the organization named
-	 * in the trial's sentence, and the mockup's two choice cards. `seats` is the organization's paid
-	 * seats today (its active members who are not viewers), for Pay now's monthly figure.
+	 * in the trial's sentence, and the mockup's two choice cards. Pay now's seats and monthly figure are
+	 * the server's order (`StartProPrice.seats`), the quantity the checkout is created with.
 	 */
-	knownOrg?: { seats: number };
+	knownOrg?: boolean;
 }
 
 /** Where the modal is: the choice and the price, the payer facts, or the billing address. */
@@ -122,6 +122,7 @@ export function StartProDialog({ view, orgSlug, shownCurrency, closeHref, knownO
 					priceCents: chosen.priceCents,
 					consumerPrice: chosen.consumerPrice,
 					priceQuote: chosen.priceQuote,
+					seats: chosen.seats,
 				}
 			: null,
 	);
@@ -194,6 +195,8 @@ export function StartProDialog({ view, orgSlug, shownCurrency, closeHref, knownO
 				via: how,
 				// The quote of the price on screen: the server charges exactly it, or answers `price-changed`.
 				priceQuote: price?.priceQuote ?? null,
+				// Pay now's quoted seats: the checkout bills exactly these, or answers `price-changed`.
+				...(how === "checkout" && price ? { seats: price.seats } : {}),
 				...(address ? { billingAddress: address } : {}),
 				...(immediateStart ? { immediateStart } : {}),
 				...(shownCurrency ? { shownCurrency } : {}),
@@ -272,13 +275,15 @@ export function StartProDialog({ view, orgSlug, shownCurrency, closeHref, knownO
 			: t("price", { price: formatMoney(price.priceCents, price.currency, formatLocale), minutes: view.includedMinutes })
 		: null;
 	const trialLabel = t("startTrial", { days: view.trialDays ?? 30 });
+	// Pay now's order (seats × price a month), kept on screen through the payer and address steps so the
+	// total the person agreed to is still in view when checkout opens.
+	const payOrder = canPay && price ? payOrderLine(t, price, formatLocale) : null;
 
 	if (knownOrg && chosen) {
 		return (
 			<KnownOrgStartPro
 				view={view}
 				org={chosen}
-				seats={knownOrg.seats}
 				price={price}
 				step={step}
 				via={via}
@@ -353,8 +358,7 @@ export function StartProDialog({ view, orgSlug, shownCurrency, closeHref, knownO
 					{priceLine ? (
 						<DialogDescription>
 							{priceLine}
-							{" · "}
-							{view.trialDays !== null ? t("trialNoCard", { days: view.trialDays }) : t("firstMonthFree")}
+							{view.trialDays !== null ? ` · ${t("trialNoCard", { days: view.trialDays })}` : null}
 						</DialogDescription>
 					) : null}
 				</DialogHeader>
@@ -381,6 +385,11 @@ export function StartProDialog({ view, orgSlug, shownCurrency, closeHref, knownO
 						<Notice tone="problem" raised>
 							{via === "trial" ? t("trialFailed") : t("checkoutFailed")}
 						</Notice>
+					) : null}
+					{payOrder && (step !== "choose" ? via === "checkout" : canContinue) ? (
+						<p className="text-ui-sm text-text-secondary" data-testid="start-pro-pay-order">
+							{step === "choose" && view.trialDays !== null ? `${t("payNow")}: ${payOrder}` : payOrder}
+						</p>
 					) : null}
 					{step === "payer" ? (
 						<PayerDeclarationForm
@@ -451,7 +460,6 @@ export function StartProDialog({ view, orgSlug, shownCurrency, closeHref, knownO
 interface KnownOrgStartProProps {
 	view: StartProView;
 	org: StartProOrg;
-	seats: number;
 	price: StartProPrice | null;
 	step: Step;
 	via: Via;
@@ -475,7 +483,6 @@ interface KnownOrgStartProProps {
 function KnownOrgStartPro({
 	view,
 	org,
-	seats,
 	price,
 	step,
 	via,
@@ -495,8 +502,8 @@ function KnownOrgStartPro({
 		priceCents: org.priceCents,
 		consumerPrice: org.consumerPrice,
 		priceQuote: org.priceQuote,
+		seats: org.seats,
 	};
-	const count = Math.max(1, seats);
 	/** A per-month figure as the payer is shown it: with VAT for an EU consumer, without it otherwise. */
 	const shownMoney = (minor: number) =>
 		formatMoney(
@@ -518,12 +525,7 @@ function KnownOrgStartPro({
 			: shown.consumerPrice
 				? t("knownPriceInclVat", { price: shownMoney(seatCents), vat: BG_STANDARD_VAT_RATE_PERCENT, ...minutes })
 				: t("knownPrice", { price: shownMoney(seatCents), ...minutes });
-	const payDetail =
-		seatCents === null
-			? null
-			: shown.consumerPrice
-				? t("payDetailInclVat", { seats: count, amount: shownMoney(seatCents * count), vat: BG_STANDARD_VAT_RATE_PERCENT })
-				: t("payDetail", { seats: count, amount: shownMoney(seatCents * count) });
+	const payDetail = payOrderLine(t, shown, formatLocale);
 	const trial = view.trialDays;
 	// The unpriced block is already the description; it is not repeated as a notice.
 	const blockedReason = org.blocked?.kind === "unpriced" ? null : blockReason(t, org.blocked);
@@ -547,9 +549,16 @@ function KnownOrgStartPro({
 							{blockedReason}
 						</Notice>
 					) : null}
+					{stepBody && chosen === "checkout" && payDetail ? (
+						<p className="text-ui-sm text-text-secondary" data-testid="start-pro-pay-order">
+							{payDetail}
+						</p>
+					) : null}
 					{stepBody ??
 						(payDetail === null ? null : trial === null ? (
-							<p className="text-ui-sm text-text-secondary">{payDetail}</p>
+							<p className="text-ui-sm text-text-secondary" data-testid="start-pro-pay-order">
+								{payDetail}
+							</p>
 						) : (
 							<RadioCardGroup
 								ariaLabel={t("howLegend", { org: org.name })}
@@ -653,4 +662,27 @@ function blockReason(
 		case undefined:
 			return null;
 	}
+}
+
+/**
+ * Pay now's order as one sentence — "2 seats, $40.00 a month excl. VAT. Checkout opens next." — from
+ * the server's order: `price.seats` is the quantity the checkout session is created with and
+ * `price.priceCents` its per-seat amount, so what is quoted is what checkout sells. An EU consumer is
+ * shown the total with VAT. Null when nothing is chargeable in the currency.
+ */
+function payOrderLine(
+	t: ReturnType<typeof useTranslations<"checkout.startPro">>,
+	price: StartProPrice,
+	formatLocale: DateLocale,
+): string | null {
+	if (price.priceCents === null) return null;
+	const net = money(price.priceCents * price.seats, price.currency);
+	if (price.consumerPrice) {
+		return t("payDetailInclVat", {
+			seats: price.seats,
+			amount: formatMoney(consumerGrossPrice(net).minor, price.currency, formatLocale),
+			vat: BG_STANDARD_VAT_RATE_PERCENT,
+		});
+	}
+	return t("payDetail", { seats: price.seats, amount: formatMoney(net.minor, price.currency, formatLocale) });
 }

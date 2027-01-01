@@ -57,6 +57,7 @@ import {
 import { type PayerCapacity, vatIdGivenOf } from "@repo/legal/commerce";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { countBillableSeats } from "@/lib/billing/seats";
+import { type ProStart, proOrder } from "@/lib/billing/pro-order";
 import type { TaxIdType } from "@/lib/billing/tax-ids";
 import {
 	type OrderBillingAddressInput,
@@ -379,9 +380,10 @@ function planCreateItems(sale: PlanSale, quantity: number): Stripe.SubscriptionC
 	return items;
 }
 
-/** Checkout line items: flat plan + (if the sale has one) metered runner-minutes, as `planCreateItems`. */
-function planCheckoutLineItems(sale: PlanSale): Stripe.Checkout.SessionCreateParams.LineItem[] {
-	const items: Stripe.Checkout.SessionCreateParams.LineItem[] = [{ price: sale.seat, quantity: 1 }];
+/** Checkout line items: flat plan (`quantity` seats) + (if the sale has one) metered runner-minutes,
+ *  as `planCreateItems`. */
+function planCheckoutLineItems(sale: PlanSale, quantity = 1): Stripe.Checkout.SessionCreateParams.LineItem[] {
+	const items: Stripe.Checkout.SessionCreateParams.LineItem[] = [{ price: sale.seat, quantity }];
 	if (sale.meter) items.push({ price: sale.meter });
 	return items;
 }
@@ -1361,6 +1363,12 @@ export async function createCheckoutSession(
 		 * Checkout shows the Prices it charges), which no browser can send.
 		 */
 		priceQuote: QuoteBinding;
+		/**
+		 * How a Pro Checkout starts (lib/billing/pro-order.ts): `pay-now` charges the first month today,
+		 * `first-month-free` (the default, `/start`'s hand-off from the public "Start free trial") puts a
+		 * free month on the card first. Ignored for a flat plan, which always starts today.
+		 */
+		start?: ProStart;
 	},
 ): Promise<{ url: string }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
@@ -1394,7 +1402,7 @@ export async function createCheckoutSession(
 	// The shown currency, checked against the live prices the session bills, read before the purchase keys.
 	const shown = opts?.shownCurrency === undefined ? null : await liveShownCurrency(sale, opts.shownCurrency);
 	const run = await withOrgPlanPurchaseKeys(actor.orgId, (lease) =>
-		startCheckoutSession(actor, sale, lease, shown, opts?.billingAddress, opts?.immediateStart),
+		startCheckoutSession(actor, sale, lease, shown, opts?.start ?? "first-month-free", opts?.billingAddress, opts?.immediateStart),
 	);
 	if (!run.ran) throw new PurchaseRefusedError(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
 	return run.value;
@@ -1437,6 +1445,7 @@ async function startCheckoutSession(
 	sale: PlanSale,
 	lease: PurchaseLease,
 	shown: SupportedCurrency | null,
+	start: ProStart,
 	billingAddress?: OrderBillingAddressInput,
 	immediateStart?: ImmediateStartConsent,
 ): Promise<{ url: string }> {
@@ -1469,8 +1478,11 @@ async function startCheckoutSession(
 	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
 	const note = currencyChangeNote(shown, currency);
 	// The purchase's resolved sale (`createCheckoutSession`): no second lookup between the check and the session.
-	const lineItems = planCheckoutLineItems(sale);
 	const plan = sale.plan;
+	// THE order (lib/billing/pro-order.ts), as the Start Pro modal quoted it: Pro bills the org's billable
+	// seats and starts as the buyer chose; a flat plan is one item, charged today.
+	const proPurchase = plan === "pro" ? proOrder(await countBillableSeats(actor.orgId), start) : null;
+	const lineItems = planCheckoutLineItems(sale, proPurchase?.seats ?? 1);
 	// THE MINT DEADLINE (§4.4 rule 2), as before `subscriptions.create`: the session is the payable artifact.
 	await fenceFor(lease, mintDeadlineMs())();
 	const session = await getPurchaseStripe().checkout.sessions.create(
@@ -1483,9 +1495,8 @@ async function startCheckoutSession(
 			expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_LIFETIME_SECONDS,
 			subscription_data: {
 				metadata: { organization_id: actor.orgId },
-				// Pro gets a one-month free trial (the public "Start free trial" CTA).
-				// Flat tiers subscribe immediately.
-				...(plan === "pro" ? { trial_period_days: 30 } : {}),
+				// A free first month only when the order has one: never on Pay now, never on a flat tier.
+				...(proPurchase?.trialDays ? { trial_period_days: proPurchase.trialDays } : {}),
 			},
 			allow_promotion_codes: true,
 			// Card only at launch (lib/billing/card-checkout.ts): no Link, no SEPA, no redirect method.

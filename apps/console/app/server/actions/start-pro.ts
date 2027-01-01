@@ -44,6 +44,8 @@ import { alertOperator } from "@/lib/billing/operator-alert";
 import { PriceChangedError, SALE_UNAVAILABLE, SaleRefusedError } from "@/lib/billing/sale-prices";
 import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import { saleSeatQuote, type SeatQuote } from "@/lib/billing/subscription-price";
+import { proOrderSeats } from "@/lib/billing/pro-order";
+import { countBillableSeats } from "@/lib/billing/seats";
 import { getServiceDb } from "@/lib/db";
 import { member, organization, user } from "@/lib/db/schema";
 import { localizeForRequest } from "@/lib/i18n/request-sentences";
@@ -98,6 +100,11 @@ export interface StartProOrg {
 	 * purchase so it charges exactly what was shown; null when the figure is the catalog's.
 	 */
 	priceQuote: string | null;
+	/**
+	 * The seats a Pro checkout would bill it for today: its billable members, at least one
+	 * (`proOrderSeats`) — the quantity the checkout session is created with.
+	 */
+	seats: number;
 	/** The payer facts already declared on it, for the address step; null when none are. */
 	payer: { capacity: PayerCapacity; country: string; state: string | null } | null;
 }
@@ -123,6 +130,8 @@ export interface StartProPrice {
 	consumerPrice: boolean;
 	/** As {@link StartProOrg.priceQuote}. */
 	priceQuote: string | null;
+	/** As {@link StartProOrg.seats}. */
+	seats: number;
 }
 
 /**
@@ -172,10 +181,11 @@ async function mayManageBilling(orgId: string): Promise<boolean> {
 
 /** One membership as the modal lists it: why it is blocked, and the price it would pay. */
 async function describeOrg(row: { id: string; slug: string; name: string }, live: LivePlanPrice): Promise<StartProOrg> {
-	const [standing, billing, mayBuy] = await Promise.all([
+	const [standing, billing, mayBuy, billable] = await Promise.all([
 		getOrgPlanStanding(row.id),
 		getOrgBilling(row.id),
 		mayManageBilling(row.id),
+		countBillableSeats(row.id),
 	]);
 	const currency = await displaySaleCurrency(billing, billing?.billingCountry);
 	let blocked: StartProBlock | null = null;
@@ -197,13 +207,18 @@ async function describeOrg(row: { id: string; slug: string; name: string }, live
 		priceCents: quote?.amount.minor ?? null,
 		consumerPrice: isEuConsumer(payer),
 		priceQuote: quote?.priceQuote ?? null,
+		seats: proOrderSeats(billable),
 		payer,
 	};
 }
 
 /** Pro's price for an organization as its billing row now stands: the charge's currency and VAT basis. */
 async function priceFor(orgId: string): Promise<StartProPrice> {
-	const [billing, live] = await Promise.all([getOrgBilling(orgId), getPlanPrice("pro")]);
+	const [billing, live, billable] = await Promise.all([
+		getOrgBilling(orgId),
+		getPlanPrice("pro"),
+		countBillableSeats(orgId),
+	]);
 	const currency = await displaySaleCurrency(billing, billing?.billingCountry);
 	const quote = proQuote(live, currency, billing);
 	return {
@@ -211,6 +226,7 @@ async function priceFor(orgId: string): Promise<StartProPrice> {
 		priceCents: quote?.amount.minor ?? null,
 		consumerPrice: isEuConsumer(declaredPayer(billing)),
 		priceQuote: quote?.priceQuote ?? null,
+		seats: proOrderSeats(billable),
 	};
 }
 
@@ -275,6 +291,12 @@ const startProInput = z.object({
 		z.null(),
 		z.custom<typeof SERVER_STARTED_SALE>((value) => value === SERVER_STARTED_SALE),
 	]),
+	/**
+	 * The seats the modal quoted ({@link StartProPrice.seats}). A checkout bills the org's billable seats
+	 * as they are NOW; when that differs from the quote, nothing is bought and the modal is shown the new
+	 * order (`price-changed`). Omitted by `/start`, which quotes nothing.
+	 */
+	seats: z.number().int().min(1).max(100_000).optional(),
 });
 
 /** What {@link startProFor} hands back: where to go next, or what to show in place. */
@@ -351,11 +373,18 @@ async function runStartPro(input: z.output<typeof startProInput>): Promise<Start
 				.limit(1);
 			return { kind: "trial-started", slug: row?.slug ?? "" };
 		}
+		if (input.seats !== undefined && input.seats !== proOrderSeats(await countBillableSeats(input.orgId))) {
+			// The modal quoted another seat count than checkout would bill: buy nothing, show the new one.
+			return priceChanged(input.orgId, await localizeForRequest(sentence("startProSeatsChanged")));
+		}
 		const shown = input.shownCurrency ? asSupportedCurrency(input.shownCurrency.toLowerCase()) : null;
 		const { url } = await createCheckoutSession("pro", {
 			billingAddress: input.billingAddress,
 			immediateStart: input.immediateStart,
 			priceQuote: input.priceQuote,
+			// The modal's Pay now is charged today; only `/start` (the public "Start free trial", which shows
+			// no price and hands the browser to Stripe's page) keeps the free first month on the card.
+			start: input.priceQuote === SERVER_STARTED_SALE ? "first-month-free" : "pay-now",
 			...(shown ? { shownCurrency: shown } : {}),
 		});
 		return { kind: "checkout", url };
