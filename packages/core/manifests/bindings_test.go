@@ -300,3 +300,108 @@ func TestRenderExternalSecret_ConnectionTemplate(t *testing.T) {
 		t.Errorf("no template: yaml=%q skipped=%v", y, skipped)
 	}
 }
+
+// TestBindings_CredentialCloudsHaveAStore: every cloud whose table names a credential output has an
+// ESO ClusterSecretStore, which is why firstClassCredentialGap need not check for one.
+func TestBindings_CredentialCloudsHaveAStore(t *testing.T) {
+	for _, provider := range []string{"aws", "azure", "gcp", "hetzner", "alibaba", "civo", ""} {
+		for _, kind := range []string{"database", "cache"} {
+			if CredentialSecretOutputKey(provider, kind) != "" && StoreNameFor(provider) == "" {
+				t.Errorf("%s %s has a credential output but no secret store", provider, kind)
+			}
+		}
+	}
+}
+
+// TestBindings_RenderTimeGaps covers the render-time reasons a credential or plain facet is left out.
+func TestBindings_RenderTimeGaps(t *testing.T) {
+	db := types.ServiceBindingTarget{Kind: types.ServiceBindingKindDatabase, Name: "postgres"}
+	bind := func(f types.ServiceBindingFacet) []types.ServiceBinding {
+		return []types.ServiceBinding{{Target: db, Inject: []types.ServiceBindingInjection{{Env: "X", From: f}}}}
+	}
+	// A database name that is not a plain identifier composes no connection string.
+	out := map[string]string{}
+	for k, v := range fullOutputs["aws"] {
+		out[k] = v
+	}
+	out["rds_database_name"] = "app name"
+	r := resolveBindings("web", Options{Provider: "aws", Outputs: out}, bind(types.ServiceBindingFacetConnectionString))
+	if len(r.secretEnv) != 0 || len(r.unresolved) != 1 || !strings.Contains(r.unresolved[0], "compose the connection string") {
+		t.Errorf("malformed db name: secret=%v unresolved=%v", r.secretEnv, r.unresolved)
+	}
+	// `value` on a database is not in its credential secret.
+	r = resolveBindings("web", Options{Provider: "aws", Outputs: fullOutputs["aws"]}, bind(types.ServiceBindingFacetValue))
+	if len(r.secretEnv) != 0 || len(r.unresolved) != 1 || !strings.Contains(r.unresolved[0], `has no "value"`) {
+		t.Errorf("value facet: secret=%v unresolved=%v", r.secretEnv, r.unresolved)
+	}
+	// A cloud with no credential output for the kind names itself.
+	r = resolveBindings("web", Options{Provider: "gcp", Outputs: fullOutputs["gcp"]}, []types.ServiceBinding{{Target: types.ServiceBindingTarget{Kind: types.ServiceBindingKindCache, Name: "redis"}, Inject: []types.ServiceBindingInjection{{Env: "P", From: types.ServiceBindingFacetPassword}}}})
+	if len(r.unresolved) != 1 || !strings.Contains(r.unresolved[0], "Google Cloud provisions no credential secret") {
+		t.Errorf("gcp cache password: %v", r.unresolved)
+	}
+	// A keyless database whose name output is missing gets no DATABASE_URL, and says so.
+	iam := true
+	opts := Options{Provider: "aws", Databases: []types.ProjectDatabaseConfig{{Name: "postgres", IamAuth: &iam}}, RunnerImage: "ghcr.io/alethialabs-io/runner@sha256:abc",
+		Outputs: map[string]string{"rds_cluster_endpoint": "orders.cluster-abc.eu-west-1.rds.amazonaws.com", "rds_iam_auth_irsa_arn": "arn:aws:iam::111122223333:role/app", "aws_region": "eu-west-1"}}
+	r = resolveBindings("web", opts, bind(types.ServiceBindingFacetConnectionString))
+	if len(r.env) != 0 || len(r.unresolved) != 1 || !strings.Contains(r.unresolved[0], "database name is not in the outputs") {
+		t.Errorf("keyless without db name: env=%v unresolved=%v", r.env, r.unresolved)
+	}
+	// A BYO-IaC target never gets a composed connection string.
+	if got := ConnectionStringTemplate("aws", types.ServiceBindingTarget{Kind: types.ServiceBindingKindDatabase, Name: "x", Address: "module.db.x"}, fullOutputs["aws"], nil); got != "" {
+		t.Errorf("BYO template = %q", got)
+	}
+}
+
+// TestProviderLabel pins how reasons name a cloud.
+func TestProviderLabel(t *testing.T) {
+	for in, want := range map[string]string{"aws": "AWS", "azure": "Azure", "gcp": "Google Cloud", "hetzner": "Hetzner", "alibaba": "Alibaba Cloud", "": "an unknown cloud", "civo": "civo"} {
+		if got := providerLabel(in); got != want {
+			t.Errorf("providerLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestBindingFacetProblem_Edges covers the table's remaining answers.
+func TestBindingFacetProblem_Edges(t *testing.T) {
+	db := types.ServiceBindingTarget{Kind: types.ServiceBindingKindDatabase, Name: "postgres"}
+	if got := BindingFacetProblem("aws", db, types.ServiceBindingFacetDatabase, "", false); got != "" {
+		t.Errorf("database facet on a database = %q", got)
+	}
+	if got := BindingFacetProblem("aws", db, types.ServiceBindingFacet("shoe_size"), "", false); !strings.Contains(got, "not one a binding can inject") {
+		t.Errorf("unknown facet = %q", got)
+	}
+	if got := BindingFacetProblem("aws", types.ServiceBindingTarget{Kind: "widget", Name: "w"}, types.ServiceBindingFacetEndpoint, "", false); got != "" {
+		t.Errorf("unknown kind = %q", got)
+	}
+	if got := BindingFacetProblem("aws", types.ServiceBindingTarget{Kind: types.ServiceBindingKindSecret, Name: "s"}, types.ServiceBindingFacetValue, "", false); got != "" {
+		t.Errorf("secret kind = %q", got)
+	}
+	if got := bucketUnavailableReason("civo"); !strings.Contains(got, "not built for this cloud") {
+		t.Errorf("default bucket reason = %q", got)
+	}
+}
+
+// TestBindingProblems_ReadsEnginesFromTheDesign: the gate takes a cache's engine and a database's
+// keyless mark from the design, so a Valkey cache's password is refused on AWS and a keyless
+// database's connection string is not.
+func TestBindingProblems_ReadsEnginesFromTheDesign(t *testing.T) {
+	iam := true
+	svc := []types.ProjectServiceConfig{{Name: "web", Bindings: []types.ServiceBinding{
+		{Target: types.ServiceBindingTarget{Kind: types.ServiceBindingKindDatabase, Name: "postgres"}, Inject: []types.ServiceBindingInjection{{Env: "DATABASE_URL", From: types.ServiceBindingFacetConnectionString}}},
+		{Target: types.ServiceBindingTarget{Kind: types.ServiceBindingKindCache, Name: "redis"}, Inject: []types.ServiceBindingInjection{{Env: "REDIS_PASSWORD", From: types.ServiceBindingFacetPassword}}},
+		{Target: types.ServiceBindingTarget{Kind: types.ServiceBindingKindSecret, Name: "s"}, Inject: []types.ServiceBindingInjection{{Env: "S", From: types.ServiceBindingFacetValue}}},
+	}}}
+	got := BindingProblems("aws", svc, []types.ProjectDatabaseConfig{{Name: "postgres", IamAuth: &iam}}, []types.ProjectCacheConfig{{Name: "redis", Engine: types.CacheEngineValkey}})
+	if len(got) != 1 || got[0].Env != "REDIS_PASSWORD" || got[0].Reason != awsValkeyCredentialUnbuilt {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// TestRenderExternalSecret_FacetNotInSecret: a facet the cloud secret lacks is reported, never written.
+func TestRenderExternalSecret_FacetNotInSecret(t *testing.T) {
+	y, skipped, err := RenderExternalSecret(ExternalSecretParams{ServiceName: "web", Target: types.ServiceBindingTarget{Kind: types.ServiceBindingKindDatabase, Name: "postgres"}, Provider: "aws", RemoteKey: "k", Facets: []string{"value"}})
+	if err != nil || y != "" || len(skipped) != 1 || !strings.Contains(skipped[0], `facet "value" is not in the aws master secret`) {
+		t.Errorf("yaml=%q skipped=%v err=%v", y, skipped, err)
+	}
+}

@@ -132,6 +132,8 @@ func bindingSurfaceFor(provider string, kind types.ServiceBindingKind, engine st
 		}
 	case bindingKindBucket:
 		return bindingSurface{}, bucketUnavailableReason(provider)
+	case types.ServiceBindingKindQueue, types.ServiceBindingKindSecret:
+		// Not this table's: queues and project secrets resolve through their own lanes.
 	}
 	return bindingSurface{}, ""
 }
@@ -240,17 +242,13 @@ func ConnectionStringTemplate(provider string, t types.ServiceBindingTarget, out
 // loopback, the cloud identity as the user and no password (the proxy authenticates upstream with a
 // minted token). Plain text, because it holds no secret. "" when the user or database is unknown.
 func keylessConnectionString(opts Options, t types.ServiceBindingTarget) string {
+	// Only reached once the keyless sidecar was wired, i.e. on a live aws/azure/gcp database cell,
+	// whose surface always has a scheme and a database-name output.
 	engine := dbEngineForTarget(opts, t)
-	s, reason := bindingSurfaceFor(opts.Provider, t.Kind, engine)
-	if reason != "" || s.scheme == "" {
-		return ""
-	}
-	user, err := keylessDBUsername(opts.Provider, opts.Outputs)
-	if err != nil || user == "" {
-		return ""
-	}
+	s, _ := bindingSurfaceFor(opts.Provider, t.Kind, engine)
+	user, _ := keylessDBUsername(opts.Provider, opts.Outputs)
 	name := opts.Outputs[s.databaseKey]
-	if !dbNameRe.MatchString(name) {
+	if user == "" || !dbNameRe.MatchString(name) {
 		return ""
 	}
 	port, _ := enginePort(engine)
@@ -273,6 +271,8 @@ func BindingFacetProblem(provider string, t types.ServiceBindingTarget, facet ty
 	}
 	switch t.Kind {
 	case types.ServiceBindingKindDatabase, types.ServiceBindingKindCache, bindingKindBucket:
+	case types.ServiceBindingKindQueue, types.ServiceBindingKindSecret:
+		return ""
 	default:
 		return ""
 	}
@@ -285,11 +285,9 @@ func BindingFacetProblem(provider string, t types.ServiceBindingTarget, facet ty
 		// render reports each facet it cannot resolve, and this gate makes no promise either way.
 		return ""
 	}
-	if keyless {
-		if err := keylessCellSupported(provider, engine); err != nil {
-			return err.Error()
-		}
-	}
+	// A keyless database needs no cell check here: every cloud with a surface (aws, azure, gcp) has
+	// both engines live in keylessCells, and the clouds whose cells are excluded (hetzner, alibaba)
+	// returned above. The render still fails a keyless binding closed with the cell's own reason.
 	switch facet {
 	case types.ServiceBindingFacetEndpoint, types.ServiceBindingFacetPort:
 		return ""
@@ -303,13 +301,11 @@ func BindingFacetProblem(provider string, t types.ServiceBindingTarget, facet ty
 			return "" // the proxy holds the credential; username and the loopback DSN are plain values
 		}
 		if s.credentialKey == "" {
-			switch provider {
-			case string(types.CloudProviderAws):
+			// Only two cells lack one: a Valkey cache on AWS and a Memorystore cache on GCP.
+			if provider == string(types.CloudProviderAws) {
 				return awsValkeyCredentialUnbuilt
-			case string(types.CloudProviderGcp):
-				return gcpCacheCredentialUnbuilt
 			}
-			return fmt.Sprintf("Alethia does not hand this %s's credentials to a service on this cloud yet. Inject only the endpoint and port", t.Kind)
+			return gcpCacheCredentialUnbuilt
 		}
 		return ""
 	case types.ServiceBindingFacetValue:
@@ -344,6 +340,8 @@ func BindingProblems(provider string, services []types.ProjectServiceConfig, dbs
 						engine = string(c.Engine)
 					}
 				}
+			case types.ServiceBindingKindQueue, types.ServiceBindingKindSecret:
+				// no engine: BindingFacetProblem leaves these kinds to their lanes
 			}
 			if len(b.Inject) == 0 && b.Target.Kind == bindingKindBucket && b.Target.Address == "" {
 				out = append(out, BindingProblem{Service: svc.Name, Target: b.Target, Reason: bucketUnavailableReason(provider)})
@@ -415,9 +413,8 @@ func firstClassCredentialGap(opts Options, s bindingSurface, t types.ServiceBind
 	if s.credentialKey == "" {
 		return fmt.Sprintf("%s provisions no credential secret for a %s that a service can read", providerLabel(opts.Provider), t.Kind)
 	}
-	if StoreNameFor(opts.Provider) == "" {
-		return fmt.Sprintf("there is no secret store for %s", providerLabel(opts.Provider))
-	}
+	// Every cloud with a credential output (aws, azure, gcp) has an ESO store (StoreNameFor);
+	// TestBindings_CredentialCloudsHaveAStore holds that together, so no store check is needed here.
 	if opts.Outputs[s.credentialKey] == "" {
 		return fmt.Sprintf("the output %q is empty, so there is no credential secret to read", s.credentialKey)
 	}
