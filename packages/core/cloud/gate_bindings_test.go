@@ -17,8 +17,9 @@ func bindingDesign(kind types.ServiceBindingKind, inj ...types.ServiceBindingInj
 		name = "uploads"
 	}
 	return &types.ProjectConfig{
-		Databases: []types.ProjectDatabaseConfig{{Name: "postgres"}},
-		Caches:    []types.ProjectCacheConfig{{Name: "redis", Engine: types.CacheEngineRedis}},
+		Databases:      []types.ProjectDatabaseConfig{{Name: "postgres"}},
+		Caches:         []types.ProjectCacheConfig{{Name: "redis", Engine: types.CacheEngineRedis}},
+		StorageBuckets: []types.ProjectStorageBucketConfig{{Name: "uploads"}},
 		Services: []types.ProjectServiceConfig{{Name: "web", Bindings: []types.ServiceBinding{{
 			Target: types.ServiceBindingTarget{Kind: kind, Name: name},
 			Inject: inj,
@@ -47,9 +48,14 @@ func TestValidateBindings(t *testing.T) {
 		// Reported in the plan as a warning, not refused: these designs deployed before #10683.
 		{"gcp redis url warns", "gcp", bindingDesign(types.ServiceBindingKindCache, redisURL), ""},
 		{"hetzner postgres warns", "hetzner", bindingDesign(types.ServiceBindingKindDatabase, url), ""},
-		{"aws bucket", "aws", bindingDesign("bucket", bucket), "a role that can reach only that bucket"},
-		{"azure bucket", "azure", bindingDesign("bucket", bucket), "managed identity"},
-		{"hetzner bucket", "hetzner", bindingDesign("bucket", bucket), "Object Storage key"},
+		// #10824: AWS and Azure build a per-service identity, so a bucket binding plans there.
+		{"aws bucket", "aws", bindingDesign("bucket", bucket), ""},
+		{"azure bucket", "azure", bindingDesign("bucket", bucket), ""},
+		{"aws bucket the design lacks", "aws", withoutBuckets(bindingDesign("bucket", bucket)), `no bucket named "uploads"`},
+		{"azure bucket beside a keyless database", "azure", withKeylessDB(bindingDesign("bucket", bucket)), "keyless"},
+		{"aws bucket password facet", "aws", bindingDesign("bucket", types.ServiceBindingInjection{Env: "P", From: types.ServiceBindingFacetPassword}), "the service's own identity is its credential"},
+		{"hetzner bucket", "hetzner", bindingDesign("bucket", bucket), "created by hand in the Hetzner Console"},
+		{"gcp bucket", "gcp", bindingDesign("bucket", bucket), "not for GCP yet"},
 	}
 	for _, c := range cases {
 		err := validateBindings(c.config, c.cloud)
@@ -64,10 +70,27 @@ func TestValidateBindings(t *testing.T) {
 	}
 }
 
+// withoutBuckets drops the design's buckets, leaving its bucket binding pointing at nothing.
+func withoutBuckets(c *types.ProjectConfig) *types.ProjectConfig {
+	c.StorageBuckets = nil
+	return c
+}
+
+// withKeylessDB adds a keyless (IAM-auth) database binding to the design's one service.
+func withKeylessDB(c *types.ProjectConfig) *types.ProjectConfig {
+	iam := true
+	c.Databases = []types.ProjectDatabaseConfig{{Name: "postgres", IamAuth: &iam}}
+	c.Services[0].Bindings = append(c.Services[0].Bindings, types.ServiceBinding{
+		Target: types.ServiceBindingTarget{Kind: types.ServiceBindingKindDatabase, Name: "postgres"},
+		Inject: []types.ServiceBindingInjection{{Env: "PGHOST", From: types.ServiceBindingFacetEndpoint}},
+	})
+	return c
+}
+
 // TestValidateBindings_ReachedThroughCloudGates: the gate runs on the path every ValidateConfig takes.
 func TestValidateBindings_ReachedThroughCloudGates(t *testing.T) {
 	bucket := bindingDesign("bucket", types.ServiceBindingInjection{Env: "S3_BUCKET", From: types.ServiceBindingFacetEndpoint})
-	if err := validateCloudGates(bucket, "aws"); err == nil || !strings.Contains(err.Error(), "bucket") {
+	if err := validateCloudGates(bucket, "hetzner"); err == nil || !strings.Contains(err.Error(), "bucket") {
 		t.Fatalf("validateCloudGates did not run the binding gate: %v", err)
 	}
 }

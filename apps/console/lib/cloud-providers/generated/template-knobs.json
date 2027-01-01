@@ -16,13 +16,13 @@
 			"dead": 1
 		},
 		"aws": {
-			"declared": 174,
+			"declared": 175,
 			"reachable": 137,
 			"settable": 66,
 			"dead": 0
 		},
 		"azure": {
-			"declared": 104,
+			"declared": 105,
 			"reachable": 77,
 			"settable": 36,
 			"dead": 1
@@ -1476,6 +1476,26 @@
 		{
 			"cloud": "aws",
 			"component": "bucket",
+			"name": "bucket_bindings",
+			"kind": "map",
+			"typeExpr": "map(object({\n    namespace       = string\n    service_account = string\n    buckets         = map(string)\n  }))",
+			"required": false,
+			"description": "",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/aws/variables.tf",
+			"readBy": [
+				"aws"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": false,
+			"ownedByProvider": false,
+			"typed": true,
+			"default": {}
+		},
+		{
+			"cloud": "aws",
+			"component": "bucket",
 			"name": "bucket_configuration",
 			"kind": "list",
 			"typeExpr": "list(object({\n    bucket_name_suffix      = string\n    acl_type                = string\n    create_s3_user          = bool\n    versioning_enabled      = bool\n    sse_algorithm           = string\n    store_access_key_in_ssm = bool\n    logging_bucket_name     = optional(string)\n    block_public_acls       = optional(bool)\n    block_public_policy     = optional(bool)\n    ignore_public_acls      = optional(bool)\n    restrict_public_buckets = optional(bool)\n    cors_configuration = list(object({\n      allowed_headers = list(string)\n      allowed_methods = list(string)\n      allowed_origins = list(string)\n      expose_headers  = list(string)\n      max_age_seconds = number\n    }))\n    privileged_principal_arns    = optional(list(map(list(string))))\n    privileged_principal_actions = optional(list(string))\n  }))",
@@ -1519,6 +1539,7 @@
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
+				"aws",
 				"aws/modules/s3"
 			],
 			"reportedByOutput": false,
@@ -5070,6 +5091,26 @@
 			"typed": true,
 			"itemScope": "storage_containers",
 			"default": "private"
+		},
+		{
+			"cloud": "azure",
+			"component": "bucket",
+			"name": "bucket_bindings",
+			"kind": "map",
+			"typeExpr": "map(object({\n    namespace       = string\n    service_account = string\n    buckets         = map(string)\n  }))",
+			"required": false,
+			"description": "",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/azure/variables.tf",
+			"readBy": [
+				"azure"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": false,
+			"ownedByProvider": false,
+			"typed": true,
+			"default": {}
 		},
 		{
 			"cloud": "azure",
