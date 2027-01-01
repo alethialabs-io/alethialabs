@@ -15,7 +15,6 @@ import {
 	isCliApiPath,
 	newCliRequestId,
 } from "@/lib/cli/version";
-import { isUnofferedPreviewPath } from "@/components/settings/preview/previews-offered";
 import { isDeadPath } from "@/lib/dead-paths";
 
 // Routes that require a session. The post-signup onboarding flow (/onboarding) is
@@ -39,8 +38,6 @@ export async function proxy(request: NextRequest) {
 
 	// An address nothing is ever served at. First, so the answer is the same with or without a session.
 	if (isDeadPath(path)) return notFoundResponse(request);
-	// A page the console does not offer yet: the generic not-found too, not the project's.
-	if (isUnofferedPreviewPath(path)) return notFoundResponse(request);
 
 	// Back-compat: the sign-in page moved from /auth/signin to /login. Redirect old
 	// bookmarks / external links, preserving any query (e.g. ?next, MCP authorize).

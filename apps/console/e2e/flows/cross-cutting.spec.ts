@@ -18,9 +18,6 @@
 // three org routes that DO ship (`evidence`, `support`, `settings/classification`) and one project
 // route (`settings/preview`), so four real surfaces had no resilience cover while a fifth that does
 // not exist had a permanent red. Both halves are fixed here; the lists are now what the app tree says.
-// `settings/preview` left the lists again while previews are not offered
-// (components/settings/preview/previews-offered.ts): its address answers the generic not-found page,
-// which has no `main` to sweep, and the test after the resilience loop asserts exactly that.
 //
 // Rule 6 (AUTHORING.md): read-only page loads emit expected 401/analytics noise — we only FAIL on a
 // genuine pageerror or a >=500 response, never on console.error / 4xx.
@@ -243,6 +240,7 @@ const PROJECT_ROUTES: { label: string; sub: string }[] = [
 	{ label: "clusters", sub: "/clusters" },
 	{ label: "usage", sub: "/usage" },
 	{ label: "settings/general", sub: "/settings/general" },
+	{ label: "settings/preview", sub: "/settings/preview" },
 	{ label: "settings/access", sub: "/settings/access" },
 	{ label: "settings/activity", sub: "/settings/activity" },
 ];
@@ -276,21 +274,6 @@ test.describe("Cross-cutting — project page resilience sweep", () => {
 			expect(fatalErrors(owner.guard), `fatal errors on project ${route.label}`).toEqual([]);
 		});
 	}
-
-	test("project settings/preview answers the generic not-found page while previews are not offered", async ({ owner }) => {
-		const proj = await ensureProject(owner);
-		const resp = await owner.page.goto(`/${owner.orgSlug}/${proj.slug}/settings/preview`, {
-			waitUntil: "domcontentloaded",
-		});
-		expect(resp?.status(), "the hidden page is a real 404").toBe(404);
-		await expect(owner.page.getByRole("heading", { name: "Nothing here." })).toBeVisible({ timeout: 25_000 });
-		await expect(owner.page.getByText(/There's no page at this address/)).toBeVisible();
-		// Not the project's 404, which says the (existing) project is missing…
-		await expect(owner.page.getByText(/This project doesn't exist/)).toHaveCount(0);
-		// …and no shell, so no "Settings › Preview" breadcrumb naming a page that is not there.
-		await expect(owner.page.getByRole("navigation", { name: /breadcrumb/i })).toHaveCount(0);
-		expect(fatalErrors(owner.guard), "fatal errors on the hidden preview address").toEqual([]);
-	});
 
 	test("job detail page resolves for a seeded job", async ({ owner }) => {
 		const proj = await ensureProject(owner);
