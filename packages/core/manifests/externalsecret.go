@@ -27,8 +27,9 @@ import (
 )
 
 // credentialFacet is the set of binding `From` facets that resolve to a SECRET value (materialized
-// via ExternalSecret) rather than a templated tofu output. connection_string is a credential facet
-// but is not derivable from a cloud master-credentials secret today (see facetProperty).
+// via ExternalSecret) rather than a templated tofu output. connection_string is not a key of any
+// cloud's secret: it is composed by an ESO template from username + password and the resolved host
+// (ConnectionStringTemplate, ExternalSecretParams.ConnectionTemplate).
 var credentialFacet = map[string]bool{
 	"username":          true,
 	"password":          true,
@@ -91,8 +92,10 @@ func StoreNameFor(provider string) string {
 // facetProperty maps a credential facet to the property key inside the cloud's provisioned
 // master-credentials secret. ok=false → that cloud's secret has no such key. The k8s Secret key we
 // write is always the FACET name (so secretKeyRef.key is cloud-independent); only the remote
-// property differs. AWS RDS-managed secrets carry only username/password; connection_string is not
-// a single key in any provider's master secret today, so it is reported unsatisfiable for now.
+// property differs. Every credential secret a binding reads — the RDS-managed secret, the ElastiCache
+// password user's secret, the Key Vault secrets outputs_credentials.tf writes on Azure, and Cloud
+// SQL's secret — is JSON carrying `username` and `password`. connection_string is composed, not read
+// (see RenderExternalSecret), so it has no property here.
 func facetProperty(provider, facet string) (string, bool) {
 	switch facet {
 	case "username":
@@ -113,6 +116,11 @@ type ExternalSecretParams struct {
 	Provider    string
 	RemoteKey   string
 	Facets      []string
+	// ConnectionTemplate, when set, is the ESO template (ConnectionStringTemplate) that composes the
+	// `connection_string` key from the secret's username and password. "" → that facet is reported
+	// unsatisfiable. Empty for every binding that does not inject a connection string, whose output
+	// is then byte-identical to before #10683.
+	ConnectionTemplate string
 	// Labels are extra metadata labels to stamp on the ExternalSecret (beyond the always-present
 	// name + managed-by:alethia). Empty by default — the caller (e.g. the BYO-chart binding lane)
 	// sets a marker label so it can prune its own runner-applied ExternalSecrets later. Each value
@@ -123,6 +131,11 @@ type ExternalSecretParams struct {
 type esDatum struct{ SecretKey, RemoteKey, Property string }
 
 type esLabel struct{ Key, Value string }
+
+// esTemplateKey is one key of the materialized Secret when the ExternalSecret carries a template:
+// with a template, ESO writes ONLY the templated keys, so every requested facet is listed, each value
+// already a double-quoted YAML scalar.
+type esTemplateKey struct{ Key, Value string }
 
 // quotedLabels turns a caller's extra labels into template rows, sorted by key, with every VALUE
 // rendered as a double-quoted YAML scalar. The template writes a row's value verbatim, so an
@@ -150,6 +163,8 @@ type esTemplateData struct {
 	// passes ArgoCD hook annotations so it (and, via ownerRef, the materialized admin Secret) is
 	// created just-in-time and deleted after the PreSync phase — no lingering superuser credential.
 	Annotations map[string]string
+	// TemplateData, when set, renders a target.template (engine v2) — the connection_string lane.
+	TemplateData []esTemplateKey
 }
 
 // v1beta1 to match the deployed ESO chart (0.9.20) + the ClusterSecretStore definitions in
@@ -180,6 +195,14 @@ spec:
   target:
     name: {{ .Name }}
     creationPolicy: Owner
+{{- if .TemplateData }}
+    template:
+      engineVersion: v2
+      data:
+{{- range .TemplateData }}
+        {{ .Key }}: {{ .Value }}
+{{- end }}
+{{- end }}
   data:
 {{- range .Data }}
     - secretKey: {{ .SecretKey }}
@@ -209,9 +232,20 @@ func RenderExternalSecret(p ExternalSecretParams) (string, []string, error) {
 
 	var data []esDatum
 	var skipped []string
+	var keep []string // the facets the Secret will carry, in order
+	wantConn := false
 	for _, f := range p.Facets {
 		if !credentialFacet[f] {
 			continue // ignore non-secret facets defensively (they are the render-bindings lane's job)
+		}
+		if f == "connection_string" {
+			if strings.TrimSpace(p.ConnectionTemplate) == "" {
+				skipped = append(skipped, fmt.Sprintf("%s: facet %q cannot be composed on %s from the outputs", secretName, f, p.Provider))
+				continue
+			}
+			wantConn = true
+			keep = append(keep, f)
+			continue
 		}
 		prop, ok := facetProperty(p.Provider, f)
 		if !ok {
@@ -219,9 +253,33 @@ func RenderExternalSecret(p ExternalSecretParams) (string, []string, error) {
 			continue
 		}
 		data = append(data, esDatum{SecretKey: f, RemoteKey: p.RemoteKey, Property: prop})
+		keep = append(keep, f)
 	}
-	if len(data) == 0 {
+	if len(keep) == 0 {
 		return "", skipped, nil
+	}
+	var tmplData []esTemplateKey
+	if wantConn {
+		// The template reads username and password from the remote secret even when the workload
+		// injects neither, so both are fetched; only the requested facets are written to the Secret.
+		have := map[string]bool{}
+		for _, d := range data {
+			have[d.SecretKey] = true
+		}
+		for _, f := range []string{"password", "username"} {
+			if !have[f] {
+				prop, _ := facetProperty(p.Provider, f)
+				data = append(data, esDatum{SecretKey: f, RemoteKey: p.RemoteKey, Property: prop})
+			}
+		}
+		sort.Slice(data, func(i, j int) bool { return data[i].SecretKey < data[j].SecretKey })
+		for _, f := range keep {
+			v := "{{ ." + f + " }}"
+			if f == "connection_string" {
+				v = p.ConnectionTemplate
+			}
+			tmplData = append(tmplData, esTemplateKey{Key: f, Value: strconv.Quote(v)})
+		}
 	}
 
 	ns := p.Namespace
@@ -232,11 +290,12 @@ func RenderExternalSecret(p ExternalSecretParams) (string, []string, error) {
 
 	var buf bytes.Buffer
 	if err := externalSecretTmpl.Execute(&buf, esTemplateData{
-		Name:        secretName,
-		Namespace:   ns,
-		StoreName:   store,
-		Data:        data,
-		ExtraLabels: extraLabels,
+		Name:         secretName,
+		Namespace:    ns,
+		StoreName:    store,
+		Data:         data,
+		ExtraLabels:  extraLabels,
+		TemplateData: tmplData,
 	}); err != nil {
 		return "", skipped, fmt.Errorf("render external secret %s: %w", secretName, err)
 	}
