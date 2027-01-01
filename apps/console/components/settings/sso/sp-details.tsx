@@ -4,8 +4,8 @@
 
 // "Alethia's details for your IdP" (#8363): the values an identity provider's admin copies from
 // Alethia into the SAML or OIDC app they create. Read-only, each with Copy, each hint naming what
-// the big IdPs call the field. The provider sheet shows them before saving; the settings page shows
-// them for a stored provider. One component, so the two cannot word the same value differently.
+// the big IdPs call the field. The provider modal shows them before saving and for a stored provider.
+// One component, so no two places word the same value differently.
 
 import { useTranslations } from "next-intl";
 import { CopyButton } from "@repo/ui/copy-button";
@@ -68,7 +68,6 @@ export function SamlSpRows({
 	providerId,
 	spEntityId,
 	spEntityIdBadge,
-	showMetadataUrl = true,
 }: {
 	origin: string;
 	/** The provider id, or "" when none is typed yet. */
@@ -76,18 +75,27 @@ export function SamlSpRows({
 	/** The SP entity id, or null for a new provider (it is the SP metadata URL). */
 	spEntityId: string | null;
 	spEntityIdBadge?: string;
-	showMetadataUrl?: boolean;
 }) {
 	const t = useTranslations("access.sso.sp");
 	const slot = t("idSlot");
 	const acs = withId(providerId, slot, (id) => samlSpUrls(origin, id).acsUrl);
 	const metadata = withId(providerId, slot, (id) => samlSpUrls(origin, id).metadataUrl);
 	const entity = spEntityId ? { value: spEntityId, complete: true } : metadata;
+	// A VALUE IS SHOWN ONCE (org settings design 2026-12-30, Δ3). Alethia's SP entity id IS its
+	// metadata URL, so for every provider but one registered before #8363 the two rows were one URL
+	// twice; the entity row's hint now says it doubles as the metadata URL. A provider whose stored
+	// entity id differs keeps both rows, because they are two values.
+	const same = entity.value === metadata.value;
 	return (
 		<>
 			<CopyRow label={t("acsUrl")} hint={t("acsHint")} {...acs} />
-			<CopyRow label={t("spEntityId")} hint={t("spEntityIdHint")} {...entity} badge={spEntityIdBadge} />
-			{showMetadataUrl && <CopyRow label={t("spMetadataUrl")} hint={t("metadataUrlHint")} {...metadata} />}
+			<CopyRow
+				label={t("spEntityId")}
+				hint={same ? t("spEntityIdIsMetadataHint") : t("spEntityIdHint")}
+				{...entity}
+				badge={spEntityIdBadge}
+			/>
+			{same ? null : <CopyRow label={t("spMetadataUrl")} hint={t("metadataUrlHint")} {...metadata} />}
 		</>
 	);
 }
