@@ -20,6 +20,10 @@ var rateModels = map[string][]string{
 	"nat":      {RateGateway, RateNone, RateNotEstimated},
 	"database": {RateCapacity, RateInstance, RateVolume, RateNotEstimated},
 	"cache":    {RateInstance, RateMemory, RateVolume, RateNotEstimated},
+	// A balancer a cloud has no price for is RateNotEstimated; one its template never creates is
+	// RateNone. #10685 added both parts.
+	"load_balancer":       {RateLoadBalancer, RateNone, RateNotEstimated},
+	"application_gateway": {RateLoadBalancer, RateNone, RateNotEstimated},
 }
 
 // TestServiceRatesAreSourced requires a rate per catalog provider for the NAT gateway, the database
@@ -36,7 +40,10 @@ func TestServiceRatesAreSourced(t *testing.T) {
 			t.Errorf("provider %q has no service_rates entry", p.Slug)
 			continue
 		}
-		for part, rate := range map[string]ServiceRate{"nat": rates.NAT, "database": rates.Database, "cache": rates.Cache} {
+		for part, rate := range map[string]ServiceRate{
+			"nat": rates.NAT, "database": rates.Database, "cache": rates.Cache,
+			"load_balancer": rates.LoadBalancer, "application_gateway": rates.ApplicationGateway,
+		} {
 			where := p.Slug + "." + part
 			if !slices.Contains(rateModels[part], rate.Model) {
 				t.Errorf("%s: model %q is not one of %v", where, rate.Model, rateModels[part])
@@ -54,6 +61,16 @@ func TestServiceRatesAreSourced(t *testing.T) {
 			case RateGateway:
 				if rate.HourlyUSD+rate.NodeHourlyUSD <= 0 || rate.AddressHourlyUSD <= 0 {
 					t.Errorf("%s: a gateway needs a gateway or node fee, and an address fee", where)
+				}
+			case RateLoadBalancer:
+				if rate.HourlyUSD <= 0 {
+					t.Errorf("%s: a load balancer needs an hourly fee", where)
+				}
+				if rate.CapacityUnits > 0 && rate.CapacityUnitHourlyUSD <= 0 {
+					t.Errorf("%s: capacity units without a rate", where)
+				}
+				if rate.Addresses > 0 && rate.AddressHourlyUSD <= 0 {
+					t.Errorf("%s: addresses without a rate", where)
 				}
 			case RateCapacity:
 				if rate.HourlyUSD <= 0 {
@@ -96,6 +113,8 @@ func TestServiceRatesPriceTheTemplateDefaults(t *testing.T) {
 		{"gcp/variables.tf", "memorystore_memory_size_gb", strconv.FormatFloat(rates["gcp"].Cache.DefaultGB, 'f', -1, 64)},
 		{"azure/variables.tf", "azure_db_sku_name", rates["azure"].Database.DefaultSKU},
 		{"azure/variables.tf", "azure_db_storage_mb", azureGB},
+		// One fixed gateway instance reserves ten capacity units (Azure's understanding-pricing page).
+		{"azure/variables.tf", "azure_application_gateway_capacity", strconv.FormatFloat(rates["azure"].ApplicationGateway.CapacityUnits/10, 'f', -1, 64)},
 	} {
 		src, err := os.ReadFile(filepath.Join(templateRoot, tc.file))
 		if err != nil {
@@ -115,5 +134,31 @@ func TestServiceRatesPriceTheTemplateDefaults(t *testing.T) {
 		if got, want := rates[p].Cache.DefaultSKU, MustLoad().Cache[p].DefaultTier; got != want {
 			t.Errorf("%s: the estimate prices cache %q but the default tier is %q", p, got, want)
 		}
+	}
+}
+
+// TestLoadBalancerRatesFollowTheIngressPath pins which cloud prices which balancer (#10685): the
+// shared ALB on AWS, the platform Traefik's LoadBalancer Service on Azure and Hetzner, an
+// Application Gateway on Azure only, and no figure on the clouds where public hostnames are not
+// offered. A zero or a borrowed rate would read as "this costs nothing".
+func TestLoadBalancerRatesFollowTheIngressPath(t *testing.T) {
+	rates := MustLoad().ServiceRates
+	for cloud, want := range map[string]struct{ lb, agw string }{
+		"aws":     {RateLoadBalancer, RateNone},
+		"azure":   {RateLoadBalancer, RateLoadBalancer},
+		"hetzner": {RateLoadBalancer, RateNone},
+		"gcp":     {RateNotEstimated, RateNone},
+		"alibaba": {RateNotEstimated, RateNone},
+	} {
+		if got := rates[cloud].LoadBalancer.Model; got != want.lb {
+			t.Errorf("%s: load_balancer model %q, want %q", cloud, got, want.lb)
+		}
+		if got := rates[cloud].ApplicationGateway.Model; got != want.agw {
+			t.Errorf("%s: application_gateway model %q, want %q", cloud, got, want.agw)
+		}
+	}
+	// The Azure template's gateway runs one fixed instance, which reserves ten capacity units.
+	if got := rates["azure"].ApplicationGateway.CapacityUnits; got != 10 {
+		t.Errorf("azure: application gateway priced at %v capacity units, want 10 (one instance)", got)
 	}
 }

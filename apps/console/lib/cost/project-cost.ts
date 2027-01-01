@@ -9,9 +9,11 @@ import type {
 	projectDatabases,
 	projectDns,
 	projectNetwork,
+	projectServices,
 } from "@/lib/db/schema/project-components";
 import type { RegionPrices } from "@/lib/pricing/region-prices";
 import { type CostEstimate, type CostMeta, computeCostItems } from "./compute-cost-items";
+import { countPublicServices } from "./service-rates";
 
 /**
  * The estimate's labels and cloud for a cluster on `clusterProvider` in a project on
@@ -45,7 +47,8 @@ export interface ProjectCostSource {
 			"instance_types" | "node_size" | "capacity_type" | "node_desired_size"
 		> | null;
 		network: Pick<Row<typeof projectNetwork>, "single_nat_gateway"> | null;
-		dns: Pick<Row<typeof projectDns>, "waf_enabled"> | null;
+		dns: Pick<Row<typeof projectDns>, "waf_enabled"> &
+			Partial<Pick<Row<typeof projectDns>, "domain_name">> | null;
 		databases: Array<
 			Pick<Row<typeof projectDatabases>, "name" | "min_capacity" | "max_capacity"> &
 				Partial<Pick<Row<typeof projectDatabases>, "instance_class" | "storage_gb" | "replicas">>
@@ -56,6 +59,11 @@ export interface ProjectCostSource {
 		>;
 		nosql_tables: readonly unknown[];
 		secrets: readonly unknown[];
+		/** `public` may be absent: the design read leaves it out until the contract offers it. */
+		services?: Array<
+			Pick<Row<typeof projectServices>, "type" | "ports"> &
+				Partial<Pick<Row<typeof projectServices>, "public">>
+		>;
 	};
 }
 
@@ -89,6 +97,10 @@ export function estimateProjectCost(
 			applicationWaf: detail.components.dns?.waf_enabled ?? false,
 			nosqlCount: detail.components.nosql_tables.length,
 			secretsCount: detail.components.secrets.length,
+			publicServices: countPublicServices(
+				detail.components.services ?? [],
+				detail.components.dns?.domain_name,
+			),
 		},
 		prices,
 		meta,

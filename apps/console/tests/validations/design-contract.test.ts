@@ -184,10 +184,16 @@ describe("design contract — the gate", () => {
 	});
 
 	it("refuses an un-offered field with its reason instead of dropping it", () => {
-		const result = serviceItemSchema.safeParse({ ...SERVICE, public: true, hostname: "web" });
+		const result = serviceItemSchema.safeParse({ ...SERVICE, secret_env: [{ name: "API_KEY", ref: "app/api-key" }] });
 		expect(result.success).toBe(false);
-		expect(issues(result).public).toEqual([designFieldGateReason("service", "public")]);
-		expect(issues(result).hostname).toEqual([designFieldGateReason("service", "hostname")]);
+		expect(issues(result).secret_env).toEqual([designFieldGateReason("service", "secret_env")]);
+	});
+
+	it("accepts public and hostname now that #10685 offers them", () => {
+		expect(serviceItemSchema.safeParse({ ...SERVICE, public: true, hostname: "web" }).success).toBe(true);
+		expect(issues(serviceItemSchema.safeParse({ ...SERVICE, public: false, hostname: "web" })).hostname).toEqual([
+			HOSTNAME_REQUIRES_PUBLIC_REASON,
+		]);
 	});
 
 	it("refuses an un-offered cluster field, and 2 control-plane nodes for quorum", () => {

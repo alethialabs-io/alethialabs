@@ -30,6 +30,7 @@ import { cidrForHosts, NETWORK_CIDR_MAX_PREFIX } from "@/lib/cloud-providers/cid
 import { CLOUD_PROVIDER_SLUGS } from "@/lib/cloud-providers/provider-slug";
 import { computeCostItems } from "@/lib/cost/compute-cost-items";
 import { clusterCostMeta } from "@/lib/cost/project-cost";
+import { countPublicServices } from "@/lib/cost/service-rates";
 import { nodeCapacityType } from "@/lib/db/schema/enums";
 import { nodeSizeSchema } from "@/lib/validations/project-form.schema";
 import {
@@ -229,6 +230,14 @@ export function composeTools(ctx: CanvasContext | undefined) {
 						applicationWaf: Boolean(dnsCfg.application_waf),
 						nosqlCount: toArray(f.nosql_tables).length,
 						secretsCount: toArray(f.secrets).length,
+						publicServices: countPublicServices(
+							toRecordArray(f.services).map((s) => ({
+								type: toStr(s.type),
+								ports: toArray(s.ports),
+								public: typeof s.public === "boolean" ? s.public : null,
+							})),
+							toStr(asRecord(f.dns).domain_name),
+						),
 					},
 					prices,
 					clusterCostMeta(clusterProvider, ctx.provider),

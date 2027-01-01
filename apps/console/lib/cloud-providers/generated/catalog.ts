@@ -137,6 +137,23 @@ export interface GatewayRate extends RateSource {
 	node_fee_max_hourly_usd?: number;
 }
 
+/**
+ * A load balancer: an hourly fee, plus the capacity units it is billed for at least and the public
+ * addresses it holds. A monthly cap (Hetzner) bounds the hourly fee over a month.
+ */
+export interface LoadBalancerRate extends RateSource {
+	model: "load_balancer";
+	hourly_usd: number;
+	/** The capacity units billed at least, whatever the traffic; 0 when the SKU has none. */
+	capacity_units?: number;
+	capacity_unit_hourly_usd?: number;
+	/** Public IPv4 addresses billed beside the balancer; 0 when they are included. */
+	addresses?: number;
+	address_hourly_usd?: number;
+	/** The most the hourly fee can come to in one month, when the provider caps it. */
+	monthly_cap_usd?: number;
+}
+
 /** A part the template does not create, so the estimate has no line for it. */
 export interface NoRate extends RateSource {
 	model: "none";
@@ -189,6 +206,10 @@ export interface ServiceRates {
 	nat: GatewayRate | NoRate | NotEstimatedRate;
 	database: CapacityRate | InstanceRate | VolumeRate | NotEstimatedRate;
 	cache: InstanceRate | MemoryRate | VolumeRate | NotEstimatedRate;
+	/** The load balancer in front of every public service of an environment. */
+	load_balancer: LoadBalancerRate | NoRate | NotEstimatedRate;
+	/** Azure's Application Gateway, billed for as long as it exists; none elsewhere. */
+	application_gateway: LoadBalancerRate | NoRate | NotEstimatedRate;
 }
 
 export interface Catalog {
@@ -1370,6 +1391,25 @@ export const CATALOG: Catalog = {
 					"note": "one shard with one replica, as the template deploys it",
 					"source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonElastiCache/current/eu-west-1/index.json",
 					"as_of": "2026-12-30"
+				},
+				"load_balancer": {
+					"model": "load_balancer",
+					"label": "Application Load Balancer",
+					"hourly_usd": 0.0252,
+					"capacity_units": 1,
+					"capacity_unit_hourly_usd": 0.008,
+					"addresses": 3,
+					"address_hourly_usd": 0.005,
+					"note": "one internet-facing ALB shared by every public service of the environment, priced at one LCU, with one public IPv4 address per public subnet at $0.005/h (AmazonVPC offer file); traffic above one LCU is not included",
+					"source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSELB/current/eu-west-1/index.json",
+					"as_of": "2027-01-01"
+				},
+				"application_gateway": {
+					"model": "none",
+					"label": "No Application Gateway",
+					"note": "the Application Gateway is Azure's; this cloud's template creates none",
+					"source": "https://aws.amazon.com/elasticloadbalancing/pricing/",
+					"as_of": "2027-01-01"
 				}
 			},
 			"gcp": {
@@ -1442,6 +1482,20 @@ export const CATALOG: Catalog = {
 					],
 					"source": "https://cloud.google.com/memorystore/docs/redis/pricing",
 					"as_of": "2026-12-30"
+				},
+				"load_balancer": {
+					"model": "not_estimated",
+					"label": "Ingress load balancer",
+					"note": "public hostnames are not offered on Google Cloud; an Ingress without a class is left to the cluster's default controller, and the estimate does not know what that provisions",
+					"source": "https://cloud.google.com/vpc/network-pricing",
+					"as_of": "2027-01-01"
+				},
+				"application_gateway": {
+					"model": "none",
+					"label": "No Application Gateway",
+					"note": "the Application Gateway is Azure's; this cloud's template creates none",
+					"source": "https://cloud.google.com/vpc/network-pricing",
+					"as_of": "2027-01-01"
 				}
 			},
 			"azure": {
@@ -1513,6 +1567,28 @@ export const CATALOG: Catalog = {
 					"note": "without high availability, as the template deploys it by default",
 					"source": "https://prices.azure.com/api/retail/prices",
 					"as_of": "2026-12-30"
+				},
+				"load_balancer": {
+					"model": "load_balancer",
+					"label": "Standard Load Balancer",
+					"hourly_usd": 0.025,
+					"addresses": 1,
+					"address_hourly_usd": 0.005,
+					"note": "the LoadBalancer Service of the platform Traefik, on an environment without an Application Gateway; the first five rules are one hourly fee, plus one Standard static public IPv4 address; data processed ($0.005/GB) is not included. Price page: https://azure.microsoft.com/en-us/pricing/details/load-balancer/",
+					"source": "https://prices.azure.com/api/retail/prices",
+					"as_of": "2027-01-01"
+				},
+				"application_gateway": {
+					"model": "load_balancer",
+					"label": "Application Gateway WAF_v2",
+					"hourly_usd": 0.468,
+					"capacity_units": 10,
+					"capacity_unit_hourly_usd": 0.0144,
+					"addresses": 1,
+					"address_hourly_usd": 0.005,
+					"note": "created with the WAF switch and billed for as long as it exists; the template's one fixed instance reserves 10 capacity units (https://learn.microsoft.com/en-us/azure/application-gateway/understanding-pricing), plus one Standard static public IPv4 address; traffic above those units is not included",
+					"source": "https://prices.azure.com/api/retail/prices",
+					"as_of": "2027-01-01"
 				}
 			},
 			"hetzner": {
@@ -1547,6 +1623,22 @@ export const CATALOG: Catalog = {
 					"note": "runs on the cluster's own servers, so only its volume is billed; EUR excluding VAT, taken at par",
 					"source": "https://www.hetzner.com/cloud/block-storage",
 					"as_of": "2026-12-30"
+				},
+				"load_balancer": {
+					"model": "load_balancer",
+					"label": "Load Balancer LB11",
+					"hourly_usd": 0.012,
+					"monthly_cap_usd": 7.49,
+					"note": "the LoadBalancer Service of the platform Traefik; its public addresses and 1 TB of traffic are included; EUR excluding VAT, taken at par",
+					"source": "https://www.hetzner.com/cloud/load-balancer",
+					"as_of": "2027-01-01"
+				},
+				"application_gateway": {
+					"model": "none",
+					"label": "No Application Gateway",
+					"note": "the Application Gateway is Azure's; this cloud's template creates none",
+					"source": "https://www.hetzner.com/cloud/load-balancer",
+					"as_of": "2027-01-01"
 				}
 			},
 			"alibaba": {
@@ -1575,6 +1667,20 @@ export const CATALOG: Catalog = {
 					"note": "Alibaba Cloud's public pages do not state this SKU's price",
 					"source": "https://www.alibabacloud.com/help/en/redis/product-overview/billable-items",
 					"as_of": "2026-12-30"
+				},
+				"load_balancer": {
+					"model": "not_estimated",
+					"label": "Ingress load balancer",
+					"note": "public hostnames are not offered on Alibaba Cloud; an Ingress without a class is left to the cluster's default controller, and the estimate does not know what that provisions",
+					"source": "https://www.alibabacloud.com/product/server-load-balancer",
+					"as_of": "2027-01-01"
+				},
+				"application_gateway": {
+					"model": "none",
+					"label": "No Application Gateway",
+					"note": "the Application Gateway is Azure's; this cloud's template creates none",
+					"source": "https://www.alibabacloud.com/product/server-load-balancer",
+					"as_of": "2027-01-01"
 				}
 			}
 		}

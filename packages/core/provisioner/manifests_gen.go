@@ -6,6 +6,8 @@ package provisioner
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +21,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/manifests"
 	"github.com/alethialabs-io/alethialabs/packages/core/selfimage"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
+	"github.com/alethialabs-io/alethialabs/packages/core/utils"
 )
 
 // generateAppManifests renders the project's FIRST-CLASS services (vc.Services — the W1 canvas
@@ -84,8 +87,12 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 		Databases:        vc.Databases,        // lookup source for a binding target's iam_auth (#722)
 		RunnerImage:      selfimage.Ref(),     // the db-authproxy / db-bootstrap sidecar image (#1787)
 		ImagePullSecrets: pullSecrets,
-		SecretStores:     secretStores, // secret-kind binding → pluggable SaaS store (runtime-read, #1207)
+		SecretStores:     secretStores,                      // secret-kind binding → pluggable SaaS store (runtime-read, #1207)
+		IngressGroup:     albIngressGroup(vc.EnvironmentID), // one shared ALB per environment on AWS (#10685)
 	}
+	// Ingresses already on the cluster in the pre-#10685 shape keep it (manifests.keepsLegacyIngress):
+	// an upgrade never moves a live hostname to another load balancer.
+	mopts.LegacyIngresses, mopts.LegacyIngressesUnread = liveLegacyIngresses(string(vc.Provider), stderr)
 	apps, skipped, keylessDecisions := manifests.FromServices(vc.Services, mopts)
 	keyless = keylessDecisions
 	for _, reason := range skipped {
@@ -948,4 +955,44 @@ func requestAppsRefresh(stdout, stderr io.Writer) {
 		return
 	}
 	fmt.Fprintln(stdout, "Asked ArgoCD to re-read the apps repo.")
+}
+
+// albIngressGroup is the aws-load-balancer-controller IngressGroup an environment's public services
+// share, so they sit behind ONE ALB: "alethia-" + the first 12 hex of sha256(environment id). Keyed
+// on the id rather than a name, so a renamed environment keeps its ALB and two environments never
+// join each other's. An empty id (a snapshot from before environments carried one) yields no group,
+// and each Ingress keeps its own ALB as before.
+func albIngressGroup(environmentID string) string {
+	if environmentID == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(environmentID))
+	return "alethia-" + hex.EncodeToString(sum[:])[:12]
+}
+
+// readAppIngresses lists the app namespace's Ingresses as kubectl JSON. A seam, so a test can stand in
+// for the cluster.
+var readAppIngresses = func() (string, error) {
+	return utils.ExecuteCommandWithOutput(fmt.Sprintf("kubectl get ingress -n %s -o json", appNamespace), ".", nil)
+}
+
+// liveLegacyIngresses returns the app Ingresses the cluster serves in the pre-#10685 shape, or
+// unread = true when the cluster could not be read — in which case the renderer keeps that shape for
+// every service the design has not switched explicitly, so an unread cluster never moves a hostname.
+// Only AWS, Azure and Hetzner changed shape; every other cloud reads nothing.
+func liveLegacyIngresses(provider string, stderr io.Writer) (map[string]bool, bool) {
+	if !manifests.IngressShapeChanged(provider) {
+		return nil, false
+	}
+	raw, err := readAppIngresses()
+	if err != nil {
+		fmt.Fprintf(stderr, "Warning: could not read the app Ingresses (%v) — every existing hostname keeps its current load balancer on this deploy.\n", err)
+		return nil, true
+	}
+	names, err := manifests.LegacyIngressNames([]byte(raw), provider)
+	if err != nil {
+		fmt.Fprintf(stderr, "Warning: %v — every existing hostname keeps its current load balancer on this deploy.\n", err)
+		return nil, true
+	}
+	return names, false
 }

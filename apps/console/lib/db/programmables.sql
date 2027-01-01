@@ -760,6 +760,17 @@ CREATE OR REPLACE FUNCTION public.job_required_capabilities(
       WHEN jsonb_typeof(p_snapshot) = 'object' AND p_snapshot ? 'resource_name'
         THEN ARRAY['project-resource-name']::TEXT[]
       ELSE ARRAY[]::TEXT[]
+    END
+    || CASE
+      -- #10685: a service's `public` or `hostname` (refusalForRunner's serviceExposureRefusal).
+      WHEN jsonb_typeof(p_snapshot) = 'object'
+        AND jsonb_typeof(p_snapshot -> 'services') = 'array'
+        AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(p_snapshot -> 'services') s
+           WHERE jsonb_typeof(s) = 'object' AND (s ? 'public' OR s ? 'hostname')
+        )
+        THEN ARRAY['service-exposure']::TEXT[]
+      ELSE ARRAY[]::TEXT[]
     END;
 $$;
 

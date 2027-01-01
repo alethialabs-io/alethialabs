@@ -19,10 +19,12 @@ import {
 	RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME,
 	RUNNER_CAPABILITY_PLACEMENT_HOST_NAMESPACES,
 	RUNNER_CAPABILITY_PREVIEW_NAMESPACE_PREFIX,
+	RUNNER_CAPABILITY_SERVICE_EXPOSURE,
 	iacEngineSnapshot,
 	ociByoAddOnIds,
 	parseRunnerCapabilities,
 	refusalForRunner,
+	snapshotCarriesServiceExposure,
 	snapshotForRunner,
 } from "@/lib/runners/snapshot-capabilities";
 
@@ -303,5 +305,44 @@ describe("resource_name: required of a runner, never stripped", () => {
 		expect(reason).not.toContain("Update the runner");
 		expect(refusalForRunner("DEPLOY", fresh, parseRunnerCapabilities(null), "self")).toContain("Update the runner");
 		expect(refusalForRunner("DEPLOY", fresh, capable, "managed")).toBeNull();
+	});
+});
+
+describe("services[].public / hostname (#10685): required of a runner, never stripped", () => {
+	const fresh = fixture("with-service-exposure.json");
+	const older = fixture("without-service-exposure.json");
+	const capable = parseRunnerCapabilities(RUNNER_CAPABILITY_SERVICE_EXPOSURE);
+
+	it("refuses, for every job type, a snapshot carrying either key to a runner without the capability", () => {
+		for (const header of [null, `${RUNNER_CAPABILITY_IAC_ENGINE_SELECT},${RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME}`]) {
+			for (const jobType of ["PLAN", "DEPLOY", "DESTROY", "DETECT_DRIFT"]) {
+				const reason = refusalForRunner(jobType, fresh, parseRunnerCapabilities(header));
+				expect(reason).toContain(RUNNER_CAPABILITY_SERVICE_EXPOSURE);
+				expect(reason).toContain("Update the runner, then run the job again.");
+			}
+		}
+	});
+
+	it("reads each key on its own, an explicit false included", () => {
+		expect(snapshotCarriesServiceExposure({ services: [{ name: "a", public: false }] })).toBe(true);
+		expect(snapshotCarriesServiceExposure({ services: [{ name: "a", hostname: "x" }] })).toBe(true);
+		expect(snapshotCarriesServiceExposure({ services: [{ name: "a" }, null, 3, ["public"]] })).toBe(false);
+		expect(snapshotCarriesServiceExposure({ services: { public: true } })).toBe(false);
+		expect(snapshotCarriesServiceExposure({})).toBe(false);
+	});
+
+	it("never strips: a snapshot is served as stored, and only a capable runner may take it", () => {
+		expect(refusalForRunner("DEPLOY", fresh, capable)).toBeNull();
+		expect(snapshotForRunner(fresh, capable)).toBe(fresh);
+		expect(snapshotForRunner(fresh, parseRunnerCapabilities(null))).toEqual(fresh);
+	});
+
+	it("serves a snapshot without the keys — an unchanged design — to any runner", () => {
+		expect(snapshotCarriesServiceExposure(older)).toBe(false);
+		expect(refusalForRunner("DEPLOY", older, parseRunnerCapabilities(null))).toBeNull();
+	});
+
+	it("tells a managed-pool customer to run the job again, never to update a runner", () => {
+		expect(refusalForRunner("DEPLOY", fresh, parseRunnerCapabilities(null), "managed")).toBe(MANAGED_RUNNER_UPDATING);
 	});
 });

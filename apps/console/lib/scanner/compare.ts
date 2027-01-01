@@ -80,6 +80,8 @@ function costInputForProvider(stack: ComparedStack, provider: CloudProviderSlug)
 		applicationWaf: false,
 		nosqlCount: count("nosql"),
 		secretsCount: count("secret"),
+		// A hypothetical stack has no domain, so no service of it answers on the internet.
+		publicServices: 0,
 	};
 }
 

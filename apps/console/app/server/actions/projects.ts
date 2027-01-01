@@ -206,9 +206,13 @@ import {
 	withServiceContractFields,
 } from "@/lib/projects/service-contract-columns";
 import {
+	assertServiceHostnamesUnclaimed,
 	clearServicesKeepingExposure,
+	designServiceExposure,
 	type ServiceExposure,
-	withoutServiceExposure,
+	ServiceHostnameClaimedError,
+	snapshotServiceExposure,
+	withDesignServiceExposure,
 } from "@/lib/projects/service-exposure";
 import {
 	environmentNameProblem,
@@ -850,6 +854,9 @@ export async function updateProjectDesign(
 		// A second database or cache on a cloud whose template builds only the first is refused here,
 		// not dropped at deploy (lib/cloud-providers/data-service-limits.ts).
 		await assertDataServiceLimits(tx, data, projectId);
+		// A public address another environment of this organization already serves is refused. Before
+		// the clear below, which deletes the stored claims this environment is allowed to keep (#10685).
+		await assertServiceHostnamesUnclaimed(tx, data, { projectId, environmentId });
 		// Before any other write, so a refused move leaves nothing half-saved.
 		const regionMove = await applyRegionMove(tx, {
 			projectId,
@@ -1004,10 +1011,10 @@ export async function getProject(
 				// declared service→infra edges round-trip through form-data unchanged.
 				// The contract columns (#10798) come back with NULL read as absent: the design validator
 				// counts a `null` as set, so a NULL column would gate-refuse the next save.
-				// `public` and `hostname` (#10685) are left out while the contract has not offered them
-				// (withoutServiceExposure); the save carries them forward by name instead.
+				// `public` and `hostname` (#10685): `public` always, `hostname` only when set — the contract
+				// takes a DNS label there, and a NULL column means the service's own name.
 				services: c.services.map((s) => ({
-					...withoutServiceExposure(withServiceContractFields(s)),
+					...withDesignServiceExposure(withServiceContractFields(s)),
 					bindings: c.serviceBindings.get(s.id) ?? [],
 				})),
 			};
@@ -2060,6 +2067,10 @@ async function buildConfigSnapshot(
 				// The design contract's stored fields (#10798), under the Go json names; a NULL column is
 				// omitted, as Go's `omitempty` writes it, so a service that sets none freezes the same bytes.
 				...serviceContractFields(s),
+				// `public` only where it differs from the legacy rule (public iff the environment has a
+				// domain) and `hostname` only when set (#10685), so an environment nobody changed freezes
+				// the same bytes; a snapshot that carries either needs the `service-exposure` runner.
+				...snapshotServiceExposure(s, dns?.domain_name),
 				resolved_image: s.resolved_image,
 				...resolvePlacement(s),
 			})),
@@ -3492,6 +3503,9 @@ export async function getProjectAsFormData(
 			resources: s.resources ?? undefined,
 			probe: s.probe ?? undefined,
 			...serviceContractFields(s),
+			// Design (#10685): whether the service is public and the label it answers on. A duplicate
+			// carries both, so a copied environment publishes what its source publishes.
+			...designServiceExposure({ public: s.public, hostname: s.hostname ?? null }),
 		})),
 	};
 
@@ -3652,7 +3666,8 @@ export async function tryDuplicateProjectForProvider(
 		if (
 			err instanceof CloudNotOfferedError ||
 			err instanceof CloudIdentityRefusedError ||
-			err instanceof DataServiceLimitRefusedError
+			err instanceof DataServiceLimitRefusedError ||
+			err instanceof ServiceHostnameClaimedError
 		) {
 			return { ok: false, error: err.message, field: "form" };
 		}

@@ -53,6 +53,7 @@ import {
 	RUNNER_CAPABILITY_ADDON_BYO_MARKER,
 	RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
 	RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME,
+	RUNNER_CAPABILITY_SERVICE_EXPOSURE,
 	refusalForRunner,
 } from "@/lib/runners/snapshot-capabilities";
 
@@ -569,11 +570,20 @@ describeIfDb("claim_next_job skips a job the runner lacks the capability for, wh
 			["fixture with resource_name, DEPLOY", "DEPLOY", fixture("with-project-resource-name.json")],
 			["fixture with resource_name, DESTROY", "DESTROY", fixture("with-project-resource-name.json")],
 			["fixture of an older project", "DEPLOY", fixture("without-project-resource-name.json")],
+			// #10685: a service's `public` or `hostname` is required, never stripped, for EVERY job type.
+			["fixture with service exposure, PLAN", "PLAN", fixture("with-service-exposure.json")],
+			["fixture with service exposure, DEPLOY", "DEPLOY", fixture("with-service-exposure.json")],
+			["fixture with service exposure, DESTROY", "DESTROY", fixture("with-service-exposure.json")],
+			["fixture without service exposure", "DEPLOY", fixture("without-service-exposure.json")],
+			["public false only", "DEPLOY", { services: [{ name: "a", public: false }] }],
+			["non-object services", "DEPLOY", { services: [null, 3, "public", ["hostname"]] }],
+			["services not an array", "DEPLOY", { services: { public: true } }],
 		];
 		const ALL = [
 			RUNNER_CAPABILITY_ADDON_BYO_MARKER,
 			RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
 			RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME,
+			RUNNER_CAPABILITY_SERVICE_EXPOSURE,
 		];
 		for (const [name, jobType, snapshot] of cases) {
 			const [row] = await getServiceDb().execute<{ caps: string }>(

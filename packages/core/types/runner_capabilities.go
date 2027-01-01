@@ -53,5 +53,13 @@ const RunnerCapabilityIacEngineSelect = "iac-engine-select"
 // and a job carrying it requires this capability.
 const RunnerCapabilityProjectResourceName = "project-resource-name"
 
+// RunnerCapabilityServiceExposure: the runner reads ProjectServiceConfig.Public and .Hostname
+// (`services[].public` / `services[].hostname`, #10685) and renders an Ingress only for a public
+// service, at its own hostname. NOT safe to strip: the console writes either key only where it
+// differs from what an older runner does anyway (every service public once the environment has a
+// domain), so stripping `public: false` would publish a private service. A job whose snapshot
+// carries either key requires this capability.
+const RunnerCapabilityServiceExposure = "service-exposure"
+
 // RunnerSnapshotCapabilities is every capability this build advertises.
-var RunnerSnapshotCapabilities = []string{RunnerCapabilityAddonByoMarker, RunnerCapabilityPreviewNamespacePrefix, RunnerCapabilityPlacementHostNamespaces, RunnerCapabilityByoAdmission, RunnerCapabilityIacEngineSelect, RunnerCapabilityProjectResourceName}
+var RunnerSnapshotCapabilities = []string{RunnerCapabilityAddonByoMarker, RunnerCapabilityPreviewNamespacePrefix, RunnerCapabilityPlacementHostNamespaces, RunnerCapabilityByoAdmission, RunnerCapabilityIacEngineSelect, RunnerCapabilityProjectResourceName, RunnerCapabilityServiceExposure}

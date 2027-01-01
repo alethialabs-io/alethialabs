@@ -1,0 +1,100 @@
+{{- /* The platform Traefik (#10685): the ingress controller the platform installs where the cloud
+       brings none — Hetzner always, and Azure when the deploy provisioned no Application Gateway
+       (with one, AGIC in azure-application-gateway-ingress.yaml is the controller instead).
+
+       It is installed PERMANENTLY on those clouds, whether or not any service is public yet, so
+       switching a service public never waits on a controller and a load balancer coming up.
+
+       THE GATE IS ONE GO PREDICATE, .PlatformTraefikEnabled (packages/core/argocd/infra_facts.go).
+       The app renderer picks the Ingress class from the same fact (manifests.ingressExposure reads
+       the application_gateway_name output that feeds AzureAppGatewayName), so a public Ingress never
+       names a class whose controller is absent. Mirrored by decisions.go (the "ingress-traefik"
+       record, and ingressControllers["hetzner"]), CleanupSkippedInfraServices (reaps it on Azure
+       once a gateway exists) and test/e2e/argocd_assert.go (Application "alethia-ingress").
+
+       WHY NOT THE TRAEFIK ADD-ON. A customer may install the marketplace Traefik for their own
+       routing. So this one keeps out of its way:
+         - its own release, namespace and IngressClass (alethia-traefik, NOT the default class), and
+           its Ingress provider watches only that class, so neither claims the other's Ingresses;
+         - skipCrds and the CRD provider off: the add-on may own Traefik's CRDs, and two owners of
+           one set of cluster-scoped CRDs is the metrics-server collision of #1722;
+         - no Gateway API provider, so no GatewayClass or Gateway of its own.
+
+       publishedService writes the load balancer's address into every Ingress's status, which is
+       where external-dns (its default sources include ingress) reads the address it publishes.
+
+       HTTPS only: each public Ingress routes on websecure with the certificate cert-manager writes,
+       and the web entry point redirects to it. api: null removes the chart's API defaults, so no
+       --api argument renders (the same reasoning as the add-on's catalogue entry): nothing here
+       uses the API or the dashboard. Requests match the add-on's. */ -}}
+{{- if .PlatformTraefikEnabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alethia-ingress
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: infra
+  source:
+    repoURL: https://traefik.github.io/charts
+    chart: traefik
+    targetRevision: "42.4.0"
+    helm:
+      skipCrds: true
+      values: |
+        fullnameOverride: alethia-ingress
+        ingressClass:
+          enabled: true
+          isDefaultClass: false
+          name: alethia-traefik
+        providers:
+          kubernetesCRD:
+            enabled: false
+          kubernetesIngress:
+            enabled: true
+            ingressClass: alethia-traefik
+            publishedService:
+              enabled: true
+          kubernetesGateway:
+            enabled: false
+        gateway:
+          enabled: false
+        gatewayClass:
+          enabled: false
+        ingressRoute:
+          dashboard:
+            enabled: false
+        api: null
+        ports:
+          web:
+            http:
+              redirections:
+                entryPoint:
+                  to: websecure
+                  scheme: https
+                  permanent: true
+        service:
+          enabled: true
+          spec:
+            type: LoadBalancer
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: alethia-ingress
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+  revisionHistoryLimit: 3
+{{- end }}

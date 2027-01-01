@@ -25,10 +25,18 @@ func decisionFor(t *testing.T, decisions []InfraServiceDecision, service string)
 func assertAllReasonsNonEmpty(t *testing.T, decisions []InfraServiceDecision) {
 	t.Helper()
 	// One per unconditional service: external-dns, external-secrets-store, cert-manager,
-	// ingress, storage-class, argocd-url, apps-repo, waf. (*-xacct is conditionally appended
-	// and is never present in the facts this helper is called with.)
-	if len(decisions) != 8 {
-		t.Fatalf("expected 8 decisions (one per service), got %d", len(decisions))
+	// ingress, storage-class, argocd-url, apps-repo, waf. The conditionally appended records
+	// (*-xacct, and since #10685 ingress-traefik and cert-manager-hetzner-webhook) are not counted.
+	unconditional := 0
+	for _, d := range decisions {
+		switch d.Service {
+		case "external-secrets-store-xacct", "ingress-traefik", "cert-manager-hetzner-webhook":
+		default:
+			unconditional++
+		}
+	}
+	if unconditional != 8 {
+		t.Fatalf("expected 8 unconditional decisions (one per service), got %d", unconditional)
 	}
 	for _, d := range decisions {
 		if strings.TrimSpace(d.Reason) == "" {
@@ -692,7 +700,8 @@ func TestIngressDecision_AbsentCloudsSkipWithTheSharedReason(t *testing.T) {
 	// alibaba stays out of the table ON PURPOSE (ACK ships its own nginx controller — a second one
 	// would be the #1722 ownership collision), and hetzner/digitalocean/"" are the fail-closed
 	// direction: a cloud absent from the table inherits nothing.
-	for _, p := range []string{"alibaba", "hetzner", "digitalocean", ""} {
+	// hetzner left it with #10685: the platform Traefik is its controller (asserted below).
+	for _, p := range []string{"alibaba", "digitalocean", ""} {
 		d := decisionFor(t, InfraServiceDecisions(&InfraFacts{Provider: p}), "ingress")
 		if d.Status != infraStatusSkipped {
 			t.Errorf("%q ingress: want skipped (no table entry), got %s (%s)", p, d.Status, d.Reason)
@@ -722,8 +731,13 @@ func TestIngressDecision_AbsentCloudsSkipWithTheSharedReason(t *testing.T) {
 // FIRST lane that adds a controller without a URL predicate is told, rather than shipping an
 // ingress whose ArgoCD URL silently stays "port-forward".
 func TestIngressAndArgocdURLTablesCoverTheSameClouds(t *testing.T) {
+	// The documented exclusions: a cloud whose controller serves the project's public services but
+	// through which no managed ArgoCD URL is published yet.
+	//   hetzner — the platform Traefik (#10685) fronts public services; installArgoCD emits no
+	//             ArgoCD Ingress on Hetzner, so its URL stays port-forward until that is built.
+	noURLYet := map[string]bool{"hetzner": true}
 	for provider := range ingressControllers {
-		if _, ok := argocdURLGates[provider]; !ok {
+		if _, ok := argocdURLGates[provider]; !ok && !noURLYet[provider] {
 			t.Errorf("provider %q has an ingress controller but no argocdURLGates entry — a managed ingress with no managed URL. Add its predicate (what makes the ArgoCD URL reachable on that cloud) or document the exclusion.", provider)
 		}
 	}

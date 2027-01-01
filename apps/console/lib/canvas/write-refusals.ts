@@ -17,6 +17,7 @@ import { ActionRefusal, FieldRefusal } from "@/lib/actions/result";
 import { UsageLimitError } from "@/lib/billing/usage-guard";
 import { DataServiceLimitRefusedError } from "@/lib/cloud-providers/data-service-limits-store";
 import { RegionMoveRefusedError } from "@/lib/projects/region-move";
+import { ServiceHostnameClaimedError } from "@/lib/projects/service-exposure";
 import { ProjectOrgRefusalError } from "@/lib/projects/refuse-other-org";
 import { sentence } from "@/i18n/sentences";
 
@@ -49,7 +50,8 @@ export async function refusingCanvasWrite<T>(run: () => Promise<T>): Promise<T> 
 		if (
 			error instanceof ProjectOrgRefusalError ||
 			error instanceof RegionMoveRefusedError ||
-			error instanceof DataServiceLimitRefusedError
+			error instanceof DataServiceLimitRefusedError ||
+			error instanceof ServiceHostnameClaimedError
 		) {
 			throw new ActionRefusal("conflict", error.message);
 		}

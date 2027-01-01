@@ -15,6 +15,7 @@ import { diffConfig } from "@/lib/config-diff";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { type CostItem, computeCostItems } from "@/lib/cost/compute-cost-items";
 import { clusterCostMeta } from "@/lib/cost/project-cost";
+import { countPublicServices } from "@/lib/cost/service-rates";
 import type { RegionPrices } from "@/lib/pricing/region-prices";
 import type { InferredNeed } from "@/lib/scanner/schema";
 import { mergeScansToFormData, type ScanInput } from "@/lib/scanner/to-project";
@@ -107,6 +108,7 @@ function costItems(form: ProjectFormData, provider: CloudProviderSlug, prices: R
 			applicationWaf: false,
 			nosqlCount: form.nosql_tables.length,
 			secretsCount: form.secrets.length,
+			publicServices: countPublicServices(form.services, form.dns.domain_name),
 		},
 		prices,
 		clusterCostMeta(provider, provider),

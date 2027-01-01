@@ -20,6 +20,7 @@ import { guardComponentWrite } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
 import type { DesignDeps } from "./design";
 import { RegionMoveRefusedError } from "@/lib/projects/region-move";
+import { ServiceHostnameClaimedError } from "@/lib/projects/service-exposure";
 import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
 import { addProjectEnvironment, findEnvironmentByName } from "@/lib/environments/add-environment";
 import {
@@ -70,7 +71,8 @@ export const defaultDesignDeps: DesignDeps = {
 				err instanceof CloudIdentityRefusedError ||
 				err instanceof DataServiceLimitRefusedError ||
 				err instanceof GitManagedWriteRefusedError ||
-				err instanceof RegionMoveRefusedError
+				err instanceof RegionMoveRefusedError ||
+				err instanceof ServiceHostnameClaimedError
 			) {
 				return { ok: false, error: err.message };
 			}

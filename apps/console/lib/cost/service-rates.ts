@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The estimate's NAT gateway, database and cache lines. Each is priced from the rate of ITS OWN
+// The estimate's NAT gateway, database, cache and load-balancer lines. Each is priced from the rate of ITS OWN
 // cloud in the catalog (`service_rates`), for the SKU that cloud's template deploys. AWS's rates
 // once priced all three on every cloud. A rate the catalog does not have gives a line without a
 // cost, so a caller can say "not estimated" instead of showing a figure nobody read.
 
-import { CATALOG, type CloudProviderSlug, nearestCacheTier } from "@/lib/cloud-providers/generated/catalog";
+import {
+	CATALOG,
+	type CloudProviderSlug,
+	type LoadBalancerRate,
+	nearestCacheTier,
+} from "@/lib/cloud-providers/generated/catalog";
 import type { RegionPrices } from "@/lib/pricing/region-prices";
 import type { CostItem } from "./compute-cost-items";
 
@@ -162,4 +167,70 @@ export function cacheCostItem(
 			return { label, cost, detail: `${counted(nodes, `${size} GB volume`)} · runs in the cluster` };
 		}
 	}
+}
+
+/** The parts of a service that decide whether it answers on the internet. */
+export interface ServiceExposureRow {
+	type?: string | null;
+	ports?: readonly unknown[] | null;
+	/** Absent or null means "not stated", which is public exactly when the environment has a domain. */
+	public?: boolean | null;
+}
+
+/**
+ * How many services get an Ingress, by the renderer's rule (#10685): a long-running workload
+ * (deployment or statefulset) with a port, public when it says so and, when it says nothing, public
+ * exactly when the environment has a domain. Without a domain no service gets one.
+ */
+export function countPublicServices(
+	services: readonly ServiceExposureRow[],
+	domainName: string | null | undefined,
+): number {
+	if (!domainName?.trim()) return 0;
+	return services.filter((s) => {
+		const longRunning = !s.type || s.type === "deployment" || s.type === "statefulset";
+		return longRunning && (s.ports?.length ?? 0) > 0 && (s.public ?? true);
+	}).length;
+}
+
+/** The monthly cost of a load-balancer rate: its hourly fee (capped where the cloud caps it), units and addresses. */
+function loadBalancerMonthly(rate: LoadBalancerRate): number {
+	const fee = Math.min(rate.hourly_usd * HOURS_PER_MONTH, rate.monthly_cap_usd ?? Number.POSITIVE_INFINITY);
+	const units = (rate.capacity_units ?? 0) * (rate.capacity_unit_hourly_usd ?? 0);
+	const addresses = (rate.addresses ?? 0) * (rate.address_hourly_usd ?? 0);
+	return fee + (units + addresses) * HOURS_PER_MONTH;
+}
+
+/**
+ * The line of the one load balancer that carries every public service of an environment on
+ * `provider` (#10685): AWS's shared Application Load Balancer, the platform Traefik's LoadBalancer
+ * Service on Azure and Hetzner. Null when no service is public, and when an Application Gateway
+ * already carries them (Azure with the WAF switch, priced by {@link applicationGatewayCostItem}).
+ */
+export function loadBalancerCostItem(
+	provider: CloudProviderSlug,
+	publicServices: number,
+	gatewayCarriesIngress: boolean,
+): CostItem | null {
+	if (publicServices < 1 || gatewayCarriesIngress) return null;
+	const rate = CATALOG.service_rates[provider].load_balancer;
+	const label = "Load balancer";
+	if (rate.model === "none") return null;
+	if (rate.model === "not_estimated") return notEstimated(label, rate.label);
+	const carried = `${publicServices} public service${publicServices > 1 ? "s" : ""}`;
+	return { label, cost: loadBalancerMonthly(rate), detail: `${rate.label} · ${carried}` };
+}
+
+/**
+ * The line of an Application Gateway on `provider`, which its template creates with the WAF switch
+ * and bills for as long as it exists, whether or not a service is public. Null where the template
+ * creates none.
+ */
+export function applicationGatewayCostItem(provider: CloudProviderSlug, wafEnabled: boolean): CostItem | null {
+	if (!wafEnabled) return null;
+	const rate = CATALOG.service_rates[provider].application_gateway;
+	const label = "Application Gateway";
+	if (rate.model === "none") return null;
+	if (rate.model === "not_estimated") return notEstimated(label, rate.label);
+	return { label, cost: loadBalancerMonthly(rate), detail: `${rate.label} · includes the WAF` };
 }

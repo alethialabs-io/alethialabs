@@ -16,8 +16,10 @@ import {
 	type CacheRow,
 	type DatabaseRow,
 	HOURS_PER_MONTH,
+	applicationGatewayCostItem,
 	cacheCostItem,
 	databaseCostItem,
+	loadBalancerCostItem,
 	natCostItem,
 } from "./service-rates";
 import { TEMPLATE_DEFAULT_NODE } from "./template-default-node";
@@ -104,6 +106,11 @@ export interface CostInput {
 	applicationWaf: boolean;
 	nosqlCount: number;
 	secretsCount: number;
+	/**
+	 * How many services answer on the internet (countPublicServices, in service-rates.ts). One or more buys the
+	 * one load balancer that carries them all (#10685); 0 buys none.
+	 */
+	publicServices: number;
 }
 
 /** Provider-specific labels, plus the cloud — which decides what an EMPTY instance list buys. */
@@ -200,9 +207,18 @@ export function computeCostItems(
 	for (const db of input.databases) result.push(databaseCostItem(projectProvider, db, p));
 	for (const cache of input.caches) result.push(cacheCostItem(projectProvider, cache, p));
 
+	// Azure's WAF switch creates an Application Gateway (WAF_v2), billed while it exists. Its SKU is
+	// the WAF's price there, so no separate web-ACL line is added on top of it. When the cluster is
+	// on the same cloud, AGIC puts every public service on that gateway and no other balancer exists.
+	const gateway = applicationGatewayCostItem(projectProvider, input.applicationWaf);
+	if (gateway) result.push(gateway);
+	const gatewayCarriesIngress = gateway !== null && meta.provider === projectProvider;
+	const balancer = loadBalancerCostItem(meta.provider, input.publicServices, gatewayCarriesIngress);
+	if (balancer) result.push(balancer);
+
 	if (input.cloudfrontWaf)
 		result.push({ label: "CDN WAF", cost: p?.wafWebACL ?? 5.0 });
-	if (input.applicationWaf)
+	if (input.applicationWaf && !gateway)
 		result.push({ label: "Application WAF", cost: p?.wafWebACL ?? 5.0 });
 
 	if (input.nosqlCount > 0) {

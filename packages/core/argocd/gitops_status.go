@@ -80,6 +80,26 @@ type GitopsStatus struct {
 	// the console can attach an action to the add-on it names instead of showing a sentence. Empty
 	// when no GitOps add-on has drifted, or when the deploy did not reach the GitOps write.
 	AddonDrift []AddonDriftStatus `json:"addon_drift,omitempty"`
+	// Certificates is each public service's cert-manager Certificate that is not Ready, keyed by
+	// the service's name (#10685): the Certificate an Ingress asks for through
+	// `cert-manager.io/cluster-issuer` is named after the Ingress's TLS secret, `<service>-tls`.
+	// Empty when every certificate is issued, when the cluster runs no cert-manager (AWS serves
+	// ACM's certificate from the load balancer) or when the read failed; a failed read is never
+	// reported as an issued certificate, it is simply absent.
+	Certificates map[string]CertificateStatus `json:"certificates,omitempty"`
+}
+
+// CertificateStatus is why one cert-manager Certificate is not Ready. Mirrors the TS
+// `GitopsCertificateStatus` in apps/console/types/jsonb.types.ts. It carries cert-manager's and
+// the ACME server's own words and a DNS name, never a key or a token.
+type CertificateStatus struct {
+	// Reason is the Ready condition's reason (`Issuing`, `Failed`, `DoesNotExist`).
+	Reason string `json:"reason,omitempty"`
+	// Message is the Ready condition's message, which names what cert-manager is waiting for.
+	Message string `json:"message,omitempty"`
+	// Challenge is the reason of an ACME challenge for one of the certificate's names that has not
+	// succeeded (`Waiting for DNS-01 challenge propagation: …`); empty when there is none.
+	Challenge string `json:"challenge,omitempty"`
 }
 
 // AddonDriftStatus is one GitOps-mode add-on whose seeded manifest is behind the version this deploy
@@ -205,6 +225,121 @@ func parseAppsStatus(raw []byte) (AddOnHealth, string, map[string]ServiceHealth,
 		}
 	}
 	return agg, app.Status.Sync.Revision, services, nil
+}
+
+// certificateList is the trimmed shape of `kubectl get certificates.cert-manager.io -o json`.
+type certificateList struct {
+	Items []struct {
+		Spec struct {
+			SecretName string   `json:"secretName"`
+			DNSNames   []string `json:"dnsNames"`
+		} `json:"spec"`
+		Status struct {
+			Conditions []struct {
+				Type    string `json:"type"`
+				Status  string `json:"status"`
+				Reason  string `json:"reason"`
+				Message string `json:"message"`
+			} `json:"conditions"`
+		} `json:"status"`
+	} `json:"items"`
+}
+
+// challengeList is the trimmed shape of `kubectl get challenges.acme.cert-manager.io -o json`.
+type challengeList struct {
+	Items []struct {
+		Spec struct {
+			DNSName string `json:"dnsName"`
+		} `json:"spec"`
+		Status struct {
+			State  string `json:"state"`
+			Reason string `json:"reason"`
+		} `json:"status"`
+	} `json:"items"`
+}
+
+// certificateSecretSuffix is what the renderer appends to a public service's name to name its TLS
+// secret (`spec.tls[].secretName`), and so the Certificate cert-manager creates for it.
+const certificateSecretSuffix = "-tls"
+
+// ReadServiceCertificates reads the cert-manager Certificates in namespace and returns why each
+// public service's certificate is not Ready, keyed by service name. Best-effort like
+// ReadAppsStatus: a cluster without cert-manager, or any failed read, gives nil rather than an
+// error, so a status read never fails a deploy. The challenge read is optional on top of it.
+func ReadServiceCertificates(namespace string, stderr io.Writer) map[string]CertificateStatus {
+	certs, err := utils.ExecuteCommandWithOutput(
+		fmt.Sprintf("kubectl get certificates.cert-manager.io -n %s -o json", namespace), ".", nil)
+	if err != nil {
+		// No cert-manager on this cluster (AWS) is the common case, not a warning.
+		if !strings.Contains(err.Error(), "the server doesn't have a resource type") {
+			fmt.Fprintf(stderr, "Warning: could not read the certificates in %s: %v\n", namespace, err)
+		}
+		return nil
+	}
+	challenges, err := utils.ExecuteCommandWithOutput(
+		fmt.Sprintf("kubectl get challenges.acme.cert-manager.io -n %s -o json", namespace), ".", nil)
+	if err != nil {
+		challenges = ""
+	}
+	out, err := parseServiceCertificates([]byte(certs), []byte(challenges))
+	if err != nil {
+		fmt.Fprintf(stderr, "Warning: could not parse the certificates in %s: %v\n", namespace, err)
+		return nil
+	}
+	return out
+}
+
+// parseServiceCertificates decodes a Certificate list and, when present, a Challenge list into the
+// not-Ready certificates keyed by service name. Only certificates whose secret follows the
+// renderer's `<service>-tls` convention are kept, so a customer's own Certificate is never shown as
+// a service's. An empty or unparseable challenge list is ignored. Pure: the testable seam under
+// ReadServiceCertificates.
+func parseServiceCertificates(certsJSON, challengesJSON []byte) (map[string]CertificateStatus, error) {
+	var certs certificateList
+	if err := json.Unmarshal(certsJSON, &certs); err != nil {
+		return nil, err
+	}
+	failingChallenge := map[string]string{}
+	var chs challengeList
+	if len(challengesJSON) > 0 && json.Unmarshal(challengesJSON, &chs) == nil {
+		for _, c := range chs.Items {
+			if c.Status.State != "valid" && c.Status.Reason != "" && c.Spec.DNSName != "" {
+				failingChallenge[c.Spec.DNSName] = c.Status.Reason
+			}
+		}
+	}
+	out := map[string]CertificateStatus{}
+	for _, c := range certs.Items {
+		service, ok := strings.CutSuffix(c.Spec.SecretName, certificateSecretSuffix)
+		if !ok || service == "" {
+			continue
+		}
+		st := CertificateStatus{Reason: "Pending", Message: "cert-manager has not reported on this certificate yet"}
+		for _, cond := range c.Status.Conditions {
+			if cond.Type != "Ready" {
+				continue
+			}
+			if cond.Status == "True" {
+				st = CertificateStatus{}
+				break
+			}
+			st = CertificateStatus{Reason: cond.Reason, Message: cond.Message}
+		}
+		if st == (CertificateStatus{}) {
+			continue
+		}
+		for _, name := range c.Spec.DNSNames {
+			if reason, ok := failingChallenge[name]; ok {
+				st.Challenge = reason
+				break
+			}
+		}
+		out[service] = st
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // RedactTokens replaces every non-empty token in s with [REDACTED]. Use it on any error/log text
