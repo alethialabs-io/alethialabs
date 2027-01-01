@@ -1,5 +1,5 @@
 {
-  "id": "9df510cc-6e1b-4123-881f-6ce7aed7782a",
+  "id": "ad4caebd-ce84-413f-8ec0-fc8ab2e68d17",
   "prevId": "cd28e87c-89fc-4c9b-a0fa-f02147ed4d9c",
   "version": "7",
   "dialect": "postgresql",
@@ -35739,13 +35739,15 @@
           "name": "expires_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": "(now() + interval '7 days')"
         },
         "hard_expires_at": {
           "name": "hard_expires_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": "(now() + interval '7 days')"
         },
         "ttl_extended_at": {
           "name": "ttl_extended_at",
@@ -36190,10 +36192,6 @@
         "previews_end_detail": {
           "name": "previews_end_detail",
           "value": "end_detail IS NULL OR (char_length(end_detail) BETWEEN 1 AND 300 AND end_detail !~ '[\\r\\n]')"
-        },
-        "previews_ended_after_created": {
-          "name": "previews_ended_after_created",
-          "value": "\"previews\".\"ended_at\" IS NULL OR \"previews\".\"ended_at\" >= \"previews\".\"created_at\""
         },
         "previews_up_states": {
           "name": "previews_up_states",

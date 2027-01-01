@@ -221,6 +221,9 @@ function actorChecks(prefix: string, nullable: boolean) {
 const ts = () => timestamp({ withTimezone: true }).defaultNow().notNull();
 const at = () => timestamp({ withTimezone: true });
 
+/** The database's "opened now, plus the longest a preview lives", for the time-to-live defaults. */
+const MAX_LIFETIME_FROM_NOW = sql.raw(`(now() + interval '${PREVIEW_MAX_LIFETIME_DAYS} days')`);
+
 /** The SQL predicate "the preview is live", for the partial indexes. */
 const LIVE = `state IN (${inList(PREVIEW_LIVE_STATES)})`;
 
@@ -278,9 +281,12 @@ export const previews = pgTable(
 		// When it was scaled to zero; set exactly while `asleep`.
 		asleep_since: at(),
 		// When the reaper tears it down. May move (an extension, recorded below), never past the hard cap.
-		expires_at: at().notNull(),
-		// The hard cap: set when opened, at most PREVIEW_MAX_LIFETIME_DAYS later, immutable.
-		hard_expires_at: at().notNull(),
+		// Defaults to the hard cap.
+		expires_at: at().default(MAX_LIFETIME_FROM_NOW).notNull(),
+		// The hard cap: set when opened, at most PREVIEW_MAX_LIFETIME_DAYS later, immutable. The default is
+		// computed by the database in the inserting transaction, so it equals `created_at` + 7 days exactly
+		// and no writer's clock can push it past the CHECK.
+		hard_expires_at: at().default(MAX_LIFETIME_FROM_NOW).notNull(),
 		// Who last changed `expires_at`, and when. All NULL while it was never changed.
 		ttl_extended_at: at(),
 		ttl_extended_actor_kind: text().$type<ActorKind>(),
@@ -340,7 +346,6 @@ export const previews = pgTable(
 		check("previews_end_detail_when_final", sql.raw(`end_detail IS NULL OR state IN (${inList(PREVIEW_FINAL_STATES)})`)),
 		inStates("previews_end_detail_required", PREVIEW_EXPLAINED_STATES, "end_detail IS NOT NULL"),
 		oneLine("previews_end_detail", "end_detail", 300),
-		check("previews_ended_after_created", sql`${t.ended_at} IS NULL OR ${t.ended_at} >= ${t.created_at}`),
 		// A preview that came up has its URL, its first-live time and a deployed head.
 		inStates("previews_up_states", PREVIEW_UP_STATES, "url_host IS NOT NULL AND live_at IS NOT NULL AND head_sha IS NOT NULL"),
 		check("previews_deployed_pair", sql`(${t.head_sha} IS NULL) = (${t.last_deployed_at} IS NULL)`),
