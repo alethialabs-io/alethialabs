@@ -566,22 +566,25 @@ Log:
 ### Settings › Classification
 
 - Route: `/[org]/~/settings/classification`
-- Section: settings · Plan: free · Stage: `audited`
+- Section: settings · Plan: free · Stage: `building`
 - Web: list standard compliant (`useClassificationFilters`); URL state: search and the selected dimension in the URL through createFilterStore; loading ok, empty unmeasured, error ok
-- Overlays: sheet, dialog, alert-dialog
+- Overlays: dialog, alert-dialog
 - CLI: `classification show`, `classification dimensions`, `classification assign`, `classification unassign`
 - MCP (remote): none
 - MCP (local): `classification_show`, `classification_dimensions`
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- Design: management/design/org-settings-2026-12-31/classification (Proposed: modals not side sheets, a plain rail with one unit per figure, counts in words instead of bars, row menus, a delete that states what it clears, read-only names who can change it) · Measurements: not measured · Tutorial: not written
 - Issues: none · PRs: #10053
 
 Parity gaps:
 
 - [ ] No taxonomy authoring (dimensions and values) in the CLI.
+- [ ] The remote MCP carries no classification read.
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-31 · design-approved — Maintainer approved the Proposed design (Δ1–Δ7) as drawn, under the shared rules S1–S8 (R-31).
+- 2027-01-01 · building — Built to the Proposed design: 680 modals for the editors and the usage drill, a rail without marks or bars, row menus with Move up / Move down, a delete that states from the server's counts what it clears and which promotion gates stop applying, and a read-only notice naming the holders of org:edit. Every read the page draws from is awaited by the route, so it hydrates without a mismatch.
 
 <a id="settings-activity"></a>
 

@@ -67,7 +67,7 @@ describe("ValueEditor — watched fields drive the dialog", () => {
 
 		await user.click(approval);
 		expect(screen.queryByLabelText("Minimum approvals")).toBeNull();
-		expect(screen.getByRole("switch", { name: "Require verify pass" })).toBeInTheDocument();
+		expect(screen.getByRole("switch", { name: "Require a verify pass" })).toBeInTheDocument();
 	});
 });
 
@@ -134,7 +134,7 @@ describe("ValueEditor — unsaved edits (R6 F-16)", () => {
 		expect(onOpenChange).not.toHaveBeenCalledWith(false);
 		expect(await screen.findByText("Discard this value?")).toBeInTheDocument();
 
-		await user.click(screen.getByRole("button", { name: "Discard" }));
+		await user.click(screen.getByRole("button", { name: "Discard changes" }));
 		expect(onOpenChange).toHaveBeenCalledWith(false);
 	});
 });

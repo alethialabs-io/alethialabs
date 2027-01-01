@@ -27,6 +27,14 @@ export const feature: TenancyFeature = {
 			reason: "U is a viewer in both orgs, so `org:edit` is refused at either address",
 			input: undefined,
 		},
+		"classification.editors": {
+			// It IS read from the addressed org's members (`decidersFor` over that org), but the seeded
+			// world cannot tell X from Y here: U is a viewer in both, and the only member holding
+			// `org:edit` in either is W (an admin in both), so both addresses name the same holders.
+			kind: "not-org-scoped",
+			reason: "the holders of org:edit are the same person (W, admin in both) at either address, and U is a viewer in both",
+			input: undefined,
+		},
 		"classification.assignments": {
 			// Addressed by a resource: the chips on each org's project. The #6281 project check still runs.
 			kind: "by-id",
