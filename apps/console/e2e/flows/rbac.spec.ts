@@ -580,7 +580,8 @@ test.describe("RBAC — General settings", () => {
 		});
 		await owner.page.getByRole("button", { name: /^Delete organization$/ }).click();
 		const dialog = owner.page.getByRole("alertdialog");
-		await expect(dialog.getByText("Delete this organization?")).toBeVisible();
+		// Titled with the organization's name (settings General freeze, Δ10).
+		await expect(dialog.getByText(/^Delete .+\?$/).first()).toBeVisible();
 		// Abort — never confirm; deleting the persona org would break every sibling spec.
 		await dialog.getByRole("button", { name: /cancel/i }).click();
 		await expect(dialog).toBeHidden();
@@ -589,15 +590,18 @@ test.describe("RBAC — General settings", () => {
 
 	// #4996 (R8): Transfer was a live button whose only effect was a "coming soon" toast. It is now
 	// disabled, and DisabledReason gives the reason to pointer, keyboard and screen reader alike.
-	test("Transfer ownership is a stub → disabled, and says ownership transfer is coming soon", async ({
+	test("Transfer ownership is a stub → disabled, and its row says in visible text that it is not available yet", async ({
 		owner,
 	}) => {
 		await owner.page.goto(generalUrl(owner.orgSlug));
 		await expect(owner.page.getByRole("heading", { name: "Danger zone" })).toBeVisible({
 			timeout: 30_000,
 		});
+		const why = "Making another member the owner is not available yet.";
 		const transfer = owner.page.getByRole("button", { name: /^Transfer$/ });
 		await expect(transfer).toBeDisabled();
-		await expect(transfer).toHaveAccessibleDescription(/ownership transfer is coming soon/i);
+		// The reason is the row's own sentence (page look 2026-12-31), which the button points at.
+		await expect(transfer).toHaveAccessibleDescription(why);
+		await expect(owner.page.getByRole("group", { name: "Transfer ownership" }).getByText(why)).toBeVisible();
 	});
 });

@@ -8,7 +8,8 @@
 //     rule the auth route applies to `/organization/leave`;
 //   · an owner beside another active owner, and any non-owner, may leave: a confirmation first,
 //     then ONE call, then the next organization (or `/dashboard` when there is none);
-//   · a refused or failed leave stays on the page and says why.
+//   · a refused or failed leave stays on the page and says why INSIDE the dialog, where the person is
+//     looking — never in a toast behind it (settings General freeze, 2026-12-31).
 
 import type { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -39,7 +40,7 @@ vi.mock("@/lib/auth/client", () => ({
 	authClient: { organization: { leave: (input: unknown) => h.leave(input) } },
 }));
 vi.mock("@/components/org/org-logo-upload", () => ({ OrgLogoUpload: () => null }));
-vi.mock("@/lib/org-url", () => ({ orgHost: () => "alethialabs.io" }));
+vi.mock("@/lib/org-url", () => ({ orgHost: () => "alethialabs.io", orgUrl: (slug: string) => `alethialabs.io/${slug}` }));
 
 import type { MemberRow } from "@/app/server/actions/members";
 import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
@@ -181,7 +182,7 @@ describe("leave organization — a member who may leave", () => {
 });
 
 describe("leave organization — failure", () => {
-	it("stays on the page with the dialog up and toasts the server's sentence when the leave is refused", async () => {
+	it("stays on the page with the dialog up and says the server's sentence inside it when the leave is refused", async () => {
 		const refusal = "This is the organization's only active owner. Make another active member an owner first.";
 		h.leave.mockResolvedValue({ data: {}, error: { status: 400, message: refusal } });
 		const user = userEvent.setup();
@@ -190,7 +191,8 @@ describe("leave organization — failure", () => {
 		const dialog = await screen.findByRole("alertdialog");
 		await user.click(within(dialog).getByRole("button", { name: "Leave organization" }));
 
-		await waitFor(() => expect(h.toastError).toHaveBeenCalledWith(refusal));
+		expect(await within(dialog).findByRole("alert")).toHaveTextContent(refusal);
+		expect(h.toastError).not.toHaveBeenCalled();
 		expect(h.push).not.toHaveBeenCalled();
 		expect(h.toastSuccess).not.toHaveBeenCalled();
 		expect(screen.getByRole("alertdialog")).toBeInTheDocument();
@@ -204,7 +206,8 @@ describe("leave organization — failure", () => {
 		const dialog = await screen.findByRole("alertdialog");
 		await user.click(within(dialog).getByRole("button", { name: "Leave organization" }));
 
-		await waitFor(() => expect(h.toastError).toHaveBeenCalled());
+		expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+		expect(h.toastError).not.toHaveBeenCalled();
 		expect(h.push).not.toHaveBeenCalled();
 		expect(h.toastSuccess).not.toHaveBeenCalled();
 	});
