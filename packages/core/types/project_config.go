@@ -832,12 +832,12 @@ const (
 // DesignContractFields is the contract's field table, in the order the TS table lists it.
 var DesignContractFields = []DesignContractField{
 	{Kind: "service", Key: "ports", Label: "Ports", Default: []any{}, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
-	{Kind: "service", Key: "schedule", Label: "Schedule", Default: nil, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
-	{Kind: "service", Key: "retries", Label: "Retries", Default: DefaultServiceRetries, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
-	{Kind: "service", Key: "readiness_probe", Label: "Ready when", Default: nil, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
-	{Kind: "service", Key: "liveness_probe", Label: "Restart when", Default: nil, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
-	{Kind: "service", Key: "disruption_budget", Label: "Disruption budget", Default: map[string]any{"max_unavailable": DefaultServiceMaxUnavailable}, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
-	{Kind: "service", Key: "autoscale", Label: "Autoscaling", Default: nil, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "schedule", Label: "Schedule", Default: nil, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "retries", Label: "Retries", Default: DefaultServiceRetries, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "readiness_probe", Label: "Ready when", Default: nil, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "liveness_probe", Label: "Restart when", Default: nil, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "disruption_budget", Label: "Disruption budget", Default: map[string]any{"max_unavailable": DefaultServiceMaxUnavailable}, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "autoscale", Label: "Autoscaling", Default: nil, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
 	{Kind: "service", Key: "public", Label: "Reachable from the internet", Default: false, Offered: false, Owner: 10685, Unavailable: map[CloudProvider]string{
 		CloudProviderGcp: publicHostnameUnbuilt, CloudProviderAlibaba: publicHostnameUnbuilt,
 	}},
