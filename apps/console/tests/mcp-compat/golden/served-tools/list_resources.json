@@ -418,6 +418,40 @@
                     }
                   ]
                 },
+                "control_plane_nodes": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "How many control-plane nodes the cluster runs, as the latest probe counted them."
+                        },
+                        "healthy": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "How many of them were Ready at that probe."
+                        },
+                        "read_at": {
+                          "type": "string",
+                          "description": "When the probe counted them (RFC 3339)."
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "healthy",
+                        "read_at"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The cluster's own control-plane nodes and how many are healthy — Hetzner runs 1, or 3 behind a load balancer for the Kubernetes API. Null when the cloud runs the control plane (EKS, GKE, AKS, ACK) or no probe has counted them."
+                },
                 "version_state": {
                   "type": "string",
                   "enum": [
@@ -595,6 +629,7 @@
                 "databases",
                 "caches",
                 "dns",
+                "control_plane_nodes",
                 "version_state",
                 "version_running",
                 "version_designed",

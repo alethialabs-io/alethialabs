@@ -16,10 +16,14 @@ resource "talos_machine_secrets" "this" {
 }
 
 locals {
-  cluster_endpoint = "https://${local.control_plane_public_ip}:${local.api_port_k8s}"
+  # The first control-plane node, or the API load balancer of a three-node control plane (api_lb.tf).
+  cluster_endpoint = "https://${local.api_endpoint_host}:${local.api_port_k8s}"
 
-  # Cert SANs so kubectl/talosctl can reach the API over any CP public IP.
+  # Cert SANs so kubectl/talosctl can reach the API over any CP public IP, and over the API load
+  # balancer's address when there is one (api_lb_cert_sans is empty for a single node, so its list is
+  # unchanged).
   cert_sans = distinct(concat(
+    local.api_lb_cert_sans,
     local.control_plane_public_ips,
     local.control_plane_private_ips,
     ["127.0.0.1"],
@@ -88,8 +92,21 @@ locals {
     }
   }
 
-  control_plane_patches = [yamlencode(local.common_machine_patch), yamlencode(local.cluster_patch)]
-  worker_base_patches   = [yamlencode(local.common_machine_patch), yamlencode(local.cluster_patch)]
+  # A three-node control plane (api_lb.tf) also pins etcd's advertised address to the private node
+  # subnet, so the members peer over the private network: the firewall does not open etcd's ports on
+  # the public interface. A single node renders no extra patch, so its config is unchanged.
+  control_plane_etcd_patch = yamlencode({
+    cluster = {
+      etcd = {
+        advertisedSubnets = [local.node_subnet_cidr]
+      }
+    }
+  })
+  control_plane_patches = concat(
+    [yamlencode(local.common_machine_patch), yamlencode(local.cluster_patch)],
+    local.api_lb_enabled ? [local.control_plane_etcd_patch] : [],
+  )
+  worker_base_patches = [yamlencode(local.common_machine_patch), yamlencode(local.cluster_patch)]
 
   # ── Node labels and taints (#5536, contract #5533), mapped from local.nodepool_contract_render
   #    (the contract's render, at the bottom of THIS file; it must stay in talos.tf, see there) into

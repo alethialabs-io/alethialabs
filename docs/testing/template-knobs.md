@@ -22,7 +22,7 @@ provisioned.
 | azure | 105 | 77 | 36 | 1 |
 | civo | 18 | 16 | 2 | 1 |
 | gcp | 114 | 94 | 42 | 0 |
-| hetzner | 40 | 30 | 8 | 1 |
+| hetzner | 41 | 32 | 8 | 1 |
 
 **knobs** = root variables the root module declares, plus the object attributes a leaf component's item
 passthrough reaches. **reachable** = a `provider_config` merge lands on it. **settable** = reachable, read by
@@ -37,12 +37,12 @@ by no resource or module argument — the shape a raw variable count cannot tell
 |---|---:|---:|---:|---:|---:|---:|
 | bucket | 0 / 2 | 3 / 17 | 1 / 10 | 1 / 3 | 5 / 12 | 0 / 9 |
 | cache | 0 / 6 | 5 / 18 | 3 / 6 | — | 3 / 11 | — |
-| cluster | 9 / 18 | 21 / 32 | 17 / 25 | 0 / 6 | 15 / 25 | 6 / 15 |
+| cluster | 9 / 18 | 21 / 32 | 17 / 25 | 0 / 6 | 15 / 25 | 6 / 16 |
 | database | 0 / 8 | 6 / 13 | 8 / 16 | — | 12 / 19 | — |
 | dns | 1 / 5 | 7 / 16 | 4 / 8 | 1 / 4 | 3 / 7 | 2 / 5 |
-| network | 1 / 6 | 3 / 6 | 0 / 5 | 0 / 4 | 2 / 7 | 0 / 6 |
+| network | 1 / 6 | 3 / 6 | 0 / 5 | 0 / 4 | 2 / 7 | 0 / 7 |
 | nosql | 0 / 2 | 8 / 20 | 1 / 10 | — | 2 / 4 | — |
-| platform | 0 / 9 | 0 / 21 | 0 / 10 | 0 / 1 | 0 / 10 | 0 / 5 |
+| platform | 0 / 9 | 0 / 21 | 0 / 10 | 0 / 1 | 0 / 10 | 0 / 4 |
 | queue | 0 / 2 | 0 / 5 | 0 / 3 | — | 0 / 2 | — |
 | registry | 0 / 7 | 10 / 15 | 2 / 3 | — | 0 / 6 | — |
 | secret | 0 / 1 | 3 / 11 | 0 / 8 | — | 0 / 7 | — |

@@ -127,8 +127,8 @@ exit 1
 	if got := probeServerVersion(context.Background(), 5*time.Second); got != "" {
 		t.Errorf("probeServerVersion on unparseable output = %q, want empty", got)
 	}
-	if total, ready, ok := probeNodeReadiness(context.Background(), 5*time.Second); ok {
-		t.Errorf("probeNodeReadiness on a failed read = (%d, %d, true), want ok=false", total, ready)
+	if n, ok := probeNodeReadiness(context.Background(), 5*time.Second); ok {
+		t.Errorf("probeNodeReadiness on a failed read = (%d, %d, true), want ok=false", n.total, n.ready)
 	}
 
 	// A node list that parses to zero nodes is a SUCCESSFUL read of an empty cluster.
@@ -138,9 +138,9 @@ case "$*" in
 esac
 exit 1
 `)
-	total, ready, ok := probeNodeReadiness(context.Background(), 5*time.Second)
-	if !ok || total != 0 || ready != 0 {
-		t.Errorf("probeNodeReadiness on an empty cluster = (%d, %d, %v), want (0, 0, true)", total, ready, ok)
+	n, ok := probeNodeReadiness(context.Background(), 5*time.Second)
+	if !ok || n.total != 0 || n.ready != 0 {
+		t.Errorf("probeNodeReadiness on an empty cluster = (%d, %d, %v), want (0, 0, true)", n.total, n.ready, ok)
 	}
 }
 

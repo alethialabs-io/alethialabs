@@ -288,6 +288,7 @@ const LIST_ITEMS = {
 		databases: [{ name: "main", engine: "postgres", endpoint: null }],
 		caches: [{ name: "cache", engine: "redis" }],
 		dns: { domain: "shop.example", enabled: true },
+		control_plane_nodes: null,
 		version_state: "read",
 		version_running: "1.31",
 		version_designed: "1.30",

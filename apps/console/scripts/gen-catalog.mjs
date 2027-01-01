@@ -457,9 +457,20 @@ export interface ControlPlaneTier {
 export interface ControlPlanePricing {
 	/** The tier the provisioning template deploys. */
 	default_tier: string;
-	/** Ordinary servers that run a self-hosted control plane (Hetzner/Talos), billed as servers. */
+	/** Ordinary servers that run a single-node self-hosted control plane (Hetzner/Talos), billed as servers. */
 	self_hosted_servers: number;
+	/** The load balancer a multi-node self-hosted control plane puts in front of the API (#10725). */
+	api_load_balancer?: ApiLoadBalancerRate;
 	tiers: ControlPlaneTier[];
+}
+
+/** The monthly price of a self-hosted control plane's API load balancer, and where it was read. */
+export interface ApiLoadBalancerRate {
+	label: string;
+	monthly_usd: number;
+	note?: string;
+	source: string;
+	as_of: string;
 }
 
 /** What every rate says about itself: what is billed, and the page and date it was read from. */
