@@ -4,28 +4,26 @@
 // A service's exposure — `public` and `hostname` on project_services (#10685) — carried across a
 // design save.
 //
-// WHY THIS EXISTS. A design save deletes every component row of the environment and inserts the
-// design again (clearComponents → writeComponents). The design a save carries is read back through
-// getProjectAsFormData, which now carries `public` and `hostname` (designServiceExposure) — but a
-// design written by a surface that does not know the keys (an older CLI, a hand-written file) leaves
+// WHY THIS EXISTS. The design a save carries is read back through getProjectAsFormData, which carries
+// `public` and `hostname` (designServiceExposure) — but a design written by a surface that does not
+// know the keys (an older CLI, a hand-written file) leaves
 // them out. Without a carry, such a save would reset every backfilled `public = true` to the column
 // default and the service would lose its hostname on its next deploy.
 //
-// THE RULE. A key the input sets wins. A key the input leaves out keeps the value the row of the SAME
-// NAME held before the save. A name with no earlier row is a new service: private, no hostname.
-// A hostname is carried only while the result is public, because the table refuses a hostname on a
-// private service (project_services_hostname_public_only).
+// THE RULE. A key the input sets wins. A key the input leaves out keeps the value the SAME ROW held
+// before the save. A service with no earlier row is a new service: private, no hostname. A hostname is
+// carried only while the result is public, because the table refuses a hostname on a private service
+// (project_services_hostname_public_only).
 //
-// THE GAP, stated so nobody widens this on a false premise: the design has no identity for a service
-// other than its name. A service renamed in one save is a new name here, so it becomes private and,
-// once the renderer reads `public`, loses its hostname on the next deploy — which also changes, since
-// the default hostname is the name. Stable service ids (#10694, no delete-and-reinsert) replace this
-// whole mechanism; until then a rename means switching `public` back on.
+// THE SAME ROW. The save keeps each service's row and id (#10694, lib/projects/write-components.ts), and
+// matches a service to its row by name — or, for a service the write explicitly renames
+// (`DesignWriteOptions.renames`), by its old name. writeComponents indexes the stored services under
+// their names AFTER the renames, so a renamed service keeps its exposure. A name that disappears while
+// another appears, with no rename said, is a removal and a new service: private.
 
 import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { projectDns, projects, projectServices } from "@/lib/db/schema";
-import { envScope } from "@/lib/queries/project-components-read";
 import {
 	normalizeServiceDomain,
 	PUBLIC_HOSTNAME_CLAIMED_REASON,
@@ -33,7 +31,7 @@ import {
 	servicePublicLabel,
 } from "@/lib/validations/service-exposure";
 
-/** The exposure columns of a project_services row, as the delete before a save returns them. */
+/** The exposure columns of a stored project_services row, under its name after the save's renames. */
 export interface ServiceExposure {
 	name: string;
 	public: boolean;
@@ -47,14 +45,14 @@ export interface ServiceExposureInput {
 	hostname?: string | null;
 }
 
-/** Indexes the rows a save deleted by service name (unique per environment). */
+/** Indexes the stored services by name (unique per environment). */
 export function exposureByName(rows: readonly ServiceExposure[]): ReadonlyMap<string, ServiceExposure> {
 	return new Map(rows.map((r) => [r.name, r]));
 }
 
 /**
  * The `public` and `hostname` to insert for one service: the input's own value where it sets one,
- * otherwise the value its earlier row of the same name held, otherwise private with no hostname.
+ * otherwise the value its own stored row held, otherwise private with no hostname.
  */
 export function carriedServiceExposure(
 	service: ServiceExposureInput,
@@ -109,21 +107,6 @@ export function snapshotServiceExposure(
 	};
 }
 
-/**
- * Deletes one environment's services — the services half of a save's delete-then-insert — and
- * returns what they were exposed as, by name, for writeComponents to carry forward.
- */
-export async function clearServicesKeepingExposure(
-	tx: Tx,
-	projectId: string,
-	environmentId: string,
-): Promise<ReadonlyMap<string, ServiceExposure>> {
-	const rows = await tx
-		.delete(projectServices)
-		.where(envScope(projectServices, projectId, environmentId))
-		.returning({ name: projectServices.name, public: projectServices.public, hostname: projectServices.hostname });
-	return exposureByName(rows);
-}
 
 /** A design refused because a public address it asks for is served by another environment of the org. */
 export class ServiceHostnameClaimedError extends Error {
@@ -140,7 +123,7 @@ export class ServiceHostnameClaimedError extends Error {
 /**
  * Throws {@link ServiceHostnameClaimedError} when a public service of `design` would answer on an
  * address `<label>.<domain>` that a public service of ANOTHER environment of the same organization
- * already answers on. Run before the save's delete, so the environment's own stored claims are still
+ * already answers on. Run before the save writes, so the environment's own stored claims are still
  * there to read.
  *
  * SCOPE. Only the organization that owns `projectId` is read — filtered explicitly on org_id, under

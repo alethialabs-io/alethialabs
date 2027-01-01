@@ -61,7 +61,7 @@ export const defaultDesignDeps: DesignDeps = {
 			// an editor, as the write below is, so the refusal's repository name reaches only an editor.
 			const actor = await authorize("edit", { type: "project", id: projectId });
 			await guardComponentWrite(actor, projectId, "edit");
-			await updateProjectDesign(projectId, target.id, design, { idempotencyKey: keyHash });
+			await updateProjectDesign(projectId, target.id, design, { idempotencyKey: keyHash, surface: "mcp" });
 			return { ok: true, value: null };
 		} catch (err) {
 			// The refusals a caller can act on name the component and key, where in the design, or the

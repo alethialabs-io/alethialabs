@@ -115,6 +115,7 @@ function fakeTx(select: Map<unknown, Rows>, insert: Map<unknown, Rows>) {
 			limit: () => c,
 			orderBy: () => c,
 			onConflictDoNothing: () => c,
+			onConflictDoUpdate: () => c,
 			returning: () => c,
 			values: (payload: unknown) => {
 				valuesSpy(from, payload);

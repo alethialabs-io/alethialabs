@@ -43,7 +43,8 @@ export type { ServiceBindingKind, ServiceBindingFacet };
 // types/jsonb/, re-exported here so every import stays "@/types/jsonb.types". A new domain file is
 // the one reason to edit this list.
 export * from "./jsonb/events.types";
-import type { EventDetails } from "./jsonb/events.types";
+import type { EventChange, EventDetails } from "./jsonb/events.types";
+import type { ActorKind, EventVia } from "@/lib/events/kinds";
 export * from "./jsonb/deployments.types";
 export * from "./jsonb/upgrades.types";
 export * from "./jsonb/backups.types";
@@ -865,6 +866,82 @@ export interface TopicSubscription {
 
 export interface AuditChanges {
 	[key: string]: unknown;
+}
+
+/** The design keys of a component kind stored as many named rows per environment (#10694). */
+export type NamedDesignKind =
+	| "databases"
+	| "caches"
+	| "queues"
+	| "topics"
+	| "nosql_tables"
+	| "secrets"
+	| "storage_buckets"
+	| "container_registries"
+	| "helm_registries"
+	| "services";
+
+/**
+ * Every design key a Design history entry can name: the named kinds, the source repos (keyed by URL and
+ * path), the four per-environment singletons, and `project` for the project row every environment shares.
+ */
+export type DesignKind = NamedDesignKind | "source_repos" | "network" | "cluster" | "dns" | "repositories" | "project";
+
+/** An explicit rename on a design write: the component keeps its row, and its id, under `to`. */
+export interface DesignRename {
+	kind: NamedDesignKind;
+	from: string;
+	to: string;
+}
+
+/**
+ * One component a design write changed, by its stable id (#10694). `fields` is the field-level diff with
+ * objects flattened to dotted names; a secret or credential field is named with `redacted: true` and no
+ * value, and an added component lists the fields it was created with. A removed one lists none.
+ */
+export interface DesignComponentChange {
+	kind: DesignKind;
+	id: string;
+	/** The component's name after the change (before it, for a removal); null for a singleton. */
+	name: string | null;
+	op: "added" | "removed" | "changed";
+	/** Set when the write renamed the component; `name` is then the new name. */
+	renamed_from?: string;
+	fields: EventChange[];
+}
+
+/** The actor of a design write as the Design history shows it. The person is the row's `user_id`. */
+export interface DesignChangeActor {
+	kind: ActorKind;
+	via: EventVia | null;
+	/** Which credential of its kind (a service token id, an OAuth client id); never a secret. */
+	credential_ref: string | null;
+}
+
+/**
+ * The `design` member of a design write's `audit_log.changes` (#10694, GP-X-12): one entry per design
+ * change, written in the same transaction as the change. Bounded: at most
+ * `DESIGN_DIFF_LIMITS.components` components and `DESIGN_DIFF_LIMITS.fieldsPerComponent` fields each;
+ * `truncated` counts what was left out.
+ */
+export interface DesignChangeRecord {
+	/** The environment whose design this write changed, always set (unlike `changes.environment_id`). */
+	environment_id: string;
+	/** The surface the change came through: the console (dock and canvas), the CLI, MCP, … */
+	surface: EventVia;
+	actor: DesignChangeActor;
+	/** The approval the change was made under, or null when none was required. */
+	approval_id: string | null;
+	components: DesignComponentChange[];
+	truncated: number;
+}
+
+/** `audit_log.changes` of a design write (`UPDATED`, written by updateProjectDesign). */
+export interface DesignWriteAuditChanges extends AuditChanges {
+	project_name: string;
+	environment_id?: string;
+	idempotency_key?: string;
+	design?: DesignChangeRecord;
 }
 
 /**

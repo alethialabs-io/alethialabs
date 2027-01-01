@@ -83,7 +83,6 @@
 		}
 	],
 	"not_emitted": [
-		{ "event": "design.changed", "lifts": "#10694" },
 		{ "event": "staff.access_used", "lifts": "#10689" }
 	]
 }

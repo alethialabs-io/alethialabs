@@ -116,3 +116,13 @@ describe("POST /api/cli/projects/:id/design — one database per environment", (
 		expect((await post("?stage")).status).toBe(400);
 	});
 });
+
+// The Design history's surface (#10694): a CLI device login is bound as a plain `session`, so the
+// credential cannot say "cli" — the route says it.
+describe("POST /api/cli/projects/:id/design — the surface it records", () => {
+	it("a device-login (session) apply is written as the CLI", async () => {
+		vi.mocked(updateProjectDesign).mockResolvedValue({ success: true });
+		await post();
+		expect(updateProjectDesign).toHaveBeenCalledWith("p1", "env-1", expect.anything(), { surface: "cli" });
+	});
+});
