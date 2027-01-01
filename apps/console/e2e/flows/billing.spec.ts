@@ -486,6 +486,11 @@ test.describe("Billing — Stripe test mode", () => {
 		const payNow = dialog.getByRole("button", { name: "Pay now", exact: true });
 		const pay = (await payNow.count()) > 0 ? payNow : dialog.getByRole("button", { name: "Continue to checkout" });
 		await pay.click();
+		// The order Pay now quotes ("1 seat, … a month … Checkout opens next."), kept on screen through the
+		// steps: the checkout below must sell exactly this many seats, charged today (page look r5 §6).
+		const quoted = (await dialog.getByTestId("start-pro-pay-order").textContent({ timeout: 30_000 })) ?? "";
+		const quotedSeats = Number(/(\d+)\s+seats?\b/.exec(quoted)?.[1] ?? Number.NaN);
+		expect(quotedSeats, `the modal quoted no seat count: "${quoted}"`).toBeGreaterThan(0);
 
 		// 1. The payer facts, asked once.
 		await dialog.getByRole("radio", { name: /^an organization/i }).check({ timeout: 30_000 });
@@ -516,6 +521,16 @@ test.describe("Billing — Stripe test mode", () => {
 			})
 			.toBeGreaterThan(0);
 		expect(attempts[0]).toContain("cs_test_");
+
+		// 4. The checkout sells what the modal quoted: the quoted seats, and the first month charged
+		// today (no free month: that is the card-less trial's choice, not Pay now's).
+		const sessionId = /cs_test_[A-Za-z0-9]+/.exec(attempts[0] ?? "")?.[0];
+		expect(sessionId, "the Checkout URL names no session").toBeTruthy();
+		const stripe = stripeApi();
+		const session = await stripe.checkout.sessions.retrieve(sessionId ?? "", { expand: ["line_items"] });
+		const seatLine = session.line_items?.data.find((line) => line.price?.recurring?.usage_type !== "metered");
+		expect(seatLine?.quantity, "the Checkout sells another seat count than the modal quoted").toBe(quotedSeats);
+		expect(session.amount_total ?? 0, "Pay now opened a Checkout that charges nothing today").toBeGreaterThan(0);
 	});
 
 	test("the /start CTA for an org already on a live trial mints no second Checkout", { tag: "@needs:stripe" }, async ({
