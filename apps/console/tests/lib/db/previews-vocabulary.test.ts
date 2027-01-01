@@ -132,9 +132,18 @@ describe("the namespace is the Kubernetes namespace rule", () => {
 
 	it("bounds the namespace as packages/core/names does", () => {
 		expect(go).toMatch(new RegExp(`const NamespaceMaxLength = ${PREVIEW_NAMESPACE_MAX_LENGTH}\\b`));
-		// names.NamespacePatternSource is ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$; the CHECK spells the same label
-		// with its length in the pattern (63 = 1 + 61 + 1).
-		expect(go).toContain('const NamespacePatternSource = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"');
-		expect(checkSql("previews_namespace")).toContain(`'^[a-z0-9]([a-z0-9-]{0,${PREVIEW_NAMESPACE_MAX_LENGTH - 2}}[a-z0-9])?$'`);
+		// The CHECK spells the label with its length inside the pattern; Go keeps the length apart. They
+		// must accept and refuse the same strings (the Go pattern under Go's length bound).
+		const goPattern = /const NamespacePatternSource = "([^"]+)"/.exec(go)?.[1];
+		if (!goPattern) throw new Error("names_gen.go: no NamespacePatternSource");
+		const goLabel = new RegExp(goPattern);
+		const checkPattern = /namespace ~ '([^']+)'/.exec(checkSql("previews_namespace"))?.[1];
+		if (!checkPattern) throw new Error("previews_namespace: no pattern");
+		const sqlLabel = new RegExp(checkPattern);
+		const samples = ["preview-7", "a", "7", "a-b-c", "a".repeat(63), "a".repeat(64), "-a", "a-", "A1", "a_b", "a.b", "", "pr--1"];
+		for (const sample of samples) {
+			const goAccepts = goLabel.test(sample) && sample.length <= PREVIEW_NAMESPACE_MAX_LENGTH;
+			expect(sqlLabel.test(sample), sample).toBe(goAccepts);
+		}
 	});
 });
