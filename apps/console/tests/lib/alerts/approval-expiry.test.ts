@@ -11,6 +11,7 @@ vi.mock("@/lib/alerts/approval-alerts", () => ({ resolveApprovalWaiting: vi.fn()
 
 import { resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { sweepExpiredApprovals } from "@/lib/alerts/approval-expiry";
+import { ApprovalOutbox } from "@/lib/approvals/events";
 
 /** A db whose UPDATE … RETURNING answers `returns` in order, recording each `.set`. */
 function fakeDb(returns: unknown[][]) {
@@ -57,5 +58,19 @@ describe("sweepExpiredApprovals", () => {
 		const { db } = fakeDb([[], []]);
 		expect(await sweepExpiredApprovals(db as never)).toEqual({ approvals: 0, accessChanges: 0 });
 		expect(resolveApprovalWaiting).not.toHaveBeenCalled();
+	});
+
+	// #10688: an apply approval the sweep expired is an `approval.expired` Activity row, by Alethia,
+	// flushed after the update (the writer itself is tests/lib/approvals/approval-outbox.test.ts).
+	it("queues and flushes an approval.expired row, by Alethia, for each apply approval it expired", async () => {
+		const add = vi.spyOn(ApprovalOutbox.prototype, "add");
+		const flush = vi.spyOn(ApprovalOutbox.prototype, "flush").mockResolvedValue(1);
+		const row = { id: "ap-1", org_id: "o1", project_id: "p1", environment_id: "e1", plan_job_id: "j1", plan_sha256: null, decision_reason: null };
+		const { db } = fakeDb([[row], []]);
+		await sweepExpiredApprovals(db as never);
+		expect(add.mock.calls).toEqual([[{ event: "approval.expired", actor: expect.objectContaining({ kind: "system", via: "schedule" }), approval: row }]]);
+		expect(flush).toHaveBeenCalledTimes(1);
+		add.mockRestore();
+		flush.mockRestore();
 	});
 });

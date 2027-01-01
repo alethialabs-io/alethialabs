@@ -83,6 +83,8 @@ import { queryTeamsPage } from "@/lib/queries/teams";
 
 /** The org every builder is scoped to. Not a needle: the scope predicate is what a facet pass IS. */
 const ORG = "org-under-test";
+/** The read scope: the org and a retention wide enough that the window under test is inside it. */
+const READ = { orgId: ORG, retentionDays: 365 };
 
 /**
  * Values no schema identifier, no fixture row and no SQL keyword contains, so finding one inside a
@@ -131,12 +133,12 @@ const DRIVEN: Record<string, Driver> = {
 	queryActivityPage: {
 		module: "@/lib/queries/activity",
 		filtered: () =>
-			queryActivityPage(ORG, {
+			queryActivityPage(READ, {
 				search: `${NEEDLE}-activity`,
 				actorIds: [`${NEEDLE}-actor`],
 				resourceIds: [`${NEEDLE}-project`],
 			}),
-		unfiltered: () => queryActivityPage(ORG),
+		unfiltered: () => queryActivityPage(READ),
 	},
 	queryAlertChannelsPage: {
 		module: "@/lib/queries/alerts-lists",

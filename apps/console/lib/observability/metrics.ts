@@ -65,11 +65,23 @@ function buildInstruments() {
 			description: "Provisioning jobs reaching a terminal status",
 			unit: "{job}",
 		}),
+		/** Activity-log writes that failed and were dropped, by the path that lost them (#10688). */
+		activityWriteLost: meter.createCounter("alethia.activity.write_lost", {
+			description: "Activity-log events that could not be written and are missing from the log",
+			unit: "{event}",
+		}),
 	};
 }
 
 type Instruments = ReturnType<typeof buildInstruments>;
 let instruments: Instruments | undefined;
+
+/**
+ * The path an Activity-log write was lost on — a fixed, low-cardinality set (#10688): the PDP's
+ * fire-and-forget row, a row written after its operation committed, or a system row a background
+ * observer (a runner's report, a lazy expiry) writes.
+ */
+export type ActivityWritePath = "pdp" | "after_commit" | "system";
 
 /** Returns the memoized instrument set (built on first call). */
 function inst(): Instruments {
@@ -147,4 +159,9 @@ export function recordProvision(args: {
 	};
 	if (args.seconds >= 0) inst().provisionDuration.record(args.seconds, labels);
 	inst().provisionTotal.add(1, labels);
+}
+
+/** Counts one Activity-log event that could not be written (lib/events/lost-write.ts). */
+export function recordActivityWriteLost(path: ActivityWritePath): void {
+	inst().activityWriteLost.add(1, { path });
 }

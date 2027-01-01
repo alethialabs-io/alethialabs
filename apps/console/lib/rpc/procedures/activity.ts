@@ -8,7 +8,7 @@ import type { ActivityPage, ActivityQuery } from "@/app/server/actions/activity"
 import { getPdp } from "@/lib/authz";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorize, currentActor } from "@/lib/authz/guard";
-import { queryActivityPage } from "@/lib/queries/activity";
+import { activityReadScopeOf, queryActivityPage } from "@/lib/queries/activity";
 import { KEYSET_DEFAULT_LIMIT, type KeysetPageRequest, keysetPageInput } from "@/lib/queries/keyset";
 import { query } from "@/lib/rpc/base";
 import { JOBS_RANGE_PRESETS } from "@/lib/rpc/inputs/jobs";
@@ -58,7 +58,8 @@ export async function readActivityPage(
 	page: KeysetPageRequest = { limit: KEYSET_DEFAULT_LIMIT },
 ): Promise<ActivityPage> {
 	const actor = await authorize("view_activity", { type: "activity" });
-	return queryActivityPage(actor.orgId, filter, page);
+	// The plan's retention horizon is scope, resolved from the actor here (A-39), never from `filter`.
+	return queryActivityPage(await activityReadScopeOf(actor), filter, page);
 }
 
 /** What the caller may do with the Activity log, and whether the org's plan includes export. */

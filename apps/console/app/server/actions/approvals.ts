@@ -16,7 +16,7 @@ import { type ApprovalView, viewOf } from "@/lib/approvals/read";
 import { ApprovalError } from "@/lib/approvals/refusal";
 import { auth } from "@/lib/auth";
 import { currentActor } from "@/lib/authz/guard";
-import { withActorScope } from "@/lib/db";
+import { withApprovalRecord } from "@/lib/approvals/events";
 import { afterApprovalDecided } from "@/lib/git/sync/on-decided";
 
 const decisionInput = z.object({
@@ -43,7 +43,8 @@ async function decide(input: z.output<typeof decisionInput>): Promise<ApprovalVi
 		throw refusalOf(new ApprovalError("not_a_person", "An approval is decided by a person signed in to the console."));
 	}
 	try {
-		const result = await withActorScope(actor, async (tx) => {
+		// The decision's Activity row is written once this transaction commits (#10688).
+		const result = await withApprovalRecord(actor, async (tx, outbox) => {
 			const decided = await decideApproval(
 				tx,
 				{ actor, sessionId: session.session.id, sessionCreatedAt: new Date(session.session.createdAt) },
@@ -54,6 +55,7 @@ async function decide(input: z.output<typeof decisionInput>): Promise<ApprovalVi
 					reason: input.reason,
 					fullReview: input.fullReview === true,
 				},
+				outbox,
 			);
 			// An expired or superseded approval is marked so in this transaction, which commits; the
 			// refusal is raised after it.
