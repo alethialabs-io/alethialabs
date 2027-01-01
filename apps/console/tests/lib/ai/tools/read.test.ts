@@ -395,6 +395,29 @@ describe("list_clusters", () => {
 					cluster_version: "1.30",
 					argocd_url: "https://argo",
 					status: "ready",
+					version: {
+						state: "read",
+						running: "1.31",
+						platformVersion: "eks.9",
+						designed: "1.30",
+						readAt: "2027-01-01T08:00:00Z",
+						drift: { status: "ahead", level: "minor" },
+						nodePools: [{ name: "workers", version: "1.30" }],
+						nodePoolsRead: 2,
+						nodePoolsUnread: null,
+						support: {
+							plan: "standard",
+							end: "2027-11-26",
+							standardEnd: "2027-11-26",
+							extendedEnd: null,
+							daysLeft: 329,
+							warning: "none",
+							source: "provider_api",
+							sourceUrl: "https://docs.aws.amazon.com/eks/latest/APIReference/API_DescribeClusterVersions.html",
+							asOf: null,
+						},
+						supportUnknown: null,
+					},
 				},
 				project_databases: [{ name: "db", engine: "postgres", endpoint: "e" }],
 				project_caches: [{ name: "ca", engine: "redis" }],
@@ -419,6 +442,16 @@ describe("list_clusters", () => {
 			{ name: "db", engine: "postgres", endpoint: "e" },
 		]);
 		expect(c.dns).toEqual({ domain: "ex.com", enabled: true });
+		// #10669: the version the cloud reported, beside the design's — never the design's as running.
+		expect(c).toMatchObject({
+			version_state: "read",
+			version_running: "1.31",
+			version_designed: "1.30",
+			version_drift: "ahead",
+			node_pools_differing: [{ name: "workers", version: "1.30" }],
+			support_end: "2027-11-26",
+			support_source: "provider_api",
+		});
 	});
 
 	it("nulls provider/cluster/dns and empties arrays when nested rows absent", async () => {
@@ -440,6 +473,8 @@ describe("list_clusters", () => {
 		expect(c.dns).toBeNull();
 		expect(c.databases).toEqual([]);
 		expect(c.caches).toEqual([]);
+		// No cluster row: nothing was read, and nothing is claimed.
+		expect(c).toMatchObject({ version_state: "not_read", version_running: null, version_designed: null });
 	});
 });
 

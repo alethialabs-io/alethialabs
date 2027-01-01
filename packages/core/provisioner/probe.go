@@ -18,6 +18,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/k8s"
 	"github.com/alethialabs-io/alethialabs/packages/core/sandbox"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
+	"github.com/alethialabs-io/alethialabs/packages/core/upgrade/readback"
 )
 
 // defaultProbeTimeout bounds a single cluster-alive check. A dead apiserver must
@@ -52,6 +53,12 @@ type ProbeDetail struct {
 	// cloud answered "not found", or the cluster's own cloud-managed API hostname no longer
 	// resolves — as opposed to "did not answer". See clusterGone for the exact markers.
 	Gone bool `json:"gone,omitempty"`
+	// VersionReadback is the Kubernetes version the cloud reports the cluster RUNS (#10669): the
+	// control plane, the node pools that differ, the end of support and drift against the applied
+	// version. A read that failed is recorded as state "not_read" with its reason, never omitted
+	// silently and never guessed. Nil only when no read was attempted (the cluster is gone). It
+	// carries versions, dates, pool names and messages: no token, kubeconfig or credential.
+	VersionReadback *readback.Result `json:"versionReadback,omitempty"`
 }
 
 // goneMarkers are the cloud API answers that say the cluster (or what holds it) does not exist.
@@ -169,6 +176,12 @@ type ProbeParams struct {
 	// (MintTalosKubeconfig, with its SSRF guard). Nil off the runner: a hetzner state carrying a
 	// talosconfig is then reported unreachable with the wiring error, never probed with the old cert.
 	TalosMint TalosconfigMinter
+	// VersionReadback carries the per-cloud keyless clients the version read-back uses (an EKS
+	// client on aws, an ARM token source on azure, a GCP token source on gcp). Runner-injected from
+	// the credentials it already activated for this job. On hetzner the probe fills Kubectl itself
+	// with the bounded kubectl it already uses. A missing client makes the read "not_read" with the
+	// reason; it never fails the probe.
+	VersionReadback readback.Clients
 	// Timeout bounds the reachability check (defaults to defaultProbeTimeout).
 	Timeout time.Duration
 	Stdout  io.Writer
@@ -262,21 +275,114 @@ func probeFromOutputs(ctx context.Context, params ProbeParams, provider cloud.Cl
 		reason := sanitizeProbeError(err.Error())
 		fmt.Fprintf(stderr, "Probe: cluster unreachable (kubeconfig unavailable): %s\n", reason)
 		if clusterGone(reason, endpoint) {
+			// The cluster is gone: there is no version to read, so none is attempted.
 			return &ProbeResult{
 				Reachable: false,
 				Message:   "cluster not found: the cloud reports it deleted",
 				Detail:    ProbeDetail{Endpoint: endpoint, Method: probeMethod, Error: reason, Gone: true},
 			}
 		}
+		// The cloud API may still answer even though no kubeconfig could be built, so the
+		// read-back is still attempted, without cluster API access.
+		wait := startVersionReadback(ctx, params, merged, false, timeout)
+		rb := wait()
+		logVersionReadback(stdout, rb)
 		return &ProbeResult{
 			Reachable: false,
 			Message:   "cluster unreachable: kubeconfig unavailable",
-			Detail:    ProbeDetail{Endpoint: endpoint, Method: probeMethod, Error: reason},
+			Detail:    ProbeDetail{Endpoint: endpoint, Method: probeMethod, Error: reason, VersionReadback: rb},
 		}
 	}
 
-	// 3. Bounded liveness dial of the API server.
-	return probeAPIServer(ctx, timeout, endpoint, stdout, stderr)
+	// 3. The version read-back runs BESIDE the liveness dial, not after it, so a version read from
+	//    the cloud API is recorded even when the API server does not answer, and the read adds no
+	//    time while the dial is slower than it.
+	wait := startVersionReadback(ctx, params, merged, true, timeout)
+
+	// 4. Bounded liveness dial of the API server.
+	res := probeAPIServer(ctx, timeout, endpoint, stdout, stderr)
+	res.Detail.VersionReadback = wait()
+	logVersionReadback(stdout, res.Detail.VersionReadback)
+	return res
+}
+
+// versionReadbackTimeout bounds the version read-back inside a probe (a variable only so a test can
+// shorten it; nothing else assigns it). The read has its own 45 s
+// bound (readback.Read); a probe must not wait that long for a best-effort field, so it is cut
+// shorter here. Because the read runs beside the liveness dial, a probe whose dial takes longer
+// than this pays nothing for it, and the worst case added to any probe is this bound.
+var versionReadbackTimeout = 20 * time.Second
+
+// readVersion is the read-back itself; a variable only so tests can drive a slow or panicking read.
+var readVersion = readback.Read
+
+// startVersionReadback starts the version read-back in the background and returns a function that
+// waits for it, for at most versionReadbackTimeout from the start. It never returns an error and
+// never returns nil: a read that is late or panics becomes a not_read Result with the reason.
+// kubeReady says the probe configured a kubeconfig; only then may the read use kubectl (hetzner).
+func startVersionReadback(ctx context.Context, params ProbeParams, merged map[string]interface{}, kubeReady bool, timeout time.Duration) func() *readback.Result {
+	clients := params.VersionReadback
+	if kubeReady && clients.Kubectl == nil {
+		clients.Kubectl = func(kctx context.Context, args ...string) (string, error) {
+			return runKubectlBounded(kctx, timeout, args...)
+		}
+	}
+	if !kubeReady {
+		clients.Kubectl = nil
+	}
+	target := readback.TargetFromConfig(params.Provider, params.ProjectConfig, merged)
+	rctx, cancel := context.WithTimeout(ctx, versionReadbackTimeout)
+	done := make(chan readback.Result, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				done <- versionNotRead(target, "the version read-back failed unexpectedly")
+			}
+		}()
+		done <- readVersion(rctx, target, clients)
+	}()
+	return func() *readback.Result {
+		defer cancel()
+		var r readback.Result
+		select {
+		case r = <-done:
+		case <-rctx.Done():
+			// Prefer a result that arrived at the same instant; otherwise stop waiting. The read
+			// goroutine sees the cancelled context and ends on its own; its result is dropped.
+			select {
+			case r = <-done:
+			default:
+				r = versionNotRead(target, fmt.Sprintf("the version read-back did not finish within %s", versionReadbackTimeout))
+			}
+		}
+		return &r
+	}
+}
+
+// versionNotRead is a not_read Result for a read the probe itself had to give up on.
+func versionNotRead(t readback.Target, reason string) readback.Result {
+	return readback.Result{
+		State:     readback.StateNotRead,
+		Provider:  t.Provider,
+		ReadAt:    time.Now().UTC().Format(time.RFC3339),
+		Designed:  t.Designed,
+		NodePools: []readback.NodePool{},
+		Drift:     readback.Drift{Status: readback.DriftUnknown},
+		Error:     reason,
+	}
+}
+
+// logVersionReadback writes one line about the read-back to the job log: the version read, or why
+// it was not read. It prints versions and the sanitized reason only.
+func logVersionReadback(stdout io.Writer, rb *readback.Result) {
+	if rb == nil {
+		return
+	}
+	if rb.State == readback.StateRead && rb.ControlPlane != nil {
+		fmt.Fprintf(stdout, "Version read-back: running %s (drift: %s).\n", rb.ControlPlane.Version, rb.Drift.Status)
+		return
+	}
+	fmt.Fprintf(stdout, "Version read-back: not read: %s\n", rb.Error)
 }
 
 // probeMethod names the liveness mechanism recorded on ProbeDetail.

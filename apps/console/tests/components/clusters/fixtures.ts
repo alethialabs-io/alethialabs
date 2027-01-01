@@ -5,6 +5,7 @@
 // drawer read. A test overrides what it is about.
 
 import type { ControlPlaneObservation } from "@/lib/clusters/observed-state";
+import type { ClusterVersionView } from "@/lib/clusters/version-readback";
 import type { ClusterListItem } from "@/lib/rpc/procedures/clusters";
 
 export const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -22,6 +23,40 @@ export const UNREACHABLE: ControlPlaneObservation = {
 	kind: "unreachable",
 	observedAt: SCANNED,
 	message: "dial tcp 10.0.0.1:443: i/o timeout",
+};
+
+/** A version no probe has read (#10669): the default, because it is what a new cluster shows. */
+export const NOT_READ: Extract<ClusterVersionView, { state: "not_read" }> = {
+	state: "not_read",
+	designed: null,
+	lastReadAt: null,
+	attemptedAt: null,
+	reason: "The version has not been read from the cloud yet.",
+};
+
+/** A version read back from EKS: 1.31 running where 1.30 was designed, support ending far off. */
+export const READ_AHEAD: Extract<ClusterVersionView, { state: "read" }> = {
+	state: "read",
+	running: "1.31",
+	platformVersion: "eks.9",
+	designed: "1.30",
+	readAt: "2027-01-01T08:00:00Z",
+	drift: { status: "ahead", level: "minor" },
+	nodePools: [],
+	nodePoolsRead: 2,
+	nodePoolsUnread: null,
+	support: {
+		plan: "standard",
+		end: "2027-11-26",
+		standardEnd: "2027-11-26",
+		extendedEnd: null,
+		daysLeft: 329,
+		warning: "none",
+		source: "provider_api",
+		sourceUrl: "https://docs.aws.amazon.com/eks/latest/APIReference/API_DescribeClusterVersions.html",
+		asOf: null,
+	},
+	supportUnknown: null,
 };
 
 /** What a test may override: top-level fields, and fields of the nested cluster. */
@@ -73,6 +108,7 @@ export function clusterItem(over: ClusterOverrides = {}): ClusterListItem {
 			status: "ACTIVE",
 			observation: REPORTED,
 			kubeconfig: { command: null, alternative: null, note: null },
+			version: NOT_READ,
 			...project_cluster,
 		},
 	};

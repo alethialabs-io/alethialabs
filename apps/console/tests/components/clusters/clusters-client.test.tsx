@@ -21,7 +21,7 @@ import type { GettingStartedState } from "@/app/server/actions/onboarding";
 import type { ProjectFirstRun } from "@/lib/onboarding/first-run";
 import type { ClusterListItem } from "@/lib/rpc/procedures/clusters";
 import type { FakeHandler } from "@/tests/helpers/fake-orpc";
-import { clusterItem } from "./fixtures";
+import { NOT_READ, READ_AHEAD, clusterItem } from "./fixtures";
 
 const h = vi.hoisted(() => ({
 	query: {} as Record<string, unknown>,
@@ -288,6 +288,15 @@ describe("ClustersClient — the table", () => {
 		h.query = { ...h.query, isLoading: false, data: page([cluster("c1", "production")]) };
 		renderList();
 		expect(screen.getByRole("link", { name: "shop" })).toHaveAttribute("href", "/acme/shop/architecture");
+	});
+
+	it("the Cloud cell leads with the truth: the version running, or the designed one named as designed (#10669)", () => {
+		const running = clusterItem({ project_cluster: { id: "c1", version: READ_AHEAD } });
+		const designed = clusterItem({ environment_stage: "staging", project_cluster: { id: "c2", version: { ...NOT_READ, designed: "1.35.6" } } });
+		h.query = { ...h.query, isLoading: false, data: page([running, designed]) };
+		renderList();
+		expect(screen.getByText("Kubernetes 1.31")).toBeInTheDocument();
+		expect(screen.getByText("Designed: Kubernetes 1.35.6 · not read yet")).toBeInTheDocument();
 	});
 
 	it("a failed last run is a link to that run", () => {
