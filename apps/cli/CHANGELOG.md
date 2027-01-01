@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.24.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.23.0...cli-v0.24.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** login never blocks an agent's shell; one confirmation for an agent's apply; agents docs match the code ([#10764](https://github.com/alethialabs-io/alethialabs/issues/10764)) ([1b72361](https://github.com/alethialabs-io/alethialabs/commit/1b723616e92a4186fa7d95318709b47c2d565dec))
+* **clusters:** the version shown is the version running ([#10792](https://github.com/alethialabs-io/alethialabs/issues/10792)) ([4686955](https://github.com/alethialabs-io/alethialabs/commit/46869556128d6c6ab11d8641fd2a090ef6b25b46))
+* **settings:** Settings › Agents to the approved 2026-12-31 design, and a read-only alethia agent policy ([#10753](https://github.com/alethialabs-io/alethialabs/issues/10753)) ([7b123b6](https://github.com/alethialabs-io/alethialabs/commit/7b123b6d8856cb242d79e3d160c2dc0fcf2f280b))
+
 ## [0.23.0](https://github.com/alethialabs-io/alethialabs/compare/cli-v0.22.1...cli-v0.23.0) (2026-12-31)
 
 
