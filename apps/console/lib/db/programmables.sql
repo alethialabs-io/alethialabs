@@ -4923,26 +4923,32 @@ BEGIN
       RAISE EXCEPTION '%: cluster % is not a cluster this environment can back up', TG_TABLE_NAME, NEW.cluster_id
         USING ERRCODE = 'check_violation';
     END IF;
-    IF TG_TABLE_NAME <> 'backup_policies' AND NEW.policy_id IS NOT NULL AND NOT EXISTS (
-         SELECT 1 FROM public.backup_policies p
-          WHERE p.id = NEW.policy_id AND p.environment_id = NEW.environment_id
-            AND p.resource_kind = NEW.resource_kind
-            AND p.database_id IS NOT DISTINCT FROM NEW.database_id
-            AND p.cluster_id IS NOT DISTINCT FROM NEW.cluster_id
-            AND p.volume_namespace IS NOT DISTINCT FROM NEW.volume_namespace
-            AND p.volume_claim IS NOT DISTINCT FROM NEW.volume_claim) THEN
-      RAISE EXCEPTION '%: policy % does not protect this resource', TG_TABLE_NAME, NEW.policy_id
-        USING ERRCODE = 'check_violation';
+    -- Nested, not ANDed: PL/pgSQL resolves every NEW field an expression names before it evaluates
+    -- any of it, and backup_policies has no policy_id.
+    IF TG_TABLE_NAME <> 'backup_policies' THEN
+      IF NEW.policy_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM public.backup_policies p
+            WHERE p.id = NEW.policy_id AND p.environment_id = NEW.environment_id
+              AND p.resource_kind = NEW.resource_kind
+              AND p.database_id IS NOT DISTINCT FROM NEW.database_id
+              AND p.cluster_id IS NOT DISTINCT FROM NEW.cluster_id
+              AND p.volume_namespace IS NOT DISTINCT FROM NEW.volume_namespace
+              AND p.volume_claim IS NOT DISTINCT FROM NEW.volume_claim) THEN
+        RAISE EXCEPTION '%: policy % does not protect this resource', TG_TABLE_NAME, NEW.policy_id
+          USING ERRCODE = 'check_violation';
+      END IF;
     END IF;
   END IF;
-  IF TG_TABLE_NAME = 'restore_runs' AND NEW.restored_database_id IS NOT NULL
-     AND (TG_OP = 'INSERT' OR NEW.restored_database_id IS DISTINCT FROM OLD.restored_database_id)
-     AND NOT EXISTS (SELECT 1 FROM public.project_databases d
-                      WHERE d.id = NEW.restored_database_id AND d.project_id = NEW.project_id
-                        AND d.environment_id = NEW.environment_id
-                        AND d.id IS DISTINCT FROM NEW.database_id) THEN
-    RAISE EXCEPTION 'restore_runs: database % is not a new database of environment %', NEW.restored_database_id, NEW.environment_id
-      USING ERRCODE = 'check_violation';
+  IF TG_TABLE_NAME = 'restore_runs' THEN
+    IF NEW.restored_database_id IS NOT NULL
+       AND (TG_OP = 'INSERT' OR NEW.restored_database_id IS DISTINCT FROM OLD.restored_database_id)
+       AND NOT EXISTS (SELECT 1 FROM public.project_databases d
+                        WHERE d.id = NEW.restored_database_id AND d.project_id = NEW.project_id
+                          AND d.environment_id = NEW.environment_id
+                          AND d.id IS DISTINCT FROM NEW.database_id) THEN
+      RAISE EXCEPTION 'restore_runs: database % is not a new database of environment %', NEW.restored_database_id, NEW.environment_id
+        USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   RETURN NEW;
 END;

@@ -285,9 +285,10 @@ const REF = "'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$'";
 /**
  * A cloud identity or storage location: an ARN, an Azure resource id, a Cloud SQL
  * `project:region:instance`, an `s3://bucket/prefix`. It refuses `@`, `?`, `=`, `%`, `&` and whitespace,
- * so a URL carrying a user, a password or a query string cannot be stored.
+ * so a URL carrying a user, a password or a query string cannot be stored. Bounded to 500 characters
+ * by `locationRef` (Postgres caps a regex repetition count at 255, so the bound is not in the pattern).
  */
-const LOCATION_REF = "'^[A-Za-z0-9/][A-Za-z0-9_.:/+-]{0,499}$'";
+const LOCATION_REF = "'^[A-Za-z0-9/][A-Za-z0-9_.:/+-]*$'";
 /** A sha256 digest, lower-case hex. */
 const SHA256 = "'^[0-9a-f]{64}$'";
 /** verify.KeyID: the first 8 bytes of sha256(public key), lower-case hex. */
@@ -322,6 +323,11 @@ function oneLine(name: string, column: string, max: number) {
 /** A CHECK that a text column is NULL or matches a pattern literal. */
 function matches(name: string, column: string, pattern: string) {
 	return check(name, sql.raw(`${column} IS NULL OR ${column} ~ ${pattern}`));
+}
+
+/** A CHECK that a text column is NULL or a location reference of at most 500 characters. */
+function locationRef(name: string, column: string) {
+	return check(name, sql.raw(`${column} IS NULL OR (char_length(${column}) <= 500 AND ${column} ~ ${LOCATION_REF})`));
 }
 
 /** A CHECK that, in the listed states, `condition` holds. */
@@ -477,7 +483,7 @@ export const backupPolicies = pgTable(
 		),
 		check("backup_policies_retention_days", sql`${t.retention_days} BETWEEN 1 AND 3650`),
 		check("backup_policies_pitr_window_days", sql`${t.pitr_window_days} IS NULL OR (${t.pitr_window_days} BETWEEN 1 AND 35 AND ${t.pitr_window_days} <= ${t.retention_days})`),
-		matches("backup_policies_storage_ref_format", "storage_ref", LOCATION_REF),
+		locationRef("backup_policies_storage_ref_format", "storage_ref"),
 		check("backup_policies_drill_interval_days", sql`${t.drill_interval_days} IS NULL OR ${t.drill_interval_days} BETWEEN 1 AND 366`),
 		// An active policy with drills on says when the next one is due; drills off name no due date.
 		check(
@@ -599,8 +605,8 @@ export const restoreRuns = pgTable(
 		check("restore_runs_window_pair", sql`(${t.window_earliest} IS NULL) = (${t.window_latest} IS NULL) AND (${t.window_earliest} IS NULL) = (${t.window_read_at} IS NULL)`),
 		matches("restore_runs_backup_ref", "backup_ref", REF),
 		matches("restore_runs_restored_name", "restored_name", DNS_LABEL),
-		matches("restore_runs_restored_ref", "restored_ref", LOCATION_REF),
-		matches("restore_runs_replaced_ref", "replaced_ref", LOCATION_REF),
+		locationRef("restore_runs_restored_ref", "restored_ref"),
+		locationRef("restore_runs_replaced_ref", "replaced_ref"),
 		matches("restore_runs_plan_digest", "plan_digest", SHA256),
 		matches("restore_runs_switch_plan_digest", "switch_plan_digest", SHA256),
 		check("restore_runs_restored_read_pair", sql`(${t.restored_ref} IS NULL) = (${t.restored_read_at} IS NULL)`),
@@ -748,10 +754,10 @@ export const restoreDrills = pgTable(
 		oneOf("restore_drills_state", "state", DRILL_STATES, false),
 		oneOf("restore_drills_signature_algorithm", "signature_algorithm", RECEIPT_SIGNATURE_ALGORITHMS, true),
 		check("restore_drills_scheduled_due", sql`${t.trigger_kind} <> 'scheduled' OR ${t.due_at} IS NOT NULL`),
-		check("restore_drills_scheduled_by_system", sql.raw(`trigger_kind <> 'scheduled' OR (actor_kind = 'system' AND actor_id = '${SYSTEM_ACTOR}')`)),
+		check("restore_drills_scheduled_by_system", sql.raw(`trigger_kind <> 'scheduled' OR (actor_kind = 'system' AND actor_id = '${SYSTEM_ACTOR}' AND via = 'schedule')`)),
 		matches("restore_drills_backup_ref", "backup_ref", REF),
 		matches("restore_drills_instance_name", "drill_instance_name", DNS_LABEL),
-		matches("restore_drills_instance_ref", "drill_instance_ref", LOCATION_REF),
+		locationRef("restore_drills_instance_ref", "drill_instance_ref"),
 		matches("restore_drills_receipt_ref", "receipt_ref", REF),
 		matches("restore_drills_receipt_digest", "receipt_digest", SHA256),
 		matches("restore_drills_signature_key_id", "signature_key_id", `'${SIGNATURE_KEY_ID_PATTERN}'`),

@@ -1,5 +1,5 @@
 {
-  "id": "e8a24855-e1cb-4711-b0e6-11418f0140d9",
+  "id": "cd28e87c-89fc-4c9b-a0fa-f02147ed4d9c",
   "prevId": "0a5b9a19-14c9-4c20-88d9-a235c971fd76",
   "version": "7",
   "dialect": "postgresql",
@@ -33887,7 +33887,7 @@
         },
         "backup_policies_storage_ref_format": {
           "name": "backup_policies_storage_ref_format",
-          "value": "storage_ref IS NULL OR storage_ref ~ '^[A-Za-z0-9/][A-Za-z0-9_.:/+-]{0,499}$'"
+          "value": "storage_ref IS NULL OR (char_length(storage_ref) <= 500 AND storage_ref ~ '^[A-Za-z0-9/][A-Za-z0-9_.:/+-]*$')"
         },
         "backup_policies_drill_interval_days": {
           "name": "backup_policies_drill_interval_days",
@@ -34511,7 +34511,7 @@
         },
         "restore_drills_scheduled_by_system": {
           "name": "restore_drills_scheduled_by_system",
-          "value": "trigger_kind <> 'scheduled' OR (actor_kind = 'system' AND actor_id = '00000000-0000-0000-0000-000000000001')"
+          "value": "trigger_kind <> 'scheduled' OR (actor_kind = 'system' AND actor_id = '00000000-0000-0000-0000-000000000001' AND via = 'schedule')"
         },
         "restore_drills_backup_ref": {
           "name": "restore_drills_backup_ref",
@@ -34523,7 +34523,7 @@
         },
         "restore_drills_instance_ref": {
           "name": "restore_drills_instance_ref",
-          "value": "drill_instance_ref IS NULL OR drill_instance_ref ~ '^[A-Za-z0-9/][A-Za-z0-9_.:/+-]{0,499}$'"
+          "value": "drill_instance_ref IS NULL OR (char_length(drill_instance_ref) <= 500 AND drill_instance_ref ~ '^[A-Za-z0-9/][A-Za-z0-9_.:/+-]*$')"
         },
         "restore_drills_receipt_ref": {
           "name": "restore_drills_receipt_ref",
@@ -35394,11 +35394,11 @@
         },
         "restore_runs_restored_ref": {
           "name": "restore_runs_restored_ref",
-          "value": "restored_ref IS NULL OR restored_ref ~ '^[A-Za-z0-9/][A-Za-z0-9_.:/+-]{0,499}$'"
+          "value": "restored_ref IS NULL OR (char_length(restored_ref) <= 500 AND restored_ref ~ '^[A-Za-z0-9/][A-Za-z0-9_.:/+-]*$')"
         },
         "restore_runs_replaced_ref": {
           "name": "restore_runs_replaced_ref",
-          "value": "replaced_ref IS NULL OR replaced_ref ~ '^[A-Za-z0-9/][A-Za-z0-9_.:/+-]{0,499}$'"
+          "value": "replaced_ref IS NULL OR (char_length(replaced_ref) <= 500 AND replaced_ref ~ '^[A-Za-z0-9/][A-Za-z0-9_.:/+-]*$')"
         },
         "restore_runs_plan_digest": {
           "name": "restore_runs_plan_digest",
