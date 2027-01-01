@@ -102,12 +102,15 @@ export const serviceWorkloadType = pgEnum("service_workload_type", [
 // normalized service_bindings table). `kind` is the bound resource's kind; `facet` is which
 // connection facet an env var receives (endpoint/port are non-secret templated values; the rest
 // inject keylessly via ESO). SSOT for both the TS interfaces (types/jsonb.types.ts) and the Go
-// runner's ServiceBindingTarget.Kind / ServiceBindingInjection.From (enums_gen.go).
+// runner's ServiceBindingTarget.Kind / ServiceBindingInjection.From (enums_gen.go). `bucket` is
+// stored like the rest, but whether a design may bind one is the design contract's call
+// (DESIGN_CONTRACT_BINDING_TARGETS in lib/validations/design-contract.ts), not this list's.
 export const serviceBindingKind = pgEnum("service_binding_kind", [
 	"database",
 	"cache",
 	"queue",
 	"secret",
+	"bucket",
 ]);
 export const serviceBindingFacet = pgEnum("service_binding_facet", [
 	"endpoint",

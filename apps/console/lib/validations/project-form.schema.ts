@@ -29,6 +29,7 @@ import {
 	environmentLifecycle,
 	environmentStage,
 	placementMode,
+	serviceBindingKind,
 	projectCaches,
 	projectCluster,
 	projectContainerRegistries,
@@ -317,10 +318,12 @@ const serviceProbeSchema = z.object({
 // credential facets (→ ExternalSecret secretKeyRef); the runner resolves them at deploy time.
 export const serviceBindingSchema = z.object({
 	target: z.object({
-		// A target kind the design contract declares but has not offered (`bucket`) is refused with
-		// its reason rather than zod's bare "invalid option"; the parsed type is unchanged.
-		kind: z.enum(["database", "cache", "queue", "secret"], {
-			error: (issue) => bindingTargetGateReason(issue.input) ?? undefined,
+		// The kinds are the stored enum's (service_binding_kind), so a new kind cannot break the
+		// editor's types. A kind the design contract declares but has not offered yet (`bucket`) is
+		// refused with the contract's reason, and accepted the moment the contract offers it.
+		kind: z.enum(serviceBindingKind.enumValues).superRefine((kind, ctx) => {
+			const reason = bindingTargetGateReason(kind);
+			if (reason) ctx.addIssue({ code: "custom", message: reason });
 		}),
 		name: z.string().min(1, "Binding target is required"),
 		// BYO-IaC target only: its Terraform address + the customer module's output names the

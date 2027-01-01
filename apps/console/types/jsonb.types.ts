@@ -250,7 +250,7 @@ export interface ServiceAutoscale {
 
 /** The kind of backing resource a service can bind to (referenced together with its name — the
  * config join key every component shares). */
-// ServiceBindingKind (database|cache|queue|secret) and ServiceBindingFacet
+// ServiceBindingKind (database|cache|queue|secret|bucket) and ServiceBindingFacet
 // (endpoint/port non-secret templated; username/password/connection_string keyless via ESO) are
 // the `service_binding_kind` / `service_binding_facet` pgEnums (imported + re-exported above).
 

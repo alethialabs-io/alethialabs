@@ -66,6 +66,10 @@ const DEFAULT_INJECTIONS: Record<ServiceBindingKind, ServiceBindingInjection[]> 
 	// No scanner signal maps to a secret binding today (secrets are user-declared), but
 	// the kind stays mapped so a future signal (or an AI-inferred need) has defaults.
 	secret: [{ env: "SECRET_VALUE", from: "password" }],
+	// A bucket's only facet is its endpoint (the design contract's `bucket` entry): access is the
+	// service's own cloud identity. No scanner signal maps here yet (object-storage stays absent
+	// from SIGNAL_TO_KIND), so nothing suggests a bucket binding today.
+	bucket: [{ env: "BUCKET_NAME", from: "endpoint" }],
 };
 
 /** Scanner signal → the bindable kind it suggests. Signals whose backing resource has no
