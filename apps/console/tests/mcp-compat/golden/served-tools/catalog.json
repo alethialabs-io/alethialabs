@@ -7,11 +7,18 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "properties": {
       "provider": {
-        "description": "A cloud slug as it appears in the service list, for example hetzner.",
+        "description": "The cloud whose regions, instance types, versions and engines to add.",
         "type": "string",
-        "minLength": 1
+        "enum": [
+          "aws",
+          "gcp",
+          "azure",
+          "hetzner",
+          "alibaba"
+        ]
       }
-    }
+    },
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Browse the service catalog",

@@ -58,7 +58,8 @@ import type { Actor } from "@/lib/authz/types";
 
 const ACTOR: Actor = { userId: "11111111-1111-4111-8111-111111111111", orgId: "22222222-2222-4222-8222-222222222222", credential: "session" };
 const CTX = { actor: ACTOR, appOrigin: "https://console.example" };
-const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null };
+/** An organization that uses SSO or SCIM, whose default list carries the access tools (A-20). */
+const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null, identityGovernance: true };
 const GROUP = "33333333-3333-4333-8333-333333333333";
 const TEAM = "44444444-4444-4444-8444-444444444444";
 const USER = "55555555-5555-4555-8555-555555555555";

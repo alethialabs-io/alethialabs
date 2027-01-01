@@ -12,6 +12,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn() }));
 vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/jobs", () => ({ readPlanResult: vi.fn() }));
+vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 vi.mock("@/lib/approvals/binding", () => ({ appliedState: vi.fn() }));
 vi.mock("@/lib/plan/parse-plan", () => ({ parsePlanJSON: vi.fn() }));
 

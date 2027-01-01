@@ -11,8 +11,8 @@ Two tool surfaces are described here, and they are at different stages:
   or changes account data calls an existing PDP-gated server action or procedure, so the agent is
   bounded by the actor's grants and there is no second authority model. The catalog lookups and the
   documentation search touch no account data.
-- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 48 tools an outside agent
-  is offered over the remote MCP server: 28 core tools and the 20 of the `access` group. All 48 have
+- **The external tool contract** (`lib/ai/mcp/surface.ts`) declares the 49 tools an outside agent
+  is offered over the remote MCP server: 29 core tools and the 20 of the `access` group. All 49 have
   a handler and are served under their own names; each core read answers through the in-app tools
   it stands for. The public reference (`apps/docs/content/docs/agents/tools.mdx` and the tool pages it links) is checked against
   the contract by `tests/lib/ai/mcp/docs-reference.test.ts`.
@@ -48,9 +48,12 @@ schema, answering structured content and the same JSON as text. Their handlers l
   the board's writer (`lib/git/change-pr/request.ts`), marked as opened over MCP; it needs no key,
   because the writer keys its render on the staged state.
 - **Operations** (`lib/ai/mcp/handlers.ts`): `scan_repo`, `plan`, `request_apply`,
-  `request_destroy`, `request_release`, `request_project_delete`, `wait_for_job`, `get_job_logs`, `cancel_job`, `send_feedback`. A repeated
+  `request_destroy`, `request_release`, `request_project_delete`, `wait_for_job`, `get_job_logs`, `cancel_job`, `send_feedback`,
+  `list_more_tools`. A repeated
   `scan_repo` key returns the first scan's job. `send_feedback` emails the team inbox on the hosted
-  service and answers `received: false` on a self-managed deployment.
+  service and answers `received: false` on a self-managed deployment. `list_more_tools` names the tools
+  a connection can call that its list leaves out: with no `?features=`, the list is the default list of
+  30 or fewer, and every tool the token's scopes allow is still served by name.
 
 The in-app read tools are no longer listed under their in-app names.
 
@@ -119,7 +122,7 @@ annotations, the scope a token must carry, and its `?features=` group. The table
 by `renderToolTable()` in that file; `tests/lib/ai/mcp/surface.test.ts` fails if this copy differs,
 so change the contract and paste the new rendering rather than editing rows here.
 
-The table holds the 28 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
+The table holds the 29 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
 out: its tools are declared by the feature modules under `lib/ai/mcp/identity/`, each documented on
 its feature's CLI reference page, and `lib/ai/mcp/identity/contract.ts` states the rule they follow —
 a read needs `read`; a write needs `apply` and only records a change request a person approves; no
@@ -137,6 +140,7 @@ secret crosses in either direction; enrolling a second factor is console-only.
 | `compare_providers` | Compare cloud costs | read | read | scan | T/F/T/F | `compare_providers` |
 | `get_usage` | Read usage and billing | read | read | usage | T/F/T/F | `get_org_usage`, `get_ai_usage`, `get_billing_summary` |
 | `search_docs` | Search the documentation | read | read | docs | T/F/T/F | `search_docs` |
+| `list_more_tools` | List more tools | — | meta | docs | T/F/T/F | — |
 | `validate_design` | Validate a design | read | read | design | T/F/T/F | — |
 | `apply_design_patch` | Change a design | design | write | design | F/T/T/F | — |
 | `create_project` | Create a project | design | write | design | F/F/T/F | — |

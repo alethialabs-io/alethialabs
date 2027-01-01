@@ -17,7 +17,8 @@
     },
     "required": [
       "kind"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Read usage and billing",

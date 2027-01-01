@@ -74,12 +74,14 @@
             "exclusiveMinimum": 0,
             "maximum": 50
           }
-        }
+        },
+        "additionalProperties": false
       }
     },
     "required": [
       "kind"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "List resources",
