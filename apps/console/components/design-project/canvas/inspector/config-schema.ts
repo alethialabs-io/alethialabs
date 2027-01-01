@@ -432,6 +432,14 @@ export function contractFieldGate<C = AnyConfig>(
 	};
 }
 
+/**
+ * Whether a service of this type keeps running (a deployment, or no type yet). Replicas and the health
+ * check apply only then: a job or cron job renders neither (packages/core/manifests/workloads.go).
+ */
+function serviceKeepsRunning(type: string | null | undefined): boolean {
+	return type !== "job" && type !== "cronjob";
+}
+
 const CAPACITY_MODE_DESC: Record<string, string> = {
 	on_demand: "Pay per request; scales automatically to traffic.",
 	provisioned: "Fixed throughput; cheaper at steady, predictable load.",
@@ -789,7 +797,15 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 				title: "Runtime",
 				defaultOpen: true,
 				fields: [
-					{ key: "replicas", type: "number", label: "Replicas", min: 1, max: 5 },
+					{
+						key: "replicas",
+						type: "number",
+						label: "Replicas",
+						min: 1,
+						max: 5,
+						// A job's pod count is not a replica count: the renderer ignores it (#10681).
+						visibleWhen: (c) => serviceKeepsRunning(c.type),
+					},
 					{
 						key: "requests_cpu",
 						type: "text",
@@ -869,6 +885,9 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						type: "switch",
 						label: "Health check",
 						description: "Gate rollout on a readiness probe.",
+						// A job's pod is never probed (manifests/workloads.go renders no probe on it), so the
+						// health check is not offered there. A stored probe is kept, not cleared.
+						visibleWhen: (c) => serviceKeepsRunning(c.type),
 						get: (c) => c.probe != null,
 						set: (v, c) => ({
 							probe: v ? (c.probe ?? { type: "http", port: 8080 }) : null,
@@ -878,7 +897,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						key: "probe_type",
 						type: "radio-card",
 						label: "Probe type",
-						visibleWhen: (c) => c.probe != null,
+						visibleWhen: (c) => serviceKeepsRunning(c.type) && c.probe != null,
 						get: (c) => c.probe?.type ?? "http",
 						set: (v, c) => ({
 							probe: {
@@ -898,7 +917,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						label: "Path",
 						mono: true,
 						placeholder: "/healthz",
-						visibleWhen: (c) => c.probe?.type === "http",
+						visibleWhen: (c) => serviceKeepsRunning(c.type) && c.probe?.type === "http",
 						get: (c) => c.probe?.path ?? "",
 						set: (v, c) => ({
 							probe: {
@@ -915,7 +934,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						min: 1,
 						max: 65535,
 						placeholder: "8080",
-						visibleWhen: (c) => c.probe != null,
+						visibleWhen: (c) => serviceKeepsRunning(c.type) && c.probe != null,
 						get: (c) => c.probe?.port ?? null,
 						set: (v, c) => ({
 							probe: {
