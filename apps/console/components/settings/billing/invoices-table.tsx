@@ -9,8 +9,10 @@
 // over its keyset list, and the preview over the five rows it holds; neither pages in the browser.
 // The PDF/download hrefs are built from the org slug (route segment `[org]`).
 //
-// A row whose фактура is not issued yet says "Being issued" in place of its number and offers no
-// download (EA-7c, #7341): Stripe's hosted invoice and Stripe's PDF are never the customer's
+// The Invoice column says what the row's document is (`InvoiceInfo.document`): the фактура's number
+// once issued; "Being issued" only while one is actually on its way (EA-7c, #7341); "No document" for
+// a paid row none will come for; "Not paid" for the failed charge Stripe still holds open. Only an
+// issued row offers a download: Stripe's hosted invoice and Stripe's PDF are never the customer's
 // invoice, so there is nothing to link to until ours exists.
 
 import type { ColumnDef } from "@tanstack/react-table";
@@ -38,6 +40,13 @@ const INVOICE_STATUS_TIER: Record<InvoiceInfo["status"], StatusTier> = {
 	refunded: "pending",
 	void: "failed",
 };
+
+/** The Invoice column's words for a row with no number to show, by its document state. */
+const DOCUMENT_LABEL = {
+	being_issued: "beingIssued",
+	none: "noDocument",
+	unpaid: "unpaid",
+} as const satisfies Record<Exclude<InvoiceInfo["document"], "issued">, string>;
 
 /** A grayscale status pill for an invoice, labelled in the interface language. */
 export function InvoiceStatusBadge({ status }: { status: InvoiceInfo["status"] }) {
@@ -112,12 +121,12 @@ export function useInvoiceColumns(onPreview: (row: InvoiceInfo) => void): Column
 				accessorKey: "number",
 				header: t("colInvoice"),
 				cell: ({ row }) =>
-					row.original.facturaIssued ? (
+					row.original.document === "issued" ? (
 						<span className="font-mono text-xs text-foreground">
 							{row.original.number ?? "—"}
 						</span>
 					) : (
-						<span className="text-xs text-muted-foreground">{t("beingIssued")}</span>
+						<span className="text-xs text-muted-foreground">{t(DOCUMENT_LABEL[row.original.document])}</span>
 					),
 			},
 			{
@@ -179,7 +188,7 @@ export function useInvoiceColumns(onPreview: (row: InvoiceInfo) => void): Column
 							<Eye size={12} />
 							{t("preview")}
 						</button>
-						{row.original.facturaIssued && (
+						{row.original.document === "issued" && (
 							<a
 								className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
 								href={invoicePdfHref(org, row.original.id, true)}

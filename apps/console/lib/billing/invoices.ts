@@ -29,6 +29,7 @@ import { scheduleShadowExperiment } from "@/lib/billing/shadow/schedule";
 import { type InvoiceDisplayStatus, isLocalInvoiceStatus } from "@/lib/billing/invoice-status";
 import { getServiceDb } from "@/lib/db";
 import { type Invoice, invoice } from "@/lib/db/schema";
+import { ownInvoiceScope } from "@/lib/billing/invoice-scope";
 import type { InvoiceStatus } from "@/lib/db/schema/enums";
 
 /** The Stripe customer id off an invoice (string ref or expanded object), or null. */
@@ -229,7 +230,7 @@ export async function listOrgInvoices(
 	orgId: string,
 	filters: InvoiceListFilters = {},
 ): Promise<Invoice[]> {
-	const where = [eq(invoice.organizationId, orgId)];
+	const where = [ownInvoiceScope(orgId)];
 	if (filters.status?.length) {
 		const stored = filters.status.filter(isLocalInvoiceStatus);
 		if (stored.length === 0) return [];
@@ -253,7 +254,7 @@ export async function getOrgInvoice(
 	const [row] = await getServiceDb()
 		.select()
 		.from(invoice)
-		.where(and(eq(invoice.id, id), eq(invoice.organizationId, orgId)))
+		.where(and(eq(invoice.id, id), ownInvoiceScope(orgId)))
 		.limit(1);
 	return row ?? null;
 }

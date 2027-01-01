@@ -44,6 +44,8 @@ export const reads = {
 	giftCredits: read(),
 	enterprise: read(),
 	salesOpen: read(),
+	passAllowance: read(),
+	passes: read(),
 };
 
 /** Puts every read back to "never answers" (the pending state). */
@@ -55,6 +57,9 @@ export function resetReads(): void {
 	// An organization with no gifts unless a test says otherwise (#8004).
 	reads.giftCredits.mockImplementation(async () => ({ credits: [], nextBefore: null }));
 	reads.salesOpen.mockImplementation(async () => ({ open: true, currency: "usd", currencyLocked: false }));
+	// No guest-pass allowance unless a test says otherwise: an organization that does not pay.
+	reads.passAllowance.mockImplementation(async () => ({ eligible: false, plan: "community", month: "2026-11", allowance: 0, issued: 0, remaining: 0 }));
+	reads.passes.mockImplementation(async () => ({ passes: [], nextBefore: null }));
 }
 
 /** The fake transport: the router's shape, each procedure answering from `reads`. */
@@ -71,11 +76,12 @@ const fakeClient = {
 		// The Enterprise parts (#8255): never answers unless a test says, so the page is the plain one.
 		enterprise: (input: unknown) => reads.enterprise(input),
 	},
-	// Gifted plan time and guest passes (#8004): an organization with no gifts and no allowance.
+	// Gifted plan time and guest passes (#8004): an organization with no gifts and no allowance
+	// unless a test says otherwise (`resetReads`).
 	gifts: {
 		credits: (input: unknown) => reads.giftCredits(input),
-		passAllowance: async () => ({ eligible: false, plan: "community", month: "2026-11", allowance: 0, issued: 0, remaining: 0 }),
-		passes: async () => ({ passes: [], nextBefore: null }),
+		passAllowance: (input: unknown) => reads.passAllowance(input),
+		passes: (input: unknown) => reads.passes(input),
 	},
 	usage: {
 		org: (input: unknown) => reads.org(input),

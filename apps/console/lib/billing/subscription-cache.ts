@@ -39,9 +39,10 @@ export function readSubscription(subscriptionId: string, eventAt: Date | null): 
 	const hit = subscriptionReads.get(key);
 	if (hit && now - hit.at < SUBSCRIPTION_CACHE_TTL_MS) return hit.read;
 	// `currency_options` so the summary can read the unit amount in the currency the subscription
-	// BILLS in, not the price's base currency (lib/billing/subscription-price.ts).
+	// BILLS in, not the price's base currency (lib/billing/subscription-price.ts); `latest_invoice` so a
+	// past-due card can say which charge failed and when Stripe tries again (`failedChargeOf`).
 	const read = getStripe().subscriptions.retrieve(subscriptionId, {
-		expand: ["items.data.price.currency_options"],
+		expand: ["items.data.price.currency_options", "latest_invoice"],
 	});
 	subscriptionReads.set(key, { at: now, read });
 	// A failed read is never served from the cache.

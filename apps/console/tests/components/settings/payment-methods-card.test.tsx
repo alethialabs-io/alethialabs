@@ -35,6 +35,7 @@ vi.mock("@/components/billing/stripe-elements", () => ({
 vi.mock("@/components/billing/payment-form", () => ({ PaymentForm: () => null }));
 
 import {
+	backupLabelArgs,
 	PaymentMethodsCard,
 	readSetupReturn,
 } from "@/components/settings/billing/payment-methods-card";
@@ -142,8 +143,10 @@ describe("PaymentMethodsCard — remove", () => {
 		reads.paymentMethods.mockResolvedValue([card({ id: "pm_default", isDefault: true }), card()]);
 		removeCard.mockResolvedValue({ ok: true, data: { ok: true } });
 		renderWithReads(<PaymentMethodsCard />);
-		const buttons = await screen.findAllByRole("button", { name: "Remove" });
-		fireEvent.click(buttons[1]);
+		// The row's ⋯ menu (org-settings design 2026-12-31): the second card's "Remove card".
+		const menus = await screen.findAllByRole("button", { name: "Card actions: Visa •••• 4242" });
+		fireEvent.click(menus[1]);
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Remove card" }));
 		expect(removeCard).not.toHaveBeenCalled();
 		fireEvent.click(await screen.findByRole("button", { name: "Remove card" }));
 		await waitFor(() => expect(removeCard).toHaveBeenCalledWith({ pmId: "pm_1" }));
@@ -157,11 +160,65 @@ describe("PaymentMethodsCard — remove", () => {
 			error: { kind: "conflict", message: "This card pays the current invoice." },
 		});
 		renderWithReads(<PaymentMethodsCard />);
-		fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Card actions: Visa •••• 4242" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Remove card" }));
 		fireEvent.click(await screen.findByRole("button", { name: "Remove card" }));
 		await waitFor(() =>
 			expect(toast.error).toHaveBeenCalledWith("This card pays the current invoice."),
 		);
 		expect(screen.getByRole("button", { name: "Remove card" })).toBeInTheDocument();
+	});
+});
+
+// Org-settings design 2026-12-31, billing Δ5 and Δ11.
+describe("PaymentMethodsCard — labels and the trial", () => {
+	it("a single backup reads Backup; the rank shows only once there are two or more", async () => {
+		reads.paymentMethods.mockResolvedValue([card({ id: "pm_d", isDefault: true }), card({ id: "pm_b", backupRank: 0 })]);
+		renderWithReads(<PaymentMethodsCard />);
+		expect(await screen.findByText("Backup")).toBeInTheDocument();
+		expect(screen.queryByText("Backup 1")).toBeNull();
+		expect(backupLabelArgs(0, 1)).toEqual({ key: "backupSingle" });
+		expect(backupLabelArgs(1, 2)).toEqual({ key: "backup", rank: 2 });
+	});
+
+	it("a trial with no card says the date a card is needed by, with one Add control", async () => {
+		renderWithReads(<PaymentMethodsCard trialEndsAt="2027-02-01T00:00:00.000Z" />);
+		expect(await screen.findByText("No card yet")).toBeInTheDocument();
+		// No gap before the full stop: the date is the sentence's own text.
+		expect(screen.getByText("Add one before 1 Feb 2027 to keep Pro.")).toBeInTheDocument();
+		expect(screen.getAllByRole("button", { name: "Add payment method" })).toHaveLength(1);
+		expect(screen.queryByText(/No saved cards/)).toBeNull();
+	});
+
+	it("an org that is not trialing keeps the plain empty line", async () => {
+		renderWithReads(<PaymentMethodsCard />);
+		expect(await screen.findByText(/No saved cards/)).toBeInTheDocument();
+		expect(screen.queryByText("No card yet")).toBeNull();
+	});
+});
+
+describe("PaymentMethodsCard — rows (org-settings design 2026-12-31)", () => {
+	it("every card is labelled: Default, Backup, or Saved", async () => {
+		reads.paymentMethods.mockResolvedValue([
+			card({ id: "pm_d", isDefault: true }),
+			card({ id: "pm_b", brand: "mastercard", last4: "4444", backupRank: 0 }),
+			card({ id: "pm_s", brand: "amex", last4: "0005" }),
+		]);
+		renderWithReads(<PaymentMethodsCard />);
+		expect(await screen.findByText("Default")).toBeInTheDocument();
+		expect(screen.getByText("Backup")).toBeInTheDocument();
+		expect(screen.getByText("Saved")).toBeInTheDocument();
+		// No inline text actions: each row's actions are in its menu.
+		expect(screen.queryByRole("button", { name: "Set default" })).toBeNull();
+		expect(screen.getAllByTestId("payment-method-row")).toHaveLength(3);
+	});
+
+	it("the default card's menu offers only Remove card", async () => {
+		reads.paymentMethods.mockResolvedValue([card({ id: "pm_d", isDefault: true })]);
+		renderWithReads(<PaymentMethodsCard />);
+		fireEvent.click(await screen.findByRole("button", { name: "Card actions: Visa •••• 4242" }));
+		expect(await screen.findByRole("menuitem", { name: "Remove card" })).toBeInTheDocument();
+		expect(screen.queryByRole("menuitem", { name: "Set default" })).toBeNull();
+		expect(screen.queryByRole("menuitem", { name: "Make backup" })).toBeNull();
 	});
 });

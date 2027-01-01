@@ -52,6 +52,7 @@ function invoice(n: number): InvoiceInfo {
 		periodEnd: null,
 		description: null,
 		facturaIssued: true,
+		document: "issued",
 	};
 }
 

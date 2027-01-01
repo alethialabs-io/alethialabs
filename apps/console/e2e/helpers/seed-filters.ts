@@ -36,7 +36,10 @@
 
 // Invoices are NOT a Stripe object here: the billing UI reads `invoice`, the local mirror the Stripe
 // webhook writes (`lib/db/schema/invoices.ts`), so a plain insert reaches the page. This header said
-// otherwise until #5045, and the page stayed unmeasured on the strength of the sentence.
+// otherwise until #5045, and the page stayed unmeasured on the strength of the sentence. The page
+// shows only invoices billed to the organization's own Stripe customer (`ownInvoiceScope`), so the
+// pair carries that customer — and, for an organization that has none yet, one is set for the run
+// and taken away again by `cleanFilterFixtures()`.
 //
 // EVERY ROW IS REMOVED AGAIN. The spec shares an organisation with `inert.spec.ts` (R8), which runs
 // after it in the same `audit-interaction` project and counts the controls each list renders; rows
@@ -61,6 +64,8 @@ export interface FilterFixtures {
 	grantIds: string[];
 	ssoProviderIds: string[];
 	invoiceIds: string[];
+	/** What the seed did to `organization_billing` to give the org a Stripe customer, undone on clean. */
+	billingCustomer: { orgId: string; undo: "none" | "delete-row" | "null-customer" } | null;
 	serviceTokenIds: string[];
 	approvalIds: string[];
 	/** The clusters under management (the production one first), for `/[org]/~/clusters/[cluster]`. */
@@ -119,6 +124,7 @@ export async function seedFilterFixtures(owner: Owner): Promise<FilterFixtures> 
 		grantIds: [],
 		ssoProviderIds: [],
 		invoiceIds: [],
+		billingCustomer: null,
 		serviceTokenIds: [],
 		approvalIds: [],
 		clusterIds: [],
@@ -323,12 +329,14 @@ async function seedRows(owner: Owner, stamp: number, written: FilterFixtures): P
 
 	// Invoices (`/[org]/~/settings/billing/invoices`): differ on STATUS. Paid now, so the default
 	// "All time" window holds both.
+	const customer = await ensureBillingCustomer(owner.orgId, stamp, written);
 	/** Insert one mirrored invoice in the given status. */
 	const invoice = async (suffix: string, status: "paid" | "refunded") => {
 		const [row] = await sql<{ id: string }[]>`
 			insert into invoice ${sql({
 				organization_id: owner.orgId,
 				stripe_invoice_id: `in_e2e_filters_${suffix}_${stamp}`,
+				stripe_customer_id: customer,
 				number: `E2E-FILTERS-${suffix.toUpperCase()}`,
 				status,
 				amount_total: 1200,
@@ -445,6 +453,29 @@ async function seedRows(owner: Owner, stamp: number, written: FilterFixtures): P
 }
 
 /**
+ * The org's own Stripe customer id, the one its invoice list is scoped to. An org without one gets
+ * a fixture id for the run; `written.billingCustomer` records how to take it away again.
+ */
+async function ensureBillingCustomer(orgId: string, stamp: number, written: FilterFixtures): Promise<string> {
+	const sql = db();
+	const [row] = await sql<{ stripe_customer_id: string | null }[]>`
+		select stripe_customer_id from organization_billing where organization_id = ${orgId}`;
+	if (row?.stripe_customer_id) {
+		written.billingCustomer = { orgId, undo: "none" };
+		return row.stripe_customer_id;
+	}
+	const customer = `cus_e2e_filters_${stamp}`;
+	if (row) {
+		await sql`update organization_billing set stripe_customer_id = ${customer} where organization_id = ${orgId}`;
+		written.billingCustomer = { orgId, undo: "null-customer" };
+	} else {
+		await sql`insert into organization_billing ${sql({ organization_id: orgId, stripe_customer_id: customer })}`;
+		written.billingCustomer = { orgId, undo: "delete-row" };
+	}
+	return customer;
+}
+
+/**
  * Delete exactly the rows one `seedFilterFixtures()` call wrote — never "everything in the org",
  * which would take the fixtures `inert.spec.ts` and `destructive.spec.ts` seed with it.
  *
@@ -464,6 +495,11 @@ export async function cleanFilterFixtures(f: FilterFixtures): Promise<void> {
 			await tx`delete from invoice_status_event where invoice_id in ${tx(f.invoiceIds)}`;
 			await tx`delete from invoice where id in ${tx(f.invoiceIds)}`;
 		});
+	}
+	if (f.billingCustomer?.undo === "null-customer") {
+		await sql`update organization_billing set stripe_customer_id = null where organization_id = ${f.billingCustomer.orgId}`;
+	} else if (f.billingCustomer?.undo === "delete-row") {
+		await sql`delete from organization_billing where organization_id = ${f.billingCustomer.orgId}`;
 	}
 	if (f.ssoProviderIds.length > 0) await sql`delete from sso_provider where id in ${sql(f.ssoProviderIds)}`;
 	if (f.grantIds.length > 0) await sql`delete from grants where id in ${sql(f.grantIds)}`;

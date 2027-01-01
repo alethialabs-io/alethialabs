@@ -6,9 +6,10 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import {
 	DEFAULT_INVOICE_FILTERS,
+	invoicesTabOf,
 	normalizeInvoiceQuery,
 } from "@/components/settings/billing/invoices-filters";
-import { InvoicesPanel } from "@/components/settings/billing/invoices-panel";
+import { InvoicesTabs } from "@/components/settings/billing/invoices-tabs";
 import { getQueryClient } from "@/lib/query/client";
 import { globalHref } from "@/lib/routing";
 import { filterStateFromUrl, paramReader } from "@/lib/query/filter-url-codec";
@@ -23,13 +24,16 @@ export async function generateMetadata() {
 }
 
 /**
- * Invoices — the dedicated, filterable history of the org's paid invoices (#6127, ADR 0005 D1).
+ * Invoices — the dedicated, filterable history of the org's paid invoices (#6127, ADR 0005 D1), and
+ * since the org-settings design of 2026-12-31 (billing Δ7) its Payments tab: every charge, failed and
+ * refunded ones included, which used to be the Billing page's Transaction history.
  *
- * Prefetches the first PAGE of the two walks the panel reads on first paint, in-process through the
- * read router, under the same infinite keys `useKeysetList` builds (#7493): the unfiltered walk (the
- * rows before the URL's filters are read into the store) and the URL's FILTERED walk — built by the
- * same codec and the same normaliser the panel uses, so both keys are the browser's. Each first
- * page carries the status facets. `loading.tsx` covers the prefetch window.
+ * Prefetches the first PAGE of what the address's tab reads on first paint, in-process through the
+ * read router, under the same infinite keys `useKeysetList` builds (#7493). Invoices: the unfiltered
+ * walk (the rows before the URL's filters are read into the store) and the URL's FILTERED walk —
+ * built by the same codec and the same normaliser the panel uses, so both keys are the browser's;
+ * each first page carries the status facets. Payments: the ledger's first page. `loading.tsx`
+ * covers the prefetch window.
  */
 export default async function InvoicesPage({
 	params,
@@ -40,9 +44,9 @@ export default async function InvoicesPage({
 }) {
 	const { org } = await params;
 	const t = await getTranslations("billingSettings.invoices");
-	const filtered = normalizeInvoiceQuery(
-		filterStateFromUrl(paramReader(await searchParams), DEFAULT_INVOICE_FILTERS),
-	);
+	const search = await searchParams;
+	const tab = invoicesTabOf(search.tab);
+	const filtered = normalizeInvoiceQuery(filterStateFromUrl(paramReader(search), DEFAULT_INVOICE_FILTERS));
 	const queryClient = getQueryClient();
 	const rpc = serverOrpc();
 	/** The first page of one filter's walk, under the infinite key `useKeysetList` reads. */
@@ -54,7 +58,18 @@ export default async function InvoicesPage({
 				getNextPageParam: (last) => last.nextCursor,
 			}),
 		);
-	await Promise.all([firstPage({}), firstPage(filtered)]);
+	if (tab === "payments") {
+		// The ledger's FIRST page, under the infinite key `useKeysetList` reads (#7493).
+		await queryClient.prefetchInfiniteQuery(
+			rpc.billing.transactions.infiniteOptions({
+				input: (cursor: string | null) => (cursor === null ? {} : { cursor }),
+				initialPageParam: null,
+				getNextPageParam: (last) => last.nextCursor,
+			}),
+		);
+	} else {
+		await Promise.all([firstPage({}), firstPage(filtered)]);
+	}
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient)}>
@@ -68,7 +83,7 @@ export default async function InvoicesPage({
 				>
 					{t("backToBilling")}
 				</Link>
-				<InvoicesPanel />
+				<InvoicesTabs />
 			</div>
 		</HydrationBoundary>
 	);

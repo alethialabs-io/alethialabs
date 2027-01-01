@@ -6,7 +6,7 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { RadioCardGroup } from "@/components/design-project/canvas/inspector/radio-card-group";
+import { RadioCardGroup } from "@/components/forms/radio-card-group";
 
 const OPTIONS = [
 	{ value: "deployment", label: "Deployment", description: "Long-running." },
