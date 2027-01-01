@@ -3314,6 +3314,7 @@ unbuilt: repo-sourced service not built yet (resolved_image empty)
 nightly: a cron job needs a schedule, and this one has none, so it is not deployed
 frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
 binding facet "endpoint" (env PGHOST) for heartbeat→database/keyless-db could not be resolved — env omitted
+binding credential facet "username" (env PGUSER) for heartbeat→database/keyless-db: an unknown cloud provisions no credential secret for a database that a service can read — env omitted (fail-closed)
 --- keyless
 null
 --- file api.yaml
@@ -3611,12 +3612,6 @@ spec:
           containers:
             - name: heartbeat
               image: "ghcr.io/acme/h:1"
-              env:
-                - name: "PGUSER"
-                  valueFrom:
-                    secretKeyRef:
-                      name: heartbeat-database-keyless-db
-                      key: username
               resources:
                 requests:
                   cpu: 100m
