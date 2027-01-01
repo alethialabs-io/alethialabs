@@ -106,7 +106,14 @@ describe("the jobs list hydrates server-rendered rows whatever the clock says (#
 		expect(container.textContent).toContain("Today");
 		// The running job's elapsed time, read against the browser's clock: 50 s + 180 s.
 		expect(container.textContent).toContain("3m 50s");
-		expect(container.querySelector("time")?.getAttribute("dateTime")).toBe(new Date(T0.getTime() - 50_000).toISOString());
+		expect(container.querySelector("[data-list-item] time")?.getAttribute("dateTime")).toBe(
+			new Date(T0.getTime() - 50_000).toISOString(),
+		);
+		// The day heading is a `<time>` too: it is clock-relative text ("Today" becomes "Yesterday"
+		// at midnight), and the audit's R11 shots mask every `<time>` (e2e/audit/visual.ts).
+		const heading = [...container.querySelectorAll("time")].find((t) => t.textContent === "Today");
+		expect(heading?.closest("[data-list-item]")).toBeNull();
+		expect(heading?.getAttribute("dateTime")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 	});
 
 	it("a created_at that is not a date renders a dash instead of crashing the list", () => {
