@@ -105,6 +105,10 @@ export interface EnvFacts {
 	byo_admission_has_charts: boolean;
 	/** The setting differs from what the latest deploy carried: the next new deploy applies it. */
 	byo_admission_pending: boolean;
+	/** Where it runs: on a cluster of its own, or in a namespace (or vcluster) on a shared one. */
+	placement_mode: "dedicated" | "namespace" | "vcluster";
+	/** For a shared placement, the environment that owns the cluster it shares; else null. */
+	placement_host: string | null;
 }
 
 /**
@@ -254,6 +258,8 @@ const selectProjectEnvironments = cache(async (userId: string, orgId: string, pr
 				name: projectEnvironments.name,
 				stage: projectEnvironments.stage,
 				is_default: projectEnvironments.is_default,
+				fabric_id: projectEnvironments.fabric_id,
+				placement_mode: projectEnvironments.placement_mode,
 				status: projectEnvironments.status,
 				released_at: projectEnvironments.released_at,
 				byo_admission_enforce: projectEnvironments.byo_admission_enforce,
@@ -287,6 +293,21 @@ type ProjectEnvironmentRow = Awaited<ReturnType<typeof selectProjectEnvironments
  */
 export function projectEnvironmentsFor(actor: Actor, projectId: string): Promise<ProjectEnvironmentRow[]> {
 	return selectProjectEnvironments(actor.userId, actor.orgId, projectId);
+}
+
+/**
+ * The environment that owns the cluster `env` shares — the `dedicated` one on the same Fabric — or
+ * null: for a dedicated environment (it owns its own), or a shared one whose Fabric no environment owns.
+ */
+function placementHostName(
+	rows: readonly Pick<ProjectEnvironmentRow, "id" | "name" | "fabric_id" | "placement_mode">[],
+	env: Pick<ProjectEnvironmentRow, "id" | "fabric_id" | "placement_mode">,
+): string | null {
+	if (env.placement_mode === "dedicated" || env.fabric_id === null) return null;
+	const owner = rows.find(
+		(r) => r.id !== env.id && r.fabric_id === env.fabric_id && r.placement_mode === "dedicated",
+	);
+	return owner?.name ?? null;
 }
 
 /** The environments with the default first, then oldest first — the order the page lists them in. */
@@ -333,6 +354,8 @@ export async function readEnvironmentsForSlug(slug: string): Promise<SwitcherEnv
 		name: e.name,
 		stage: e.stage,
 		is_default: e.is_default,
+		fabric_id: e.fabric_id,
+		placement_mode: e.placement_mode,
 	}));
 }
 
@@ -637,6 +660,8 @@ export async function readEnvironmentsOverview(slug: string): Promise<Environmen
 					byo_admission_enforce: e.byo_admission_enforce,
 					byo_admission_has_charts: byoAdmission.get(e.id)?.hasByoCharts ?? true,
 					byo_admission_pending: byoAdmission.get(e.id)?.pending ?? false,
+					placement_mode: e.placement_mode,
+					placement_host: placementHostName(environments, e),
 				},
 			]),
 		),

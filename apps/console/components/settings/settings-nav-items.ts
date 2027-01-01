@@ -21,6 +21,7 @@ import {
 	UsersRound,
 	type LucideIcon,
 } from "lucide-react";
+import { previewsOffered } from "./preview/previews-offered";
 
 /** Which of Billing and License fills the plan slot on this instance. */
 export type SettingsPlanSlot = "billing" | "license";
@@ -75,8 +76,9 @@ export interface SettingsNavItem {
 // decides editability from the PDP's answer, never the nav.
 //
 // ONE instance filter (#6939, design signed off 2026-12-06): Billing where plans are sold and License
-// on a self-managed instance, in the same slot. That is a fact about the instance, not a lock state,
-// so it is the only thing besides scope that hides an entry.
+// on a self-managed instance, in the same slot. That is a fact about the instance, not a lock state.
+// The other thing besides scope that hides an entry is a product fact: Preview environments stays out
+// while no deploy renders previews (`preview/previews-offered.ts`).
 export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
 	{ label: "General", sub: "general", icon: Settings2, scopes: ["org", "project"] },
 	{
@@ -101,13 +103,16 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
 /**
  * The sections visible in a given scope, with the given plan slot, in display order. No slot
  * (`null`: an edition that is not known) shows neither Billing nor License: neither is offered on a
- * guess.
+ * guess. Preview environments is listed only while `previewsOffered()` says a deploy renders them.
  */
 export function settingsNavItemsForScope(
 	scope: SettingsScopeKind,
 	slot: SettingsPlanSlot | null,
 ): SettingsNavItem[] {
 	return SETTINGS_NAV_ITEMS.filter(
-		(item) => item.scopes.includes(scope) && (item.slot === undefined || item.slot === slot),
+		(item) =>
+			item.scopes.includes(scope) &&
+			(item.slot === undefined || item.slot === slot) &&
+			(item.sub !== "preview" || previewsOffered()),
 	);
 }

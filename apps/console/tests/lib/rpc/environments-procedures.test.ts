@@ -497,13 +497,13 @@ describe("environments.promotions — the history, one SQL keyset page at a time
 describe("readEnvironmentsForSlug — the switcher's read, `workspace.environments` (#7877)", () => {
 	const at = (day: number) => new Date(`2026-10-0${day}T00:00:00Z`);
 	const ROWS = [
-		{ id: ENV_A, project_id: PROJECT, name: "dev", stage: "development", is_default: true, status: "ACTIVE", byo_admission_enforce: false, created_at: at(1), updated_at: at(1) },
+		{ id: ENV_A, project_id: PROJECT, name: "dev", stage: "development", is_default: true, fabric_id: "fabric-1", placement_mode: "dedicated", status: "ACTIVE", byo_admission_enforce: false, created_at: at(1), updated_at: at(1) },
 	];
 
 	it("answers the slim switcher rows, under the actor's RLS scope and without asking the PDP", async () => {
 		h.scopedRows.push(ROWS);
 		await expect(readEnvironmentsForSlug("payments")).resolves.toEqual([
-			{ id: ENV_A, project_id: PROJECT, name: "dev", stage: "development", is_default: true },
+			{ id: ENV_A, project_id: PROJECT, name: "dev", stage: "development", is_default: true, fabric_id: "fabric-1", placement_mode: "dedicated" },
 		]);
 		expect(h.resolveProjectId).toHaveBeenCalledWith("payments");
 		expect(h.authorizeRead).not.toHaveBeenCalled();
