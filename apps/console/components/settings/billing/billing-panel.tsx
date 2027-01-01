@@ -698,9 +698,11 @@ function PlanFootBar({
 		case "lifecycle":
 			// The label and the branch read the SAME field (R6 F-36): a `past_due` subscription already
 			// set to cancel used to read "Cancel plan" while the click resumed it.
-			// Resume restores the plan, so it is the outlined action; Cancel stays quiet (the mockup).
+			// Resume restores the plan, so it is the outlined action. Cancel opens the cancellation
+			// confirm, so it is the destructive variant (maintainer ruling 2027-01-01, #10852), which
+			// supersedes the mockup's quiet ghost.
 			action = (
-				<Button variant={foot.resume ? "outline" : "ghost"} size="sm" disabled={pending} onClick={onLifecycle}>
+				<Button variant={foot.resume ? "outline" : "destructive"} size="sm" disabled={pending} onClick={onLifecycle}>
 					{t(lifecycleLabel(foot.resume))}
 				</Button>
 			);

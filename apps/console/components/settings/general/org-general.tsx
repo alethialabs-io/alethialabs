@@ -609,14 +609,14 @@ function DangerZone({
           >
             {leaveRefusal ? (
               <DisabledReason reason={leaveRefusal}>
-                <Button variant="outline" size="sm" aria-label={t("leaveLabel")} disabled>
+                <Button variant="destructive" size="sm" aria-label={t("leaveLabel")} disabled>
                   {t("leave")}
                 </Button>
               </DisabledReason>
             ) : (
               // Named for what it leaves, as Delete is: the dialog it opens says "Leave <org>?".
               <Button
-                variant="outline"
+                variant="destructive"
                 size="sm"
                 aria-label={t("leaveLabel")}
                 pending={leave.isPending}
@@ -633,7 +633,7 @@ function DangerZone({
             >
               {/* The name says WHAT it deletes, as the dialog it opens does (#4462). */}
               <Button
-                variant="outline"
+                variant="destructive"
                 size="sm"
                 aria-label={t("deleteLabel")}
                 pending={remove.isPending}
