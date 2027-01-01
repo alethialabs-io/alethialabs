@@ -1,5 +1,5 @@
 {
-  "id": "674eb0eb-a5e4-4564-9c08-b8d426987671",
+  "id": "0a5b9a19-14c9-4c20-88d9-a235c971fd76",
   "prevId": "b3303f83-cf36-4032-91f2-5325f7bcd670",
   "version": "7",
   "dialect": "postgresql",
@@ -33062,7 +33062,7 @@
         },
         "cluster_upgrade_runs_preflight_findings_shape": {
           "name": "cluster_upgrade_runs_preflight_findings_shape",
-          "value": "(jsonb_typeof(preflight_findings) = 'array' AND jsonb_array_length(preflight_findings) <= 100) IS TRUE AND (NOT jsonb_path_exists(preflight_findings, '$[*] ? (!(@.type() == \"object\") || !(exists(@.check)) || !(exists(@.outcome)) || !(@.check.type() == \"string\") || !(@.outcome == \"pass\" || @.outcome == \"warn\" || @.outcome == \"block\"))')) IS TRUE"
+          "value": "(jsonb_typeof(preflight_findings) = 'array' AND jsonb_array_length(preflight_findings) <= 100 AND octet_length(preflight_findings::text) <= 65536) IS TRUE AND (NOT jsonb_path_exists(preflight_findings, '$[*] ? (!(@.type() == \"object\") || !(exists(@.check)) || !(exists(@.outcome)) || !(@.check.type() == \"string\") || !(@.outcome == \"pass\" || @.outcome == \"warn\" || @.outcome == \"block\"))')) IS TRUE"
         },
         "cluster_upgrade_runs_rollback_of": {
           "name": "cluster_upgrade_runs_rollback_of",

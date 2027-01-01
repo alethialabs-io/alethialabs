@@ -341,12 +341,13 @@ export const clusterUpgradeRuns = pgTable(
 			"cluster_upgrade_runs_preflight_pair",
 			sql`(${t.preflight_receipt_ref} IS NULL) = (${t.preflight_digest} IS NULL) AND (${t.preflight_receipt_ref} IS NULL) = (${t.preflight_finished_at} IS NULL)`,
 		),
-		// The findings: an array of at most 100 references, each with a check name and a known outcome. A
-		// jsonpath filter on a missing key is unknown, which a bare CHECK passes, so each is `IS TRUE`.
+		// The findings: an array of at most 100 references (64 KiB in all), each with a check name and a
+		// known outcome. A jsonpath filter on a missing key is unknown, which a bare CHECK passes, so each
+		// part is `IS TRUE`.
 		check(
 			"cluster_upgrade_runs_preflight_findings_shape",
 			sql.raw(
-				`(jsonb_typeof(preflight_findings) = 'array' AND jsonb_array_length(preflight_findings) <= 100) IS TRUE AND (NOT jsonb_path_exists(preflight_findings, '$[*] ? (!(@.type() == "object") || !(exists(@.check)) || !(exists(@.outcome)) || !(@.check.type() == "string") || !(@.outcome == "pass" || @.outcome == "warn" || @.outcome == "block"))')) IS TRUE`,
+				`(jsonb_typeof(preflight_findings) = 'array' AND jsonb_array_length(preflight_findings) <= 100 AND octet_length(preflight_findings::text) <= 65536) IS TRUE AND (NOT jsonb_path_exists(preflight_findings, '$[*] ? (!(@.type() == "object") || !(exists(@.check)) || !(exists(@.outcome)) || !(@.check.type() == "string") || !(@.outcome == "pass" || @.outcome == "warn" || @.outcome == "block"))')) IS TRUE`,
 			),
 		),
 		// A rollback names the run it undoes; nothing else does.
