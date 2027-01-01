@@ -11,7 +11,7 @@
 //      project that changes org, and a deployment cannot name another project's environment or
 //      another environment's service;
 //   3. the constraints later lanes lean on — the contract's vocabularies, one live unit per service
-//      per environment, a revision is a commit, a running revision is one of the unit's own;
+//      per environment, a revision is a commit, a running revision or an event's revision is the unit's own;
 //   4. the app role — another org reads nothing, deployments and revisions are read-only, and an
 //      event can be appended in the caller's own org only, never edited.
 //
@@ -297,7 +297,18 @@ describeIfDb("deployment tables and row security (DD-D4)", () => {
 			await refusalText(() =>
 				getServiceDb().update(deployments).set({ running_revision_id: foreign.id }).where(eq(deployments.id, deploymentA.id)),
 			),
-		).toMatch(/deployments_running_revision_fk/);
+		).toMatch(/deployments: revision .* is not a revision of deployment/);
+	});
+
+	it("refuses an event about another unit's revision", async () => {
+		const c = await seedProject(ORG_A);
+		const other = await seedDeployment(unit(c));
+		const foreign = await seedRevision(other.id, "9");
+		expect(
+			await refusalText(() =>
+				getServiceDb().insert(deploymentEvents).values({ deployment_id: deploymentA.id, kind: "rolled_back", occurred_at: new Date(), revision_id: foreign.id }),
+			),
+		).toMatch(/deployment_events: revision .* is not a revision of deployment/);
 	});
 
 	// ── 4. The app role ────────────────────────────────────────────────────────────────────────

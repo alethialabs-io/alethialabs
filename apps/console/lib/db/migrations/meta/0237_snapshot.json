@@ -1,5 +1,5 @@
 {
-  "id": "2aa397de-60ee-437b-9042-297b3c172074",
+  "id": "5e8ff7f7-781e-4add-bac2-a14a60501bb7",
   "prevId": "de913cc6-0ec0-451e-8017-9b66a86ad9d5",
   "version": "7",
   "dialect": "postgresql",
@@ -31573,6 +31573,32 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "deployment_events_revision_id_deployment_revisions_id_fk": {
+          "name": "deployment_events_revision_id_deployment_revisions_id_fk",
+          "tableFrom": "deployment_events",
+          "tableTo": "deployment_revisions",
+          "columnsFrom": [
+            "revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "deployment_events_previous_revision_id_deployment_revisions_id_fk": {
+          "name": "deployment_events_previous_revision_id_deployment_revisions_id_fk",
+          "tableFrom": "deployment_events",
+          "tableTo": "deployment_revisions",
+          "columnsFrom": [
+            "previous_revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "deployment_events_job_id_jobs_id_fk": {
           "name": "deployment_events_job_id_jobs_id_fk",
           "tableFrom": "deployment_events",
@@ -31584,36 +31610,6 @@
             "id"
           ],
           "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "deployment_events_revision_fk": {
-          "name": "deployment_events_revision_fk",
-          "tableFrom": "deployment_events",
-          "tableTo": "deployment_revisions",
-          "columnsFrom": [
-            "deployment_id",
-            "revision_id"
-          ],
-          "columnsTo": [
-            "deployment_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "deployment_events_previous_revision_fk": {
-          "name": "deployment_events_previous_revision_fk",
-          "tableFrom": "deployment_events",
-          "tableTo": "deployment_revisions",
-          "columnsFrom": [
-            "deployment_id",
-            "previous_revision_id"
-          ],
-          "columnsTo": [
-            "deployment_id",
-            "id"
-          ],
-          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -31949,14 +31945,6 @@
           "columns": [
             "deployment_id",
             "engine_history_id"
-          ]
-        },
-        "deployment_revisions_deployment_id_id_key": {
-          "name": "deployment_revisions_deployment_id_id_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "deployment_id",
-            "id"
           ]
         }
       },
@@ -32414,16 +32402,14 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "deployments_running_revision_fk": {
-          "name": "deployments_running_revision_fk",
+        "deployments_running_revision_id_deployment_revisions_id_fk": {
+          "name": "deployments_running_revision_id_deployment_revisions_id_fk",
           "tableFrom": "deployments",
           "tableTo": "deployment_revisions",
           "columnsFrom": [
-            "id",
             "running_revision_id"
           ],
           "columnsTo": [
-            "deployment_id",
             "id"
           ],
           "onDelete": "no action",

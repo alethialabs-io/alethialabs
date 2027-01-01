@@ -53,7 +53,6 @@ import {
 	bigint,
 	boolean,
 	check,
-	foreignKey,
 	index,
 	integer,
 	jsonb,
@@ -277,8 +276,10 @@ export const deployments = pgTable(
 		operation_action: text().$type<DeliveryAction>(),
 		operation_started_at: timestamp({ withTimezone: true }),
 		operation_finished_at: timestamp({ withTimezone: true }),
-		// The revision running now, one of THIS unit's revisions (composite foreign key below).
-		running_revision_id: uuid(),
+		// The revision running now. NO ACTION: a revision goes only with its unit. That it is one of THIS
+		// unit's revisions is deployments_bind_revision in programmables.sql (a composite foreign key
+		// would say it, but drizzle's extras columns cannot be read back by tests/db/foreign-key-types).
+		running_revision_id: uuid().references((): AnyPgColumn => deploymentRevisions.id, { onDelete: "no action" }),
 		conditions: jsonb().$type<DeliveryCondition[]>().default([]).notNull(),
 		// When the status was read in the cluster (contract Status.ObservedAt). NULL: never observed. A
 		// reader older than its window shows it stale with its age (STD-04 D6). `updated_at` is when the
@@ -312,12 +313,6 @@ export const deployments = pgTable(
 		maxLen("deployments_detail_len", "sync_detail", 1000),
 		maxLen("deployments_health_detail_len", "health_detail", 1000),
 		maxLen("deployments_operation_message_len", "operation_message", 2000),
-		// The target of the revision foreign keys: a revision is addressed together with its unit.
-		foreignKey({
-			name: "deployments_running_revision_fk",
-			columns: [t.id, t.running_revision_id],
-			foreignColumns: [deploymentRevisions.deployment_id, deploymentRevisions.id],
-		}),
 		// One live unit per service (or add-on, or external name) per environment, and per preview.
 		uniqueIndex("uq_deployments_live_unit")
 			.on(t.environment_id, t.kind, t.name, sql`coalesce(${t.preview_pull_request}, 0)`)
@@ -389,8 +384,6 @@ export const deploymentRevisions = pgTable(
 		maxLen("deployment_revisions_commit_author_name_len", "commit_author_name", 200),
 		...actorChecks("deployment_revisions"),
 		unique("deployment_revisions_deployment_history_key").on(t.deployment_id, t.engine_history_id),
-		// The composite target the running-revision and event foreign keys name.
-		unique("deployment_revisions_deployment_id_id_key").on(t.deployment_id, t.id),
 		// History, newest first, keyset on (deployed_at, id). NULLS FIRST is what a bare `ORDER BY … DESC`
 		// means; drizzle's `.desc()` alone emits NULLS LAST, which the planner treats as another order (#7539).
 		index("idx_deployment_revisions_history").on(t.deployment_id, t.deployed_at.desc().nullsFirst(), t.id.desc().nullsFirst()),
@@ -416,9 +409,10 @@ export const deploymentEvents = pgTable(
 		sync: text().$type<DeliverySyncState>(),
 		health: text().$type<DeliveryHealthState>(),
 		// The revision it is about, and for a rollback or revision change the one it moved from: both
-		// THIS unit's revisions (composite foreign keys below).
-		revision_id: uuid(),
-		previous_revision_id: uuid(),
+		// THIS unit's revisions (deployment_events_bind_revision in programmables.sql). NO ACTION: a
+		// revision goes only with its unit, and its events go with it.
+		revision_id: uuid().references(() => deploymentRevisions.id, { onDelete: "no action" }),
+		previous_revision_id: uuid().references(() => deploymentRevisions.id, { onDelete: "no action" }),
 		// The action this event is the receipt of, when it came from a request.
 		action: text().$type<DeliveryAction>(),
 		// A person's typed reason (required for an emergency rollback by the writer).
@@ -438,16 +432,6 @@ export const deploymentEvents = pgTable(
 		maxLen("deployment_events_reason_len", "reason", 1000),
 		maxLen("deployment_events_detail_len", "detail", 1000),
 		...actorChecks("deployment_events"),
-		foreignKey({
-			name: "deployment_events_revision_fk",
-			columns: [t.deployment_id, t.revision_id],
-			foreignColumns: [deploymentRevisions.deployment_id, deploymentRevisions.id],
-		}),
-		foreignKey({
-			name: "deployment_events_previous_revision_fk",
-			columns: [t.deployment_id, t.previous_revision_id],
-			foreignColumns: [deploymentRevisions.deployment_id, deploymentRevisions.id],
-		}),
 		// The Events tab, newest first, keyset on (occurred_at, id).
 		index("idx_deployment_events_deployment").on(t.deployment_id, t.occurred_at.desc().nullsFirst(), t.id.desc().nullsFirst()),
 		// The retention pass: oldest first, no org predicate.

@@ -65,7 +65,6 @@ CREATE TABLE "deployment_revisions" (
 	"job_id" uuid,
 	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "deployment_revisions_deployment_history_key" UNIQUE("deployment_id","engine_history_id"),
-	CONSTRAINT "deployment_revisions_deployment_id_id_key" UNIQUE("deployment_id","id"),
 	CONSTRAINT "deployment_revisions_org_id_present" CHECK ("deployment_revisions"."org_id" IS NOT NULL),
 	CONSTRAINT "deployment_revisions_commit" CHECK ("commit" ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'),
 	CONSTRAINT "deployment_revisions_manifest_sha256" CHECK ("deployment_revisions"."manifest_sha256" IS NULL OR "deployment_revisions"."manifest_sha256" ~ '^[0-9a-f]{64}$'),
@@ -141,16 +140,16 @@ CREATE TABLE "deployments" (
 );
 --> statement-breakpoint
 ALTER TABLE "deployment_events" ADD CONSTRAINT "deployment_events_deployment_id_deployments_id_fk" FOREIGN KEY ("deployment_id") REFERENCES "public"."deployments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "deployment_events" ADD CONSTRAINT "deployment_events_revision_id_deployment_revisions_id_fk" FOREIGN KEY ("revision_id") REFERENCES "public"."deployment_revisions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "deployment_events" ADD CONSTRAINT "deployment_events_previous_revision_id_deployment_revisions_id_fk" FOREIGN KEY ("previous_revision_id") REFERENCES "public"."deployment_revisions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deployment_events" ADD CONSTRAINT "deployment_events_job_id_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."jobs"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "deployment_events" ADD CONSTRAINT "deployment_events_revision_fk" FOREIGN KEY ("deployment_id","revision_id") REFERENCES "public"."deployment_revisions"("deployment_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "deployment_events" ADD CONSTRAINT "deployment_events_previous_revision_fk" FOREIGN KEY ("deployment_id","previous_revision_id") REFERENCES "public"."deployment_revisions"("deployment_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deployment_revisions" ADD CONSTRAINT "deployment_revisions_deployment_id_deployments_id_fk" FOREIGN KEY ("deployment_id") REFERENCES "public"."deployments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deployment_revisions" ADD CONSTRAINT "deployment_revisions_commit_author_person_id_profiles_id_fk" FOREIGN KEY ("commit_author_person_id") REFERENCES "public"."profiles"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deployment_revisions" ADD CONSTRAINT "deployment_revisions_job_id_jobs_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."jobs"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deployments" ADD CONSTRAINT "deployments_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deployments" ADD CONSTRAINT "deployments_environment_id_project_environments_id_fk" FOREIGN KEY ("environment_id") REFERENCES "public"."project_environments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deployments" ADD CONSTRAINT "deployments_service_id_project_services_id_fk" FOREIGN KEY ("service_id") REFERENCES "public"."project_services"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "deployments" ADD CONSTRAINT "deployments_running_revision_fk" FOREIGN KEY ("id","running_revision_id") REFERENCES "public"."deployment_revisions"("deployment_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "deployments" ADD CONSTRAINT "deployments_running_revision_id_deployment_revisions_id_fk" FOREIGN KEY ("running_revision_id") REFERENCES "public"."deployment_revisions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "idx_deployment_events_deployment" ON "deployment_events" USING btree ("deployment_id","occurred_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "idx_deployment_events_received_at" ON "deployment_events" USING btree ("received_at");--> statement-breakpoint
 CREATE INDEX "idx_deployment_revisions_history" ON "deployment_revisions" USING btree ("deployment_id","deployed_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);--> statement-breakpoint

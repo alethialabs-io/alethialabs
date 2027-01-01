@@ -4512,6 +4512,49 @@ CREATE TRIGGER deployments_bind_target
   BEFORE INSERT OR UPDATE OF project_id, environment_id, service_id ON public.deployments
   FOR EACH ROW EXECUTE FUNCTION public.deployments_bind_target();
 
+-- A revision a deployment runs, or an event is about, must be one of THAT deployment's revisions. The
+-- foreign keys only say the revision exists; without this a unit could show another unit's commit as
+-- what it runs, or an event could name another org's revision id. Invoker rights: under the app role
+-- (which may INSERT events) a revision the caller cannot see is refused like a missing one.
+CREATE OR REPLACE FUNCTION public.deployments_bind_revision()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.running_revision_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.deployment_revisions r
+                  WHERE r.id = NEW.running_revision_id AND r.deployment_id = NEW.id) THEN
+    RAISE EXCEPTION 'deployments: revision % is not a revision of deployment %', NEW.running_revision_id, NEW.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS deployments_bind_revision ON public.deployments;
+CREATE TRIGGER deployments_bind_revision
+  BEFORE INSERT OR UPDATE OF running_revision_id ON public.deployments
+  FOR EACH ROW EXECUTE FUNCTION public.deployments_bind_revision();
+
+CREATE OR REPLACE FUNCTION public.deployment_events_bind_revision()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.revision_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.deployment_revisions r
+                  WHERE r.id = NEW.revision_id AND r.deployment_id = NEW.deployment_id) THEN
+    RAISE EXCEPTION 'deployment_events: revision % is not a revision of deployment %', NEW.revision_id, NEW.deployment_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.previous_revision_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.deployment_revisions r
+                  WHERE r.id = NEW.previous_revision_id AND r.deployment_id = NEW.deployment_id) THEN
+    RAISE EXCEPTION 'deployment_events: revision % is not a revision of deployment %', NEW.previous_revision_id, NEW.deployment_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS deployment_events_bind_revision ON public.deployment_events;
+CREATE TRIGGER deployment_events_bind_revision
+  BEFORE INSERT OR UPDATE OF deployment_id, revision_id, previous_revision_id ON public.deployment_events
+  FOR EACH ROW EXECUTE FUNCTION public.deployment_events_bind_revision();
+
 -- ROW SECURITY. ORG-BOUNDED READS, the projects/jobs arm: visible in the org they belong to and in the
 -- caller's personal org; NULL GUCs deny. WRITES:
 --   * deployments and deployment_revisions are written by the delivery ingest on the service role
