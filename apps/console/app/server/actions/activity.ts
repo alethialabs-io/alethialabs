@@ -11,7 +11,7 @@
 // query, the permission check and this action stay core.
 
 import type { ActivityLogReader } from "@alethia/enterprise-api";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import type { RangePresetId } from "@/lib/query/range-filter";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
@@ -22,7 +22,7 @@ import { currentActor } from "@/lib/authz/guard";
 import { getServiceDb } from "@/lib/db";
 import { authzActivityLog, user } from "@/lib/db/schema";
 import { getActivityExportPort } from "@/lib/enterprise";
-import { type ActivityFacets, activitySelect } from "@/lib/queries/activity";
+import { type ActivityFacets, type ActivityReadScope, activityReadScopeOf, activityRetentionFloor, activitySelect } from "@/lib/queries/activity";
 import type { KeysetListPage } from "@/lib/queries/keyset";
 import type { ActivityDetails } from "@/types/jsonb.types";
 
@@ -43,6 +43,18 @@ export interface ActivityRow {
 	reason: string | null;
 	/** The structured record some actions carry (a release's, #6927); absent or null on the rest. */
 	details?: ActivityDetails | null;
+	/** The catalogued event name (#10665); null on a row written before the event contract. */
+	event?: string | null;
+	/** The typed actor's kind and surface (lib/events/actor.ts); null on older rows. */
+	actorKind?: string | null;
+	via?: string | null;
+	/** The program that acted (an agent client, a token's name); never a person's name. */
+	client?: string | null;
+	/** Where it happened and what it links to (#10665); null where the row names none. */
+	projectId?: string | null;
+	environmentId?: string | null;
+	jobId?: string | null;
+	approvalId?: string | null;
 	ts: string;
 }
 
@@ -91,19 +103,28 @@ const EXPORT_UPSELL = "Activity export requires an Enterprise license.";
 const exportInput = z.object({});
 
 /**
- * Reads up to `limit` entries of one org's Activity log, newest first: the log is core's, so its
- * query stays here. The export port calls it only for the org it decided is entitled.
+ * The reader the export port is handed for `scope`: up to `limit` entries of the org's Activity log,
+ * newest first, no older than the plan's retention (A-39, #10688). The log is core's, so its query
+ * stays here. An organization other than the caller's answers nothing — the port is handed the org
+ * it decided is entitled, and this never reads across orgs on its say-so.
  */
-const readActivityEntries: ActivityLogReader = async ({ organizationId, limit }) => {
-	const rows = await getServiceDb()
-		.select(activitySelect())
-		.from(authzActivityLog)
-		.leftJoin(user, eq(authzActivityLog.actor_id, user.id))
-		.where(eq(authzActivityLog.org_id, organizationId))
-		.orderBy(desc(authzActivityLog.id))
-		.limit(limit);
-	return rows;
-};
+function activityEntriesReader(scope: ActivityReadScope, now: Date = new Date()): ActivityLogReader {
+	return async ({ organizationId, limit }) => {
+		if (organizationId !== scope.orgId) return [];
+		return getServiceDb()
+			.select(activitySelect())
+			.from(authzActivityLog)
+			.leftJoin(user, eq(authzActivityLog.actor_id, user.id))
+			.where(
+				and(
+					eq(authzActivityLog.org_id, scope.orgId),
+					gte(authzActivityLog.ts, activityRetentionFloor(scope.retentionDays, now)),
+				),
+			)
+			.orderBy(desc(authzActivityLog.id))
+			.limit(limit);
+	};
+}
 
 /**
  * Exports the addressed org's Activity log as CSV. The export itself is performed by the activity
@@ -129,7 +150,10 @@ export async function getActivityExportCsv(raw: z.input<typeof exportInput> = {}
 			const port = getActivityExportPort();
 			if (!port) throw new ActionRefusal("entitlement", EXPORT_UPSELL, "activityExport");
 			await getPdp().enforce(actor, "export_activity", { type: "activity" });
-			const result = await port.exportCsv({ organizationId: actor.orgId }, { readEntries: readActivityEntries });
+			const result = await port.exportCsv(
+				{ organizationId: actor.orgId },
+				{ readEntries: activityEntriesReader(await activityReadScopeOf(actor)) },
+			);
 			if (!result.ok) {
 				const { refusal } = result;
 				throw new ActionRefusal(

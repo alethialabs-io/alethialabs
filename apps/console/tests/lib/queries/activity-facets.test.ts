@@ -31,6 +31,8 @@ vi.mock("@/lib/db", () => ({ getServiceDb }));
 import { queryActivityPage } from "@/lib/queries/activity";
 
 const ORG = "org-1";
+/** The read scope: the org and a retention wide enough that the window under test is inside it. */
+const READ = { orgId: ORG, retentionDays: 365 };
 const PINNED = "11111111-1111-4111-8111-111111111111";
 
 beforeEach(() => {
@@ -99,7 +101,7 @@ describe("queryActivityPage — the facet counts", () => {
 			],
 		);
 
-		const page = await queryActivityPage(ORG, { actorIds: ["u-1"] });
+		const page = await queryActivityPage(READ, { actorIds: ["u-1"] });
 
 		expect(page.rows).toHaveLength(1);
 		expect(page.facets).toEqual({
@@ -121,7 +123,7 @@ describe("queryActivityPage — the facet counts", () => {
 
 	it("shows a decision nobody has at zero rather than dropping it", async () => {
 		seed([], [{ resourceType: "project", decision: true, count: 2 }], []);
-		const page = await queryActivityPage(ORG);
+		const page = await queryActivityPage(READ);
 		expect(page.facets?.decisions).toEqual([
 			{ value: "allow", label: null, count: 2 },
 			{ value: "deny", label: null, count: 0 },
@@ -132,7 +134,7 @@ describe("queryActivityPage — the facet counts", () => {
 describe("queryActivityPage — what the facet passes are given", () => {
 	it("runs three grouped passes at the org scope, handed none of the caller's filters", async () => {
 		const chains = seed([], [], []);
-		await queryActivityPage(ORG, {
+		await queryActivityPage(READ, {
 			actorIds: ["a0000000-0000-4000-8000-00000000f7a1"],
 			resourceIds: ["b0000000-0000-4000-8000-00000000f7b2"],
 			resourceTypes: ["needle-type"],
@@ -153,7 +155,7 @@ describe("queryActivityPage — what the facet passes are given", () => {
 
 	it("gives the facet passes a project feed's pinned project, and skips the Project facet there", async () => {
 		const chains = seed([], [], []);
-		const page = await queryActivityPage(ORG, { projectId: PINNED });
+		const page = await queryActivityPage(READ, { projectId: PINNED });
 
 		const facets = facetPasses(chains);
 		// The Project facet is hidden on a project's own feed, so its pass is not issued at all.
@@ -164,7 +166,7 @@ describe("queryActivityPage — what the facet passes are given", () => {
 
 	it("scopes the Project pass to the org's own projects through its join", async () => {
 		const chains = seed([], [], []);
-		await queryActivityPage(ORG);
+		await queryActivityPage(READ);
 		const projectPass = facetPasses(chains).find((c) => c.called("innerJoin"));
 		expect(projectPass).toBeDefined();
 		expect(leaves(projectPass?.argsOf("innerJoin"))).toContain(ORG);
@@ -174,7 +176,7 @@ describe("queryActivityPage — what the facet passes are given", () => {
 describe("queryActivityPage — later pages", () => {
 	it("skips the facet passes when a cursor is set, and says so with null", async () => {
 		const chains = seed([], [], []);
-		const page = await queryActivityPage(ORG, {}, { limit: 50, cursor: { at: "2026-06-20T10:00:00.000Z", id: "42" } });
+		const page = await queryActivityPage(READ, {}, { limit: 50, cursor: { at: "2026-06-20T10:00:00.000Z", id: "42" } });
 		expect(facetPasses(chains)).toHaveLength(0);
 		expect(page.facets).toBeNull();
 		expect(page.universeEmpty).toBeNull();

@@ -11,7 +11,7 @@ import { approvalErrorResponse, approvePathForOrg, cliApprovalActor } from "@/li
 import { viewOf } from "@/lib/approvals/read";
 import { requestApproval } from "@/lib/approvals/request";
 import { authorizeCli } from "@/lib/authz/guard";
-import { withActorScope } from "@/lib/db";
+import { withApprovalRecord } from "@/lib/approvals/events";
 import { requestApprovalBody } from "@/lib/validations/cli-request-bodies";
 
 /** Records (or returns the live) approval request for the calling CLI credential. */
@@ -29,12 +29,18 @@ export async function POST(req: Request) {
 		);
 	}
 	try {
-		const view = await withActorScope(actor, async (tx) => {
-			const approval = await requestApproval(tx, actor, {
-				planJobId: parsed.data.plan_job_id,
-				operation: parsed.data.operation,
-				reason: parsed.data.reason,
-			});
+		// The approval's Activity row is written once this transaction commits (#10688).
+		const view = await withApprovalRecord(actor, async (tx, outbox) => {
+			const approval = await requestApproval(
+				tx,
+				actor,
+				{
+					planJobId: parsed.data.plan_job_id,
+					operation: parsed.data.operation,
+					reason: parsed.data.reason,
+				},
+				outbox,
+			);
 			return viewOf(tx, approval);
 		});
 		return NextResponse.json({ approval: view, approve_path: await approvePathForOrg(actor.orgId, view.id) }, { status: 201 });

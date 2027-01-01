@@ -18,6 +18,7 @@ import { viewOf } from "@/lib/approvals/read";
 import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
 import { applyApprovals, jobs, orgAgentPolicy, projectEnvironments } from "@/lib/db/schema";
 import { fakeExecutor } from "./fake-executor";
+import { ApprovalOutbox } from "@/lib/approvals/events";
 
 const ORG = "00000000-0000-4000-8000-0000000000aa";
 const DIGEST = "ab".repeat(32);
@@ -77,7 +78,7 @@ describe("decideApproval writes the reason", () => {
 			sessionId: "00000000-0000-4000-8000-0000000000ee",
 			sessionCreatedAt: new Date(NOW.getTime() - 60_000),
 		};
-		await decideApproval(fake.db, decider, row.id, { decision: "reject", reason: " not this week " }, NOW);
+		await decideApproval(fake.db, decider, row.id, { decision: "reject", reason: " not this week " }, new ApprovalOutbox(), NOW);
 		expect(fake.writes).toHaveLength(1);
 		expect(fake.writes[0]?.values).toMatchObject({ status: "rejected", decision_reason: "not this week" });
 	});
