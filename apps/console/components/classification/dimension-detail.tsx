@@ -2,25 +2,43 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The selected dimension's detail pane — header (label, subtle immutable key, description, edit /
-// delete), the single-vs-multi switch (with an explainer), the values list (drag-reorder, color
-// accent, usage bar + a drill into the resources carrying each value, edit / delete), an inline
-// add-value input, and the "coverage by resource kind" panel (loaded lazily for the dimension).
+// The selected dimension's detail pane (org settings design 2026-12-31, classification Δ2, Δ3, Δ6):
+//
+//   · the header: label, key and what it applies to, description; for an editor an "Edit" button and a
+//     "…" menu (Move up, Move down, Delete dimension), never a pencil-and-bin pair;
+//   · the switch row, NAMED AFTER THE SETTING ("Several values per resource") with one sentence under it
+//     saying what the current value does; a viewer reads "On" or "Off" as text, not a faded switch;
+//   · the values: each with its count ("3 resources", "Not used"; the count opens the per-kind modal)
+//     and, for an editor, a "…" menu (Edit value, Move up, Move down, Delete value). No usage bars: the
+//     number is the answer. Dragging a row still reorders it for a pointer; the menu is the keyboard way;
+//   · the add-value box, for an editor;
+//   · "In use": one sentence, "7 resources: 4 environments, 3 projects".
+//
+// A write's refusal is shown beside the control that made it (a `RegionNotice` in problem ink under the
+// switch row, the values, or the add box), never only in a toast at the corner of the screen.
 
 import { Button } from "@repo/ui/button";
-import { Input } from "@repo/ui/input";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@repo/ui/dropdown-menu";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { Switch } from "@repo/ui/switch";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, GripVertical, Pencil, Plus, Trash2, X } from "lucide-react";
-import { MoveButtons, movedBy } from "./move-buttons";
-import { useRef, useState } from "react";
+import { MoreHorizontal } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { DimensionDTO, ValueDTO } from "@/app/server/actions/classification/dimensions";
+import { settingsControl, settingsControlSize } from "@/components/settings/settings-ui";
+import { RegionNotice, type RegionNoticeHandle } from "@/lib/actions/region-notice";
 import { orpc } from "@/lib/rpc/client";
-import { InfoHint } from "./classification-ui";
-import { kindLabel } from "./resource-kind-labels";
+import { movedBy } from "./move-buttons";
+import { useKindWords } from "./resource-kind-labels";
 
 /** Reorders `ids` by moving `dragId` to `targetId`'s slot. */
 function moved(ids: string[], dragId: string, targetId: string): string[] {
@@ -31,12 +49,11 @@ function moved(ids: string[], dragId: string, targetId: string): string[] {
 	return next;
 }
 
-/** A single value row. */
+/** One value row: the label and slug, the count that opens the usage modal, and the editor's menu. */
 function ValueRow({
 	value,
-	maxUsage,
 	canEdit,
-	reorderable,
+	draggable,
 	onDragStart,
 	onDrop,
 	onMoveUp,
@@ -46,173 +63,125 @@ function ValueRow({
 	onDelete,
 }: {
 	value: ValueDTO;
-	maxUsage: number;
 	canEdit: boolean;
-	reorderable: boolean;
+	draggable: boolean;
 	onDragStart: () => void;
 	onDrop: () => void;
-	/** Moves the value one place: -1 up, +1 down. Absent at that end of the list. */
+	/** Absent at the top of the list, or when the list cannot be reordered. */
 	onMoveUp?: () => void;
+	/** Absent at the bottom of the list, or when the list cannot be reordered. */
 	onMoveDown?: () => void;
 	onDrill: () => void;
 	onEdit: () => void;
 	onDelete: () => void;
 }) {
-	const pct = maxUsage > 0 ? Math.round((value.assignmentCount / maxUsage) * 100) : 0;
+	const t = useTranslations("classification");
 	return (
-		<div
-			draggable={reorderable}
+		<li
+			draggable={draggable}
 			onDragStart={onDragStart}
-			onDragOver={(e) => reorderable && e.preventDefault()}
+			onDragOver={(e) => draggable && e.preventDefault()}
 			onDrop={onDrop}
-			className="flex items-center gap-2.5 rounded-[2px] px-3 py-2 transition-colors hover:bg-surface-sunken"
+			className="flex min-h-11 items-center gap-3 border-t px-5 py-1.5"
 		>
-			{reorderable && (
-				<GripVertical className="size-3 shrink-0 cursor-grab text-text-disabled" aria-hidden />
-			)}
-			<div className="w-[190px] min-w-0">
-				<div className="truncate text-ui-md font-medium text-text-primary">
-					{value.label}
-				</div>
-				<div className="font-mono text-ui-2xs text-text-tertiary">{value.value}</div>
-			</div>
-			<div className="flex min-w-0 flex-1 items-center gap-2.5">
-				<div className="h-[5px] max-w-[180px] flex-1 overflow-hidden rounded-full border bg-surface-sunken">
-					<div
-						className="h-full rounded-full bg-text-tertiary"
-						style={{ width: `${pct}%` }}
-					/>
-				</div>
-				<button
+			<span className="min-w-0 flex-1 truncate text-ui-md text-text-primary">
+				{value.label} <span className="font-mono text-ui-2xs text-text-tertiary">{value.value}</span>
+			</span>
+			{value.assignmentCount > 0 ? (
+				<Button
 					type="button"
+					variant="ghost"
+					size="sm"
 					onClick={onDrill}
-					className="inline-flex items-center gap-1.5 rounded-[2px] border border-transparent px-1.5 py-1 text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary"
-					title="Resources carrying this value — click to see the breakdown"
+					aria-label={t("value.openUsage", { label: value.label, count: value.assignmentCount })}
+					className="text-ui-sm font-medium text-text-primary"
 				>
-					<span className="font-mono text-ui-xs">{value.assignmentCount}</span>
-					<span className="text-ui-2xs text-text-tertiary">
-						{value.assignmentCount === 1 ? "resource" : "resources"}
-					</span>
-					<ChevronRight className="size-[11px]" />
-				</button>
-			</div>
-			{canEdit && (
-				<div className="flex shrink-0 items-center gap-1">
-					{reorderable && (
-						<MoveButtons label={value.label} onMoveUp={onMoveUp} onMoveDown={onMoveDown} />
-					)}
-					<button
-						type="button"
-						onClick={onEdit}
-						aria-label="Edit value"
-						className="grid size-[27px] place-items-center rounded-[2px] text-text-tertiary transition-colors hover:bg-surface-muted hover:text-text-primary"
-					>
-						<Pencil className="size-[13px]" />
-					</button>
-					<button
-						type="button"
-						onClick={onDelete}
-						aria-label="Delete value…"
-						className="grid size-[27px] place-items-center rounded-[2px] text-text-tertiary transition-colors hover:bg-[var(--signal-critical-surface)] hover:text-text-primary"
-					>
-						<X className="size-[13px]" />
-					</button>
-				</div>
+					{t("count.resources", { count: value.assignmentCount })}
+				</Button>
+			) : (
+				<span className="px-3 text-ui-sm text-text-secondary">{t("value.notUsed")}</span>
 			)}
-		</div>
+			{canEdit && (
+				<DropdownMenu>
+					<DropdownMenuTrigger
+						render={
+							<Button variant="ghost" size="icon-sm" aria-label={t("value.actionsFor", { label: value.label })}>
+								<MoreHorizontal aria-hidden />
+							</Button>
+						}
+					/>
+					<DropdownMenuContent align="end" className="min-w-40">
+						<DropdownMenuItem onSelect={onEdit}>{t("value.edit")}</DropdownMenuItem>
+						{onMoveUp && <DropdownMenuItem onSelect={onMoveUp}>{t("value.moveUp")}</DropdownMenuItem>}
+						{onMoveDown && <DropdownMenuItem onSelect={onMoveDown}>{t("value.moveDown")}</DropdownMenuItem>}
+						<DropdownMenuSeparator />
+						<DropdownMenuItem variant="destructive" onSelect={onDelete}>
+							{t("value.delete")}
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			)}
+		</li>
 	);
 }
 
-/** The "coverage by resource kind" panel for the selected dimension (lazy). */
-function CoverageByKind({ dim }: { dim: DimensionDTO }) {
-	// The `classification.dimensionBreakdown` GET read (#6129); a `classification` hint refreshes it.
+/**
+ * "In use": where the dimension is used, as one sentence from the per-kind read
+ * (`classification.dimensionBreakdown`, prefetched by the route for the dimension the page opens on).
+ * The total is the rail's own count, so the line and the rail cannot disagree.
+ */
+function InUse({ dim }: { dim: DimensionDTO }) {
+	const t = useTranslations("classification");
+	const kinds = useKindWords();
 	const { data, isPending, isError, refetch } = useQuery(
-		orpc.classification.dimensionBreakdown.queryOptions({
-			input: { dimensionId: dim.id },
-		}),
+		orpc.classification.dimensionBreakdown.queryOptions({ input: { dimensionId: dim.id } }),
 	);
-	const rows = data ?? [];
-	const max = rows.reduce((n, r) => Math.max(n, r.count), 0);
-
-	// No signal yet — a quiet one-liner instead of an empty chart. (Wait for the lazy load
-	// before deciding, so it doesn't flash.)
-	if (!isPending && dim.resourceCount === 0) {
-		return (
-			<div className="border-t bg-surface-sunken px-5 py-3.5">
-				<span className="font-mono text-ui-xs text-text-tertiary">
-					Not applied to any resource yet.
-				</span>
-			</div>
+	let line: ReactNode;
+	if (dim.resourceCount === 0) {
+		line = <span className="text-text-secondary">{t("inUse.none")}</span>;
+	} else if (isPending) {
+		line = (
+			<span className="flex h-[1lh] items-center" aria-hidden>
+				<Skeleton className="h-3 w-64 max-w-full" />
+			</span>
+		);
+	} else if (isError) {
+		line = (
+			<span role="alert" className="flex flex-wrap items-center gap-3 text-destructive">
+				{t("inUse.error")}
+				<Button variant="outline" size="xs" onClick={() => void refetch()}>
+					{t("inUse.retry")}
+				</Button>
+			</span>
+		);
+	} else {
+		line = (
+			<span className="text-text-primary">
+				{t("inUse.summary", {
+					resources: t("count.resources", { count: dim.resourceCount }),
+					kinds: kinds.list(data ?? []),
+				})}
+			</span>
 		);
 	}
-
 	return (
-		<div className="border-t bg-surface-sunken px-5 pb-[18px] pt-[15px]">
-			<div className="mb-3 flex items-center gap-2">
-				<span className="vx-label text-text-tertiary">
-					Applied to, by resource kind
-				</span>
-				<InfoHint>
-					How many distinct resources of each kind carry a value of this dimension — the
-					rows are resource kinds (e.g. Environment = a project environment), not values.
-				</InfoHint>
-				<div className="h-px flex-1 bg-border" />
-				<span className="font-mono text-ui-2xs text-text-secondary">
-					{dim.resourceCount} {dim.resourceCount === 1 ? "resource" : "resources"}
-				</span>
-			</div>
-			{isPending ? (
-				<div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-					<Skeleton className="h-4 w-full" />
-					<Skeleton className="h-4 w-full" />
-				</div>
-			) : isError ? (
-				// A fetch failure must not read as an empty breakdown for a dimension that IS applied.
-				<div className="flex items-center gap-2">
-					<span className="font-mono text-ui-xs text-text-tertiary">
-						Couldn&apos;t load the breakdown.
-					</span>
-					<button
-						type="button"
-						onClick={() => void refetch()}
-						className="font-mono text-ui-xs text-text-primary underline-offset-2 hover:underline"
-					>
-						Retry
-					</button>
-				</div>
-			) : (
-				<div className="grid grid-cols-1 gap-x-[26px] gap-y-2.5 sm:grid-cols-2">
-					{rows.map((k) => (
-						<div key={k.resource_kind} className="flex items-center gap-3">
-							<span className="w-[104px] shrink-0 text-ui-sm text-text-secondary">
-								{kindLabel(k.resource_kind)}
-							</span>
-							<div className="h-[5px] flex-1 overflow-hidden rounded-full border bg-surface">
-								<div
-									className="h-full rounded-full bg-text-tertiary"
-									style={{ width: max > 0 ? `${(k.count / max) * 100}%` : "0%" }}
-								/>
-							</div>
-							<span className="w-[34px] text-right font-mono text-ui-2xs text-text-secondary">
-								{k.count}
-							</span>
-						</div>
-					))}
-				</div>
-			)}
+		<div className="border-t bg-surface-sunken px-5 pb-[18px] pt-3.5 text-ui-sm">
+			<div className="text-ui-md font-medium text-text-primary">{t("inUse.label")}</div>
+			<div className="mt-0.5">{line}</div>
 		</div>
 	);
 }
 
 /**
- * The inline add-value row with its own pending state. What was typed is cleared only once the
- * value exists: a refused add (already toasted by the mutation contract) leaves the text in the box
- * to correct and send again (F-14).
+ * The add-value box. What was typed is cleared only once the value exists: a refused add (shown under
+ * the box) leaves the text to correct and send again (F-14).
  */
-function AddValue({ onAdd }: { onAdd: (label: string) => Promise<boolean> }) {
+function AddValue({ onAdd, region }: { onAdd: (label: string) => Promise<boolean>; region: RegionNoticeHandle }) {
+	const t = useTranslations("classification.add");
 	const [label, setLabel] = useState("");
 	const [pending, setPending] = useState(false);
 
+	/** Sends the typed label, once. */
 	const submit = async () => {
 		const v = label.trim();
 		if (!v || pending) return;
@@ -225,44 +194,42 @@ function AddValue({ onAdd }: { onAdd: (label: string) => Promise<boolean> }) {
 	};
 
 	return (
-		<div className="flex items-center gap-2 px-3 pb-3 pt-2">
-			<span className="size-[9px] shrink-0 rounded-full border-[1.5px] border-dashed border-border-strong" />
-			<Input
-				aria-label="New value label"
-				value={label}
-				onChange={(e) => setLabel(e.target.value)}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") {
-						e.preventDefault();
-						submit();
-					}
-				}}
-				disabled={pending}
-				placeholder="Add a value — type a label, press Enter"
-				className="h-8 flex-1 border-border-strong bg-surface-sunken text-ui-sm"
-			/>
-			<Button
-				type="button"
-				variant="outline"
-				size="sm"
-				onClick={submit}
-				pending={pending}
-				disabled={!label.trim()}
-				className="text-ui-sm"
-			>
-				<Plus className="size-3" />
-				{pending ? "Adding value…" : "Add"}
-			</Button>
+		<div className="grid gap-2 border-t px-5 py-3">
+			<div className="flex items-center gap-2">
+				<input
+					aria-label={t("label")}
+					value={label}
+					autoComplete="off"
+					onChange={(e) => {
+						setLabel(e.target.value);
+						region.clear();
+					}}
+					onKeyDown={(e) => {
+						if (e.key === "Enter") {
+							e.preventDefault();
+							void submit();
+						}
+					}}
+					disabled={pending}
+					placeholder={t("placeholder")}
+					className={cn(settingsControl, settingsControlSize, "flex-1")}
+				/>
+				{label.trim() || pending ? (
+					<Button type="button" variant="outline" onClick={() => void submit()} pending={pending}>
+						{pending ? t("pending") : t("submit")}
+					</Button>
+				) : null}
+			</div>
+			<RegionNotice handle={region} />
 		</div>
 	);
 }
 
-/** The single/multi switch with its own pending state. */
-function MultiSwitch({
-	multi,
-	onToggle,
-}: {
+/** The switch, with its own pending state, named by the row's title. */
+function MultiSwitch({ multi, labelledBy, describedBy, onToggle }: {
 	multi: boolean;
+	labelledBy: string;
+	describedBy: string;
 	onToggle: () => Promise<void>;
 }) {
 	const [pending, setPending] = useState(false);
@@ -270,6 +237,8 @@ function MultiSwitch({
 		<Switch
 			checked={multi}
 			disabled={pending}
+			aria-labelledby={labelledBy}
+			aria-describedby={describedBy}
 			onCheckedChange={async () => {
 				setPending(true);
 				try {
@@ -278,9 +247,36 @@ function MultiSwitch({
 					setPending(false);
 				}
 			}}
-			aria-label="Allow multiple values"
 		/>
 	);
+}
+
+/** Where each of the pane's writes shows its refusal. */
+export interface DetailRegions {
+	multi: RegionNoticeHandle;
+	values: RegionNoticeHandle;
+	add: RegionNoticeHandle;
+}
+
+/** The detail pane's props. */
+interface DimensionDetailProps {
+	dim: DimensionDTO;
+	canEdit: boolean;
+	/** Values can be reordered: an editor, not searching. */
+	reorderable: boolean;
+	onEditDimension: () => void;
+	onDeleteDimension: () => void;
+	/** Moves the dimension one place in the rail; absent at that end, or when it cannot move. */
+	onMoveDimensionUp?: () => void;
+	onMoveDimensionDown?: () => void;
+	onToggleMulti: () => Promise<void>;
+	onReorderValues: (ids: string[]) => void;
+	/** Resolves true once the value exists, false when it was refused. */
+	onAddValue: (label: string) => Promise<boolean>;
+	onEditValue: (value: ValueDTO) => void;
+	onDeleteValue: (value: ValueDTO) => void;
+	onDrill: (value: ValueDTO) => void;
+	regions: DetailRegions;
 }
 
 /** The selected dimension's detail pane. */
@@ -290,158 +286,133 @@ export function DimensionDetail({
 	reorderable,
 	onEditDimension,
 	onDeleteDimension,
+	onMoveDimensionUp,
+	onMoveDimensionDown,
 	onToggleMulti,
 	onReorderValues,
 	onAddValue,
 	onEditValue,
 	onDeleteValue,
 	onDrill,
-}: {
-	dim: DimensionDTO;
-	canEdit: boolean;
-	/** Values are only drag-reorderable when not filtering by search. */
-	reorderable: boolean;
-	onEditDimension: () => void;
-	onDeleteDimension: () => void;
-	onToggleMulti: () => Promise<void>;
-	onReorderValues: (ids: string[]) => void;
-	/** Resolves true once the value exists, false when it was refused. */
-	onAddValue: (label: string) => Promise<boolean>;
-	onEditValue: (value: ValueDTO) => void;
-	onDeleteValue: (value: ValueDTO) => void;
-	onDrill: (value: ValueDTO) => void;
-}) {
+	regions,
+}: DimensionDetailProps) {
+	const t = useTranslations("classification");
+	const kinds = useKindWords();
 	const dragId = useRef<string | null>(null);
+	const multiTitleId = useId();
+	const multiHintId = useId();
 	const canReorder = canEdit && reorderable && dim.values.length > 1;
-	const maxUsage = dim.values.reduce((n, v) => Math.max(n, v.assignmentCount), 0);
+	const ids = dim.values.map((x) => x.id);
+	const applies =
+		dim.appliesTo.length === 0
+			? t("detail.appliesToAll")
+			: t("detail.appliesToKinds", { kinds: dim.appliesTo.map((k) => kinds.name(k)).join(", ") });
 
 	return (
-		<div className="overflow-hidden rounded-lg border bg-surface shadow-sm">
-			{/* header */}
-			<div className="border-b px-5 pb-4 pt-[17px]">
-				<div className="flex items-start justify-between gap-4">
-					<div className="min-w-0">
-						<SectionHeading level={2} title={dim.label} />
-						<div className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-ui-xs text-text-tertiary">
-							<span>{dim.key}</span>
-							<span className="text-text-disabled">·</span>
-							<span>
-								Applies to{" "}
-								{dim.appliesTo.length === 0
-									? "all resources"
-									: dim.appliesTo.length <= 3
-										? dim.appliesTo.map(kindLabel).join(", ")
-										: `${dim.appliesTo.length} resource kinds`}
-							</span>
-						</div>
-						{dim.description && (
-							<p className="m-0 mt-2 max-w-[60ch] text-ui-sm leading-relaxed text-text-secondary">
-								{dim.description}
-							</p>
-						)}
+		<div className="overflow-hidden rounded-lg border bg-surface">
+			<div className="flex items-start justify-between gap-4 border-b px-5 py-4">
+				<div className="min-w-0">
+					<SectionHeading level={2} title={dim.label} />
+					<div className="mt-1 font-mono text-ui-xs text-text-tertiary">
+						{dim.key} · {applies}
 					</div>
-					{canEdit && (
-						<div className="flex shrink-0 items-center gap-1.5">
-							<button
-								type="button"
-								onClick={onEditDimension}
-								aria-label="Edit dimension"
-								className="grid size-[30px] place-items-center rounded-[2px] border border-border-strong bg-surface text-text-secondary transition-colors hover:bg-surface-muted hover:text-text-primary"
-							>
-								<Pencil className="size-3.5" />
-							</button>
-							<button
-								type="button"
-								onClick={onDeleteDimension}
-								aria-label="Delete dimension…"
-								className="grid size-[30px] place-items-center rounded-[2px] border border-border-strong bg-surface text-text-secondary transition-colors hover:bg-[var(--signal-critical-surface)] hover:text-text-primary"
-							>
-								<Trash2 className="size-3.5" />
-							</button>
-						</div>
+					{dim.description && (
+						<p className="m-0 mt-2 max-w-[60ch] text-ui-sm leading-relaxed text-text-secondary">{dim.description}</p>
 					)}
 				</div>
-
-				{/* multi switch */}
-				<div className="mt-3.5 flex items-center gap-2.5 border-t border-border-faint pt-3.5">
-					{canEdit && <MultiSwitch multi={dim.multi} onToggle={onToggleMulti} />}
-					<div>
-						<div className="flex items-center gap-1.5 text-ui-sm font-medium text-text-primary">
-							{dim.multi ? "Multiple values per resource" : "One value per resource"}
-							<InfoHint>
-								{dim.multi
-									? "A resource may carry several values on this axis."
-									: "A resource holds at most one value — assigning a new one replaces the current."}
-							</InfoHint>
-						</div>
-						<div className="mt-px text-ui-xs text-text-tertiary">
-							{dim.multi
-								? "e.g. a service owned by two teams."
-								: "e.g. an environment is exactly one of dev / staging / prod."}
-						</div>
+				{canEdit && (
+					<div className="flex shrink-0 items-center gap-1">
+						<Button type="button" variant="outline" size="sm" onClick={onEditDimension}>
+							{t("detail.edit")}
+						</Button>
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								render={
+									<Button variant="ghost" size="icon-sm" aria-label={t("detail.moreFor", { label: dim.label })}>
+										<MoreHorizontal aria-hidden />
+									</Button>
+								}
+							/>
+							<DropdownMenuContent align="end" className="min-w-44">
+								{onMoveDimensionUp && (
+									<DropdownMenuItem onSelect={onMoveDimensionUp}>{t("detail.moveUp")}</DropdownMenuItem>
+								)}
+								{onMoveDimensionDown && (
+									<DropdownMenuItem onSelect={onMoveDimensionDown}>{t("detail.moveDown")}</DropdownMenuItem>
+								)}
+								{(onMoveDimensionUp || onMoveDimensionDown) && <DropdownMenuSeparator />}
+								<DropdownMenuItem variant="destructive" onSelect={onDeleteDimension}>
+									{t("detail.deleteDimension")}
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
 					</div>
-				</div>
+				)}
 			</div>
 
-			{/* values */}
-			<div className="px-2 py-1.5">
-				<div className="flex items-center gap-2 px-3 pb-2 pt-2.5">
-					<span className="vx-label text-text-tertiary">
-						Values
-					</span>
-					<span className="font-mono text-ui-2xs text-text-tertiary">
-						{dim.values.length}
-					</span>
-					<div className="flex-1" />
-					{canReorder && (
-						<span className="text-ui-xs text-text-tertiary">drag or use the arrows to reorder</span>
+			<div className="border-b px-5 py-3">
+				<div className="flex items-start justify-between gap-4">
+					<div className="min-w-0">
+						<div id={multiTitleId} className="text-ui-sm font-medium text-text-primary">
+							{t("multi.title")}
+						</div>
+						<div id={multiHintId} className="text-ui-xs text-text-secondary">
+							{dim.multi ? t("multi.on") : t("multi.off")}
+						</div>
+					</div>
+					{canEdit ? (
+						<MultiSwitch multi={dim.multi} labelledBy={multiTitleId} describedBy={multiHintId} onToggle={onToggleMulti} />
+					) : (
+						<span className="shrink-0 text-ui-sm text-text-primary">
+							{dim.multi ? t("multi.stateOn") : t("multi.stateOff")}
+						</span>
 					)}
 				</div>
+				<RegionNotice handle={regions.multi} className="mt-2" />
+			</div>
 
-				{dim.values.length === 0 ? (
-					<div className="px-3 py-2 text-ui-sm text-text-tertiary">
-						No values yet — add one below.
-					</div>
-				) : (
-					dim.values.map((v, i) => (
+			<div className="px-5 pb-1.5 pt-2.5">
+				<SectionHeading level={3} title={t("detail.values")} />
+			</div>
+			{dim.values.length === 0 ? (
+				<p className="m-0 border-t px-5 py-3 text-ui-sm text-text-secondary">
+					{canEdit ? t("detail.noValuesEdit") : t("detail.noValuesView")}
+				</p>
+			) : (
+				<ul className="m-0 list-none p-0">
+					{dim.values.map((v, i) => (
 						<ValueRow
 							key={v.id}
 							value={v}
-							maxUsage={maxUsage}
 							canEdit={canEdit}
-							reorderable={canReorder}
+							draggable={canReorder}
 							onDragStart={() => {
 								dragId.current = v.id;
 							}}
 							onDrop={() => {
-								if (dragId.current && dragId.current !== v.id) {
-									onReorderValues(
-										moved(dim.values.map((x) => x.id), dragId.current, v.id),
-									);
+								if (canReorder && dragId.current && dragId.current !== v.id) {
+									onReorderValues(moved(ids, dragId.current, v.id));
 								}
 								dragId.current = null;
 							}}
-							onMoveUp={
-								i > 0
-									? () => onReorderValues(movedBy(dim.values.map((x) => x.id), v.id, -1))
-									: undefined
-							}
-							onMoveDown={
-								i < dim.values.length - 1
-									? () => onReorderValues(movedBy(dim.values.map((x) => x.id), v.id, 1))
-									: undefined
-							}
+							onMoveUp={canReorder && i > 0 ? () => onReorderValues(movedBy(ids, v.id, -1)) : undefined}
+							onMoveDown={canReorder && i < ids.length - 1 ? () => onReorderValues(movedBy(ids, v.id, 1)) : undefined}
 							onDrill={() => onDrill(v)}
 							onEdit={() => onEditValue(v)}
 							onDelete={() => onDeleteValue(v)}
 						/>
-					))
-				)}
+					))}
+				</ul>
+			)}
+			{regions.values.problem && (
+				<div className="px-5 pb-3">
+					<RegionNotice handle={regions.values} />
+				</div>
+			)}
 
-				{canEdit && <AddValue onAdd={onAddValue} />}
-			</div>
+			{canEdit && <AddValue onAdd={onAddValue} region={regions.add} />}
 
-			<CoverageByKind dim={dim} />
+			<InUse dim={dim} />
 		</div>
 	);
 }

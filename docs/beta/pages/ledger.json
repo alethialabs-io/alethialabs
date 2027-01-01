@@ -1811,7 +1811,7 @@
       "covers": [],
       "section": "settings",
       "plan": "free",
-      "stage": "audited",
+      "stage": "building",
       "web": {
         "list_standard": "compliant",
         "filter_stores": [
@@ -1823,7 +1823,6 @@
         "empty": "unmeasured",
         "error": "ok",
         "overlays": [
-          "sheet",
           "dialog",
           "alert-dialog"
         ],
@@ -1846,9 +1845,13 @@
         {
           "gap": "No taxonomy authoring (dimensions and values) in the CLI.",
           "status": "open"
+        },
+        {
+          "gap": "The remote MCP carries no classification read.",
+          "status": "open"
         }
       ],
-      "design": null,
+      "design": "management/design/org-settings-2026-12-31/classification (Proposed: modals not side sheets, a plain rail with one unit per figure, counts in words instead of bars, row menus, a delete that states what it clears, read-only names who can change it)",
       "issues": [],
       "prs": [
         10053
@@ -1861,6 +1864,18 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-31",
+          "event": "design-approved",
+          "stage": "design-approved",
+          "note": "Maintainer approved the Proposed design (Δ1–Δ7) as drawn, under the shared rules S1–S8 (R-31)."
+        },
+        {
+          "date": "2027-01-01",
+          "event": "building",
+          "stage": "building",
+          "note": "Built to the Proposed design: 680 modals for the editors and the usage drill, a rail without marks or bars, row menus with Move up / Move down, a delete that states from the server's counts what it clears and which promotion gates stop applying, and a read-only notice naming the holders of org:edit. Every read the page draws from is awaited by the route, so it hydrates without a mismatch."
         }
       ]
     },
