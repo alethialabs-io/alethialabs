@@ -5,6 +5,8 @@
 import { coerceEnum } from "@/lib/coerce";
 import type { z } from "zod";
 import type { serviceBindingSchema } from "@/lib/validations/project-form.schema";
+import { serviceBindingKind } from "@/lib/db/schema/enums";
+import { bindingTargetGateReason } from "@/lib/validations/design-contract";
 import { ArrowRight, Plus, X } from "lucide-react";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
@@ -26,44 +28,44 @@ import { type NodeKind, nodeOfKind } from "../graph/types";
  * A service→backing-infra binding. A service declares which resources it needs and which environment
  * variables each connection injects; the runner resolves them at deploy — non-secret facets
  * (endpoint/port) as templated values, credential facets as a Kubernetes `secretKeyRef`. The shape
- * mirrors `serviceBindingSchema` (lib/validations/project-form.schema.ts) exactly.
+ * is `serviceBindingSchema` (lib/validations/project-form.schema.ts), derived rather than re-declared,
+ * so its target kinds follow the stored `service_binding_kind` enum.
  */
-const BINDING_TARGET_KINDS = ["database", "cache", "queue", "secret"] as const;
-export type BindingTargetKind = (typeof BINDING_TARGET_KINDS)[number];
+export type ServiceBinding = z.infer<typeof serviceBindingSchema>;
+export type BindingTargetKind = ServiceBinding["target"]["kind"];
+const BINDING_TARGET_KINDS: readonly BindingTargetKind[] = serviceBindingKind.enumValues;
 // DERIVED from serviceBindingSchema, not re-listed. This union was hand-maintained and drifted the
 // moment the `value` facet was added to the zod schema + the service_binding_facet pgEnum — a
 // type-only import keeps it honest with zero runtime cost, so the next facet cannot half-land again.
-export type BindingFrom = z.infer<
-	typeof serviceBindingSchema
->["inject"][number]["from"];
+export type BindingFrom = ServiceBinding["inject"][number]["from"];
 /**
  * A BYO-IaC target's facet→output mapping: which of the customer module's tofu outputs carries each
  * facet's value. Only set when the target is a BYO-IaC resource (`target.address`). Mirrors
  * `ServiceBindingOutputKeys` in jsonb.types.ts / the Go `ServiceBindingTarget`.
  */
-export interface ServiceBindingOutputKeys {
-	endpoint?: string;
-	port?: string;
-	credential_secret?: string;
-}
-export interface ServiceBinding {
-	target: {
-		kind: BindingTargetKind;
-		name: string;
-		/** Terraform address — set only for a BYO-IaC target; "" / absent for a first-class one. */
-		address?: string;
-		/** The customer module's output names per facet — only for a BYO-IaC target. */
-		output_keys?: ServiceBindingOutputKeys;
-	};
-	inject: { env: string; from: BindingFrom }[];
+export type ServiceBindingOutputKeys = NonNullable<ServiceBinding["target"]["output_keys"]>;
+
+/** The label of every stored kind. A Record, so a new enum value fails the build until it is named. */
+const TARGET_KIND_LABELS: Record<BindingTargetKind, string> = {
+	database: "Database",
+	cache: "Cache",
+	queue: "Queue",
+	secret: "Secret",
+	bucket: "Bucket",
+};
+
+/**
+ * The kinds the editor offers: every stored kind the design contract does not refuse. `bucket` is
+ * stored but stays out of the list until the contract offers it (bindingTargetGateReason).
+ */
+export function offeredTargetKinds(): { value: BindingTargetKind; label: string }[] {
+	return BINDING_TARGET_KINDS.filter((k) => bindingTargetGateReason(k) === null).map((k) => ({
+		value: k,
+		label: TARGET_KIND_LABELS[k],
+	}));
 }
 
-const TARGET_KINDS: { value: BindingTargetKind; label: string }[] = [
-	{ value: "database", label: "Database" },
-	{ value: "cache", label: "Cache" },
-	{ value: "queue", label: "Queue" },
-	{ value: "secret", label: "Secret" },
-];
+const TARGET_KINDS = offeredTargetKinds();
 
 /** Which facets are credentials — delivered as a secretKeyRef, never written into the manifest. */
 const FROM_FACETS: { value: BindingFrom; label: string; secret: boolean }[] = [
