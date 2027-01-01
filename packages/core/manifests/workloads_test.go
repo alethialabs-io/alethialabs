@@ -318,3 +318,53 @@ func TestPortNamesThatAreNotKubernetesNames(t *testing.T) {
 		t.Error("an invalid port name reached the manifest")
 	}
 }
+
+// TestWorkloadEdges covers the remaining branches: the exported checks, a job that declares ports, a
+// port list the renderer must thin out, a value outside the enum, and the template's own failure.
+func TestWorkloadEdges(t *testing.T) {
+	if !IsValidProbePath("/healthz?deep=1") || IsValidProbePath("healthz") || IsValidProbePath("/a b") {
+		t.Error("IsValidProbePath")
+	}
+	if RenderedName("Web_App") != "web-app" || RenderedName("!!!") != "app" {
+		t.Errorf("RenderedName: %q %q", RenderedName("Web_App"), RenderedName("!!!"))
+	}
+
+	// A job that declares ports renders them; duplicates, out-of-range numbers and a taken Service
+	// port are thinned out rather than written twice.
+	job, err := RenderApp(App{Name: "j", Kind: types.ServiceWorkloadTypeJob, Image: "ghcr.io/acme/j:1", Ports: []types.ServicePort{{ContainerPort: 9000}}})
+	if err != nil || !strings.Contains(job, "containerPort: 9000") {
+		t.Errorf("job ports: %v\n%s", err, job)
+	}
+	dep, err := RenderApp(App{Name: "d", Image: "ghcr.io/acme/d:1", Ports: []types.ServicePort{
+		{ContainerPort: 8080}, {ContainerPort: 8080}, {ContainerPort: 70000}, {ContainerPort: 80},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(dep, "containerPort: 8080") != 1 || strings.Contains(dep, "70000") {
+		t.Errorf("container ports not thinned:\n%s", dep)
+	}
+	if strings.Count(dep, "- port: 80\n") != 1 {
+		t.Errorf("a second Service port 80 was written:\n%s", dep)
+	}
+
+	for name, a := range map[string]App{
+		"long cron job name": {Name: strings.Repeat("a", 53), Kind: types.ServiceWorkloadTypeCronjob, Schedule: "@daily"},
+		"negative retries":   {Name: "x", Kind: types.ServiceWorkloadTypeJob, Retries: wlIntp(-1)},
+		"not a kind":         {Name: "x", Kind: "daemonset"},
+	} {
+		a.Image = "ghcr.io/acme/x:1"
+		if _, err := RenderApp(a); err == nil {
+			t.Errorf("%s: rendered", name)
+		}
+	}
+	_, skipped, _ := FromServices([]types.ProjectServiceConfig{{Name: "x", Type: "daemonset", Source: types.ProjectServiceSource{Kind: "image", Image: "ghcr.io/acme/x:1"}}}, Options{})
+	if len(skipped) != 1 || !strings.Contains(skipped[0], "is not a workload type") {
+		t.Errorf("unknown type: %v", skipped)
+	}
+
+	// The templates' own failure is reported, not swallowed: an un-normalized App has no resources.
+	if _, err := renderWorkload(App{Name: "x", Image: "ghcr.io/acme/x:1"}); err == nil {
+		t.Error("renderWorkload rendered an App with nil resources")
+	}
+}

@@ -882,10 +882,8 @@ func renderWorkload(a App) (string, error) {
 			pv.PlainSidecars = append(pv.PlainSidecars, sidecarView{S: s})
 		}
 	}
-	var pod bytes.Buffer
-	if err := podTmpl.Execute(&pod, pv); err != nil {
-		return "", fmt.Errorf("render %s: %w", a.Name, err)
-	}
+	var pod, buf bytes.Buffer
+	err := podTmpl.Execute(&pod, pv)
 	depth := 6 // Deployment and Job: spec.template.spec
 	if a.Kind == types.ServiceWorkloadTypeCronjob {
 		depth = 10 // spec.jobTemplate.spec.template.spec
@@ -904,8 +902,10 @@ func renderWorkload(a App) (string, error) {
 	if job {
 		wv.DisruptionBudget, wv.Autoscale = nil, nil
 	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, wv); err != nil {
+	if err == nil {
+		err = tmpl.Execute(&buf, wv)
+	}
+	if err != nil {
 		return "", fmt.Errorf("render %s: %w", a.Name, err)
 	}
 	return strings.TrimSpace(buf.String()) + "\n", nil
@@ -936,8 +936,10 @@ func checkWorkloadShape(a App) error {
 		if len(a.Name) > cronJobNameMaxLen {
 			return fmt.Errorf("cron job name is %d characters; at most %d fit", len(a.Name), cronJobNameMaxLen)
 		}
-	default:
+	case types.ServiceWorkloadTypeStatefulset:
 		return fmt.Errorf("workload type %q has no manifest template", a.Kind)
+	default:
+		return fmt.Errorf("%q is not a workload type", a.Kind)
 	}
 	if a.Retries != nil && *a.Retries < 0 {
 		return fmt.Errorf("retries is %d; it cannot be negative", *a.Retries)
@@ -1103,8 +1105,10 @@ func workloadSkipReason(name string, s types.ProjectServiceConfig) string {
 		if len(name) > cronJobNameMaxLen {
 			return fmt.Sprintf("a cron job's name can be at most %d characters (the Jobs it starts add 11), and %q has %d", cronJobNameMaxLen, name, len(name))
 		}
-	default:
+	case types.ServiceWorkloadTypeStatefulset:
 		return fmt.Sprintf("workload type %q has no manifest template yet", s.Type)
+	default:
+		return fmt.Sprintf("%q is not a workload type, so it is not deployed", s.Type)
 	}
 	if s.Retries != nil && *s.Retries < 0 {
 		return fmt.Sprintf("retries is %d; it cannot be negative", *s.Retries)
