@@ -739,6 +739,8 @@ spec:
 
 === provider azure
 --- skipped
+binding credential facet "username" (env DB_USER) for api→database/orders-db: the output "azure_db_credentials_secret_name" is empty, so there is no credential secret to read — env omitted (fail-closed)
+binding credential facet "password" (env DB_PASSWORD) for api→database/orders-db: the output "azure_db_credentials_secret_name" is empty, so there is no credential secret to read — env omitted (fail-closed)
 secret binding (env STRIPE_KEY) for api→secret/stripe-key: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
 secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
 binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could not be resolved — env omitted
@@ -804,17 +806,7 @@ spec:
             - name: "CACHE_HOST"
               value: "cache.redis.cache.windows.net"
             - name: "CACHE_PORT"
-              value: "6379"
-            - name: "DB_USER"
-              valueFrom:
-                secretKeyRef:
-                  name: api-database-orders-db
-                  key: username
-            - name: "DB_PASSWORD"
-              valueFrom:
-                secretKeyRef:
-                  name: api-database-orders-db
-                  key: password
+              value: "10000"
           resources:
             requests:
               cpu: 100m
@@ -1412,6 +1404,8 @@ spec:
 === provider azure-no-runner
 --- skipped
 binding facet "endpoint" (env DB_HOST) for api→database/orders-db could not be resolved — env omitted
+binding credential facet "username" (env DB_USER) for api→database/orders-db: the output "azure_db_credentials_secret_name" is empty, so there is no credential secret to read — env omitted (fail-closed)
+binding credential facet "password" (env DB_PASSWORD) for api→database/orders-db: the output "azure_db_credentials_secret_name" is empty, so there is no credential secret to read — env omitted (fail-closed)
 binding facet "endpoint" (env CACHE_HOST) for api→cache/sessions could not be resolved — env omitted
 secret binding (env STRIPE_KEY) for api→secret/stripe-key: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
 secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
@@ -1474,17 +1468,7 @@ spec:
             - name: "DB_PORT"
               value: "5432"
             - name: "CACHE_PORT"
-              value: "6379"
-            - name: "DB_USER"
-              valueFrom:
-                secretKeyRef:
-                  name: api-database-orders-db
-                  key: username
-            - name: "DB_PASSWORD"
-              valueFrom:
-                secretKeyRef:
-                  name: api-database-orders-db
-                  key: password
+              value: "10000"
           resources:
             requests:
               cpu: 100m
@@ -1981,6 +1965,8 @@ spec:
 
 === provider gcp
 --- skipped
+binding credential facet "username" (env DB_USER) for api→database/orders-db: the output "cloud_sql_credentials_secret" is empty, so there is no credential secret to read — env omitted (fail-closed)
+binding credential facet "password" (env DB_PASSWORD) for api→database/orders-db: the output "cloud_sql_credentials_secret" is empty, so there is no credential secret to read — env omitted (fail-closed)
 secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
 binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could not be resolved — env omitted
 binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
@@ -2046,16 +2032,6 @@ spec:
               value: "10.20.0.4"
             - name: "CACHE_PORT"
               value: "6379"
-            - name: "DB_USER"
-              valueFrom:
-                secretKeyRef:
-                  name: api-database-orders-db
-                  key: username
-            - name: "DB_PASSWORD"
-              valueFrom:
-                secretKeyRef:
-                  name: api-database-orders-db
-                  key: password
             - name: "STRIPE_KEY"
               valueFrom:
                 secretKeyRef:
@@ -2657,8 +2633,10 @@ spec:
 
 === provider hetzner
 --- skipped
-binding facet "endpoint" (env DB_HOST) for api→database/orders-db could not be resolved — env omitted
-binding facet "endpoint" (env CACHE_HOST) for api→cache/sessions could not be resolved — env omitted
+binding facet "endpoint" (env DB_HOST) for api→database/orders-db: On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address, database name or credentials to a service; only the port is set. Give the service its connection in its own configuration until Hetzner bindings are built — env omitted
+binding credential facet "username" (env DB_USER) for api→database/orders-db: On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address, database name or credentials to a service; only the port is set. Give the service its connection in its own configuration until Hetzner bindings are built — env omitted (fail-closed)
+binding credential facet "password" (env DB_PASSWORD) for api→database/orders-db: On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address, database name or credentials to a service; only the port is set. Give the service its connection in its own configuration until Hetzner bindings are built — env omitted (fail-closed)
+binding facet "endpoint" (env CACHE_HOST) for api→cache/sessions: On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address, database name or credentials to a service; only the port is set. Give the service its connection in its own configuration until Hetzner bindings are built — env omitted
 secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
 binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could not be resolved — env omitted
 binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
@@ -2720,16 +2698,6 @@ spec:
               value: "5432"
             - name: "CACHE_PORT"
               value: "6379"
-            - name: "DB_USER"
-              valueFrom:
-                secretKeyRef:
-                  name: api-database-orders-db
-                  key: username
-            - name: "DB_PASSWORD"
-              valueFrom:
-                secretKeyRef:
-                  name: api-database-orders-db
-                  key: password
             - name: "STRIPE_KEY"
               valueFrom:
                 secretKeyRef:
@@ -3332,16 +3300,21 @@ spec:
 === provider none
 --- skipped
 binding facet "endpoint" (env DB_HOST) for api→database/orders-db could not be resolved — env omitted
+binding credential facet "username" (env DB_USER) for api→database/orders-db: an unknown cloud provisions no credential secret for a database that a service can read — env omitted (fail-closed)
+binding credential facet "password" (env DB_PASSWORD) for api→database/orders-db: an unknown cloud provisions no credential secret for a database that a service can read — env omitted (fail-closed)
 binding facet "endpoint" (env CACHE_HOST) for api→cache/sessions could not be resolved — env omitted
 secret binding (env STRIPE_KEY) for api→secret/stripe-key: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
 secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
 binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could not be resolved — env omitted
 binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
 binding facet "endpoint" (env PGHOST) for reports→database/keyless-db could not be resolved — env omitted
+binding credential facet "username" (env PGUSER) for reports→database/keyless-db: an unknown cloud provisions no credential secret for a database that a service can read — env omitted (fail-closed)
+binding credential facet "password" (env PGPASSWORD) for reports→database/keyless-db: an unknown cloud provisions no credential secret for a database that a service can read — env omitted (fail-closed)
 unbuilt: repo-sourced service not built yet (resolved_image empty)
 nightly: a cron job needs a schedule, and this one has none, so it is not deployed
 frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
 binding facet "endpoint" (env PGHOST) for heartbeat→database/keyless-db could not be resolved — env omitted
+binding credential facet "username" (env PGUSER) for heartbeat→database/keyless-db: an unknown cloud provisions no credential secret for a database that a service can read — env omitted (fail-closed)
 --- keyless
 null
 --- file api.yaml
@@ -3376,16 +3349,6 @@ spec:
               value: "5432"
             - name: "CACHE_PORT"
               value: "6379"
-            - name: "DB_USER"
-              valueFrom:
-                secretKeyRef:
-                  name: api-database-orders-db
-                  key: username
-            - name: "DB_PASSWORD"
-              valueFrom:
-                secretKeyRef:
-                  name: api-database-orders-db
-                  key: password
           resources:
             requests:
               cpu: 100m
@@ -3649,12 +3612,6 @@ spec:
           containers:
             - name: heartbeat
               image: "ghcr.io/acme/h:1"
-              env:
-                - name: "PGUSER"
-                  valueFrom:
-                    secretKeyRef:
-                      name: heartbeat-database-keyless-db
-                      key: username
               resources:
                 requests:
                   cpu: 100m
@@ -3733,17 +3690,6 @@ spec:
           image: "ghcr.io/acme/reports:2"
           ports:
             - containerPort: 8080
-          env:
-            - name: "PGUSER"
-              valueFrom:
-                secretKeyRef:
-                  name: reports-database-keyless-db
-                  key: username
-            - name: "PGPASSWORD"
-              valueFrom:
-                secretKeyRef:
-                  name: reports-database-keyless-db
-                  key: password
           resources:
             requests:
               cpu: 100m
