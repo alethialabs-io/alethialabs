@@ -47,6 +47,7 @@ function approval(over: Partial<ApprovalNotification>): ApprovalNotification {
 		person_name: "Rafael Costa",
 		credential_name: null,
 		at: "2026-12-31T11:54:00.000Z",
+		news_at: "2026-12-31T11:10:00.000Z",
 		read: false,
 		...over,
 	};
@@ -60,11 +61,11 @@ describe("buildBell — the three groups", () => {
 			approval({ key: "decided:a2", id: "a2", reason: "decided", decision: "approved", at: "2026-12-31T08:40:00.000Z" }),
 		];
 		input.jobs.notifications = [
-			{ jobId: "j1", jobType: "PLAN", status: "FAILED", projectName: "p", environmentName: "e", createdAt: "2026-12-31T11:15:00.000Z", read: false },
-			{ jobId: "j2", jobType: "DEPLOY", status: "SUCCESS", projectName: "p", environmentName: "e", createdAt: "2026-12-30T10:00:00.000Z", read: false },
+			{ jobId: "j1", jobType: "PLAN", status: "FAILED", projectName: "p", environmentName: "e", createdAt: "2026-12-31T11:15:00.000Z", readKey: "job:j1", read: false },
+			{ jobId: "j2", jobType: "DEPLOY", status: "SUCCESS", projectName: "p", environmentName: "e", createdAt: "2026-12-30T10:00:00.000Z", readKey: "job:j2", read: false },
 		];
 		input.support.notifications = [
-			{ caseId: "c1", caseNumber: 42, subject: "s", status: "pending_customer", lastAuthorType: "staff", lastMessageAt: "2026-12-31T11:22:00.000Z", read: false },
+			{ caseId: "c1", caseNumber: 42, subject: "s", status: "pending_customer", lastAuthorType: "staff", lastMessageAt: "2026-12-31T11:22:00.000Z", readKey: "case:c1", read: false },
 		];
 		const m = buildBell(input);
 		expect(m.waiting.map((w) => w.key)).toEqual(["waiting:a1"]);
