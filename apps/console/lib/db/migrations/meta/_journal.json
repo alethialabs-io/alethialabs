@@ -1667,6 +1667,13 @@
       "when": 1798764720595,
       "tag": "0237_steady_the_order",
       "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1798772647269,
+      "tag": "0238_heavy_mentor",
+      "breakpoints": true
     }
   ]
 }
