@@ -300,7 +300,7 @@ export interface SubscriptionBillingWrite {
  * org that has none, and a subscription of another customer never replaces it unless the caller is one of
  * the server's own create-a-team bindings (`replaceCustomer`, above).
  */
-export function customerMayApply(customerId: string, replaceCustomer = false): SQL {
+function customerMayApply(customerId: string, replaceCustomer = false): SQL {
 	if (replaceCustomer) return sql`true`;
 	return sql`(${organizationBilling.stripeCustomerId} IS NULL OR ${organizationBilling.stripeCustomerId} = ${customerId})`;
 }
