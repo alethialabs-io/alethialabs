@@ -7,9 +7,12 @@
 // toolbar, filter bar and provider panel the page will not render.
 //
 // #6129 part 2: the route reads over the read router in-process (`sso.bootstrap`, `sso.providers`),
-// prefetches the pristine list AND the link's filtered list under the keys the browser asks for, and
-// renders a viewer the bootstrap refuses (`member:view`) as the no-access state — not as an error and
-// not as an empty list (B4).
+// prefetches the provider list under the key the browser asks for, and renders a viewer the bootstrap
+// refuses (`member:view`) as the no-access state — not as an error and not as an empty list (B4).
+//
+// Org settings design 2026-12-31: the provider list is one bounded table with no filters (Δ1), so a
+// link's query prefetches nothing more; the loading state draws all five sections under their real
+// headings (Δ5); a plan without SSO gets ONE upsell, in the page's own words (Δ4).
 
 import { type DehydratedState, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
@@ -41,7 +44,17 @@ vi.mock("@/lib/rpc/server", async () => {
 			bootstrap: base.handler(async ({ errors }) => {
 				if (h.refuse) throw errors.FORBIDDEN();
 				if (h.fail) throw new Error("database unavailable");
-				return { sso: h.sso, canManage: true, orgId: "o1", slug: "acme", origin: "https://c.test" };
+				return {
+					sso: h.sso,
+					canManage: true,
+					orgId: "o1",
+					slug: "acme",
+					origin: "https://c.test",
+					orgName: "Acme Cloud",
+					viewerIsOwner: true,
+					owners: null,
+					managers: null,
+				};
 			}),
 			providers: base.input(z.record(z.string(), z.unknown())).handler(async ({ input }) => {
 				h.listed.push(input);
@@ -100,11 +113,9 @@ vi.mock("@/components/settings/sso-policy/enforcement-section", () => ({ Enforce
 vi.mock("@/components/settings/scim/scim-section", () => ({ ScimSection: () => null }));
 vi.mock("@/components/settings/sso-group-mapping/group-mapping-section", () => ({ GroupMappingSection: () => null }));
 vi.mock("@/components/settings/upgrade/feature-upsell", () => ({
-	FeatureUpsell: ({ feature }: { feature: string }) => <div data-upsell={feature}>upsell</div>,
-}));
-vi.mock("@/components/settings/members/people-skeleton", () => ({
-	PeopleUpsellSkeleton: ({ toolbar }: { toolbar?: boolean }) => <div data-upsell-skeleton={String(toolbar)} />,
-	PeopleListSkeleton: () => <div data-list-skeleton />,
+	FeatureUpsell: ({ feature, title }: { feature: string; title?: string }) => (
+		<div data-upsell={feature}>{title ?? "upsell"}</div>
+	),
 }));
 
 import SsoLoading from "@/app/(private)/[org]/~/settings/sso/loading";
@@ -115,9 +126,9 @@ import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
 import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 
-/** Renders the route for org `org` (default `acme`) and a link's query. */
-function route(searchParams: Record<string, string> = {}, org = "acme"): Promise<ReactNode> {
-	return SsoPage({ params: Promise.resolve({ org }), searchParams: Promise.resolve(searchParams) });
+/** Renders the route for org `org` (default `acme`). */
+function route(org = "acme"): Promise<ReactNode> {
+	return SsoPage({ params: Promise.resolve({ org }) });
 }
 
 /** Every dehydrated query key the route handed the browser, JSON-encoded. */
@@ -151,6 +162,8 @@ describe("the SSO route's plan gate (F021)", () => {
 		const node = await route();
 		expect(isValidElement(node) && node.type === FeatureUpsell).toBe(true);
 		expect(isValidElement<{ feature: string }>(node) && node.props.feature).toBe("sso");
+		// The page's one upsell, in its own words (Δ4): it says session limits come with it too.
+		expect(isValidElement<{ title?: string }>(node) && node.props.title).toBe("Single sign-on comes with Enterprise");
 		expect(h.listed).toEqual([]);
 	});
 
@@ -190,13 +203,13 @@ describe("the SSO route's plan gate (F021)", () => {
 		const node = await route();
 		expect(dehydratedKeys(node)).toContain(JSON.stringify([["signInPolicy", "policy"], { type: "query" }]));
 		h.policyReads = 0;
-		await route({}, "~");
+		await route("~");
 		expect(h.policyReads).toBe(0);
 	});
 
 	it("reads no sign-in policy for the personal workspace, which has none (#8650)", async () => {
 		h.sso = true;
-		const node = await route({}, "~");
+		const node = await route("~");
 		expect(h.enforcementReads).toBe(0);
 		expect(h.groupMappingReads).toBe(0);
 		expect(dehydratedKeys(node)).not.toContain(JSON.stringify([["ssoEnforcement", "state"], { type: "query" }]));
@@ -221,12 +234,11 @@ describe("the SSO route's plan gate (F021)", () => {
 		expect(h.listed).toEqual([]);
 	});
 
-	it("prefetches a pasted filtered link's list under the key the list will ask for, beside the pristine one", async () => {
+	it("prefetches the one provider list, whatever the link carries: the table has no filters (Δ1)", async () => {
 		h.sso = true;
-		const node = await route({ statuses: "pending", search: " okta " });
-		const keys = dehydratedKeys(node);
-		expect(keys).toContain(providersKey({}));
-		expect(keys).toContain(providersKey({ search: "okta", statuses: ["pending"] }));
+		const node = await route();
+		expect(h.listed).toEqual([{}]);
+		expect(dehydratedKeys(node).filter((k) => k.startsWith('[["sso","providers"]'))).toEqual([providersKey({})]);
 	});
 
 	it("renders the no-access state, and prefetches nothing, for a viewer the bootstrap refuses", async () => {
@@ -247,38 +259,45 @@ describe("the SSO route's plan gate (F021)", () => {
 		expect(h.listed).toEqual([]);
 	});
 
-	// R6 E-22: the entitled skeleton has the manager's shape — the provider rail beside the detail
-	// pane — not one plain panel, and the SCIM section's block under Enforcement (#8652).
-	it("loading draws the rail-and-pane split and the SCIM section for an entitled org", () => {
+	// Δ5: the entitled skeleton draws every section under the heading the page will give it.
+	it("loading draws all five sections under their real headings for an entitled org", () => {
 		act(() => useWorkspaceStore.setState({ entitlements: { ...COMMUNITY_ENTITLEMENTS, sso: true } }));
 		const { container } = render(<SsoLoading />);
 		const root = container.querySelector('[data-slot="skeleton-root"]');
-		expect(root?.querySelector(".lg\\:grid-cols-\\[280px_1fr\\]")).not.toBeNull();
-		expect(root?.querySelector("[data-slot=\"sso-scim-skeleton\"]")).not.toBeNull();
-		// The Enforcement section's block under its heading (#8650).
-		expect(root?.querySelector("[data-slot=\"sso-enforcement-skeleton\"]")).not.toBeNull();
+		const headings = [...(root?.querySelectorAll("h2") ?? [])].map((h) => h.textContent);
+		expect(headings).toEqual([
+			"Sign-in requirements",
+			"Identity providers",
+			"Enforcement",
+			"Group mapping",
+			"SCIM provisioning",
+		]);
+		expect(root?.querySelector('[data-slot="sso-scim-skeleton"]')).not.toBeNull();
+		expect(root?.querySelector('[data-slot="sso-enforcement-skeleton"]')).not.toBeNull();
 	});
 
 	// The loading state is SYNCHRONOUS (CON-M4): it keys on the workspace store's plan, and while that
 	// is not yet known it draws the entitled shape rather than wait for the actor.
-	it("loading draws the upsell's box alone — no toolbar — for an org known not to have SSO", () => {
+	it("loading draws sign-in requirements and the upsell's box for an org known not to have SSO", () => {
 		act(() => useWorkspaceStore.setState({ entitlements: { ...COMMUNITY_ENTITLEMENTS, sso: false } }));
 		const { container } = render(<SsoLoading />);
-		expect(container.querySelector('[data-upsell-skeleton="false"]')).not.toBeNull();
-		expect(container.querySelector('[data-slot="skeleton-root"]')).toBeNull();
+		const headings = [...container.querySelectorAll("h2")].map((h) => h.textContent);
+		expect(headings).toEqual(["Sign-in requirements", "Single sign-on"]);
+		expect(container.querySelector('[data-slot="sso-upsell-skeleton"]')).not.toBeNull();
+		expect(container.querySelector('[data-slot="sso-providers-skeleton"]')).toBeNull();
 	});
 
 	it.each([
 		["an entitled org", true],
 		["an org whose plan is not known yet", null],
-	] as const)("loading draws the manager's shape for %s", (_label, sso) => {
+	] as const)("loading draws the providers table for %s", (_label, sso) => {
 		act(() =>
 			useWorkspaceStore.setState({
 				entitlements: sso === null ? null : { ...COMMUNITY_ENTITLEMENTS, sso },
 			}),
 		);
 		const { container } = render(<SsoLoading />);
-		expect(container.querySelector("[data-upsell-skeleton]")).toBeNull();
-		expect(container.querySelector('[data-slot="skeleton-root"]')).not.toBeNull();
+		expect(container.querySelector('[data-slot="sso-upsell-skeleton"]')).toBeNull();
+		expect(container.querySelector('[data-slot="sso-providers-skeleton"]')).not.toBeNull();
 	});
 });

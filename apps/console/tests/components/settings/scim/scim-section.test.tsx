@@ -180,10 +180,10 @@ describe("with connections", () => {
 		expect(screen.getByText("Signing in with SSO no longer adds members.")).toBeTruthy();
 	});
 
-	it("a member sees View and every write disabled with the reason", () => {
+	it("a member sees View, and no Set up SCIM: the page's notice names who holds Manage members (org settings design 2026-12-31, Δ3)", () => {
 		renderBody(boot({ canManage: false }), [okta()]);
-		expect(screen.getByRole("button", { name: /Set up SCIM/ })).toBeDisabled();
-		expect(screen.getAllByText(SCIM_ADMINS_ONLY).length).toBeGreaterThan(0);
+		expect(screen.queryByRole("button", { name: /Set up SCIM/ })).toBeNull();
+		expect(screen.queryByText(SCIM_ADMINS_ONLY)).toBeNull();
 		expect(screen.getByRole("button", { name: "View Okta" })).toBeTruthy();
 	});
 
@@ -344,12 +344,12 @@ describe("the reads", () => {
 		h.handlers["scim.bootstrap"] = () => (fail ? Promise.reject(new Error("down")) : new Promise(() => {}));
 		h.handlers["scim.connections"] = () => (fail ? Promise.reject(new Error("down")) : new Promise(() => {}));
 		h.handlers["sso.providers"] = async () => [];
-		const { unmount } = render(<ScimSection orgId="o1" orgSlug="acme" />, { wrapper });
+		const { unmount } = render(<ScimSection orgName="acme" />, { wrapper });
 		expect(screen.getByText("SCIM provisioning")).toBeTruthy();
 		expect(document.querySelector("[data-slot='scim-skeleton']")).not.toBeNull();
 		unmount();
 		fail = true;
-		render(<ScimSection orgId="o1" orgSlug="acme" />, { wrapper });
+		render(<ScimSection orgName="acme" />, { wrapper });
 		expect(await screen.findByText("Couldn't load your SCIM connections")).toBeTruthy();
 		expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 	});
