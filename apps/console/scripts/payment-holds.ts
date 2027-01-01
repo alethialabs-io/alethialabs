@@ -738,9 +738,11 @@ async function movedReleaseUnderLock(
 	// The payer's lease is renewed before anything the decision may lead to: a sync, or the release.
 	if (!(await deps.moved.lease.renewPurchaseLease(lease))) return refuseMoved(print, "lease_lost", ctx);
 
-	// Step 8: at most one sync of X, with the object this run read and no event time.
+	// Step 8: at most one sync of X, with the object this run read and no event time. The operator is
+	// moving X to T, so X's customer may replace the one T's row stores (`replaceCustomer`); no other
+	// sync may (lib/billing/queries.ts `customerMayApply`).
 	if (decision.kind === "sync_first" && read.sub) {
-		await deps.moved.sync.syncSubscriptionToBilling(read.sub);
+		await deps.moved.sync.syncSubscriptionToBilling(read.sub, { replaceCustomer: true });
 		decision = decideMovedRelease({
 			...facts,
 			syncedOnce: true,

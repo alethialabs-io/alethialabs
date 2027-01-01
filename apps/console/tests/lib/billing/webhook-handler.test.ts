@@ -17,6 +17,12 @@
 import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The org binding (lib/billing/customer-binding.ts) is tests/lib/billing/customer-binding.test.ts's
+// subject; here every event is for its org's own stored customer.
+vi.mock("@/lib/billing/customer-binding", async (importActual) => ({
+	...(await importActual<typeof import("@/lib/billing/customer-binding")>()),
+	bindEventToOrg: vi.fn(async () => "own"),
+}));
 vi.mock("@/lib/analytics/server", () => ({ captureServer: vi.fn() }));
 vi.mock("@/lib/billing/ai-quota", () => ({ grantAiCredits: vi.fn() }));
 vi.mock("@/lib/billing/factura/register", () => ({}));

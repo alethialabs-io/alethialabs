@@ -283,6 +283,26 @@ export interface SubscriptionBillingWrite {
 	currentPeriodEnd: Date | null;
 	/** Stripe's event `created` time; null from a server action that read the subscription live. */
 	eventAt: Date | null;
+	/**
+	 * When true, the write may replace a DIFFERENT customer stored on the row. Only the server's own binding
+	 * of a create-a-team subscription to its org passes it: the link (`linkSetupToOrg`,
+	 * lib/billing/payment-holds/sweeper.ts), the setup closer finishing a link (`settleOpenSetup`,
+	 * lib/billing/pending-org-setup.ts) and the operator's moved release (scripts/payment-holds.ts, ADR 0002
+	 * §5.8). Every other write, the webhook's included, applies only while the row stores no customer or
+	 * this one (`customerMayApply`).
+	 */
+	replaceCustomer?: boolean;
+}
+
+/**
+ * The customer half of the guard: a subscription write applies only while the row stores no Stripe
+ * customer or the write's own. The org's customer is set by `ensureCustomer`, or by the first write for an
+ * org that has none, and a subscription of another customer never replaces it unless the caller is one of
+ * the server's own create-a-team bindings (`replaceCustomer`, above).
+ */
+export function customerMayApply(customerId: string, replaceCustomer = false): SQL {
+	if (replaceCustomer) return sql`true`;
+	return sql`(${organizationBilling.stripeCustomerId} IS NULL OR ${organizationBilling.stripeCustomerId} = ${customerId})`;
 }
 
 /**
@@ -391,6 +411,7 @@ export async function writeSubscriptionToBilling(
 					and(
 						eq(organizationBilling.organizationId, input.organizationId),
 						sameSubscriptionMayApply(PLAN_SLOT, incoming),
+						customerMayApply(input.stripeCustomerId, input.replaceCustomer),
 					),
 				)
 				.returning({ id: organizationBilling.id });
@@ -419,7 +440,7 @@ export async function writeSubscriptionToBilling(
 			.onConflictDoUpdate({
 				target: organizationBilling.organizationId,
 				set: { ...fields, stripeSubscriptionEventAt: nextEventAt(PLAN_SLOT, incoming) },
-				setWhere: subscriptionMayApply(PLAN_SLOT, incoming),
+				setWhere: sql`(${subscriptionMayApply(PLAN_SLOT, incoming)} AND ${customerMayApply(input.stripeCustomerId, input.replaceCustomer)})`,
 			})
 			.returning({ id: organizationBilling.id });
 		return { applied: rows.length > 0, before };
@@ -432,6 +453,8 @@ export interface AiSubscriptionWrite {
 	aiTier: AiTier;
 	aiSubscriptionStatus: BillingStatus;
 	aiStripeSubscriptionId: string;
+	/** The AI subscription's Stripe customer: the write applies only while the row stores no customer or this one. */
+	stripeCustomerId: string;
 	/** Stripe's event `created` time; null from a server action that read the subscription live. */
 	eventAt: Date | null;
 }
@@ -467,6 +490,7 @@ export async function applyAiSubscriptionToBilling(
 				and(
 					eq(organizationBilling.organizationId, input.organizationId),
 					sameSubscriptionMayApply(AI_SLOT, incoming),
+					customerMayApply(input.stripeCustomerId),
 				),
 			)
 			.returning({ id: organizationBilling.id });
@@ -482,7 +506,7 @@ export async function applyAiSubscriptionToBilling(
 		.onConflictDoUpdate({
 			target: organizationBilling.organizationId,
 			set: { ...fields, aiStripeSubscriptionEventAt: nextEventAt(AI_SLOT, incoming) },
-			setWhere: subscriptionMayApply(AI_SLOT, incoming),
+			setWhere: sql`(${subscriptionMayApply(AI_SLOT, incoming)} AND ${customerMayApply(input.stripeCustomerId)})`,
 		})
 		.returning({ id: organizationBilling.id });
 	return rows.length > 0;
