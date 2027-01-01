@@ -7,7 +7,8 @@
 // `useActionMutation` (#6129): pending disables Save (the double-submit guard), a server field
 // refusal (a slug the dimension already has) lands under its field, and every classification read is
 // invalidated. An edit with nothing changed cannot be saved. Grayscale: no color accent (the design
-// system carries no hue).
+// system carries no hue). What the promotion gates do is written under their switches, never only in
+// a tooltip (org settings design 2026-12-31).
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@repo/ui/button";
@@ -22,7 +23,8 @@ import {
 import { Input } from "@repo/ui/input";
 import { Switch } from "@repo/ui/switch";
 import { Check, ShieldCheck } from "lucide-react";
-import { useEffect, useId } from "react";
+import { useTranslations } from "next-intl";
+import { useEffect, useId, useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { DiscardPrompt, useUnsavedGuard } from "@/components/confirm/use-unsaved-guard";
 import { z } from "zod";
@@ -42,30 +44,36 @@ import {
 	valueInputSchema,
 } from "@/lib/validations/classification";
 import { slugifyOrEmpty } from "@/lib/utils/slugify";
-import { InfoHint } from "./classification-ui";
 
-/** The minimum-approvals message: the one thing the number field can be wrong about. */
-const MIN_APPROVALS_MESSAGE = "Enter a whole number from 1 to 10.";
+/** The dialog's own words for the rules zod would otherwise phrase ("Too small: expected …"). */
+interface ValueFormWords {
+	labelRequired: string;
+	labelTooLong: string;
+	slugRequired: string;
+	minApprovals: string;
+}
 
 /**
- * The shared value rule with the dialog's own words where zod's default would show ("Too small:
- * expected string to have >=1 characters"). Every other rule — the slug's format, the lengths — is
- * the shared schema's, so the server and this form still refuse the same input.
+ * The shared value rule with the dialog's own words where zod's default would show. Every other rule —
+ * the slug's format, the lengths — is the shared schema's, so the server and this form still refuse
+ * the same input.
  */
-const valueFormSchema = valueInputSchema.extend({
-	label: z.string().trim().min(1, "Enter a label.").max(80, "Keep the label to 80 characters."),
-	value: z.string().min(1, "Enter a slug, or type a label to derive one.").pipe(slugSchema),
-	enforcement: enforcementSchema
-		.extend({
-			min_approvals: z
-				.number({ error: MIN_APPROVALS_MESSAGE })
-				.int(MIN_APPROVALS_MESSAGE)
-				.min(1, MIN_APPROVALS_MESSAGE)
-				.max(10, MIN_APPROVALS_MESSAGE),
-		})
-		.nullable()
-		.optional(),
-});
+function valueFormSchema(words: ValueFormWords) {
+	return valueInputSchema.extend({
+		label: z.string().trim().min(1, words.labelRequired).max(80, words.labelTooLong),
+		value: z.string().min(1, words.slugRequired).pipe(slugSchema),
+		enforcement: enforcementSchema
+			.extend({
+				min_approvals: z
+					.number({ error: words.minApprovals })
+					.int(words.minApprovals)
+					.min(1, words.minApprovals)
+					.max(10, words.minApprovals),
+			})
+			.nullable()
+			.optional(),
+	});
+}
 
 /** The fields the editor renders from. */
 const WATCHED = ["label", "enforcement"] as const;
@@ -90,10 +98,12 @@ export function ValueEditor({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
+	const t = useTranslations("classification.valueEditor");
 	const isEdit = Boolean(value);
-	// Each switch is named by its visible row title, by reference (#4352). The title's `<span>`
-	// stops short of the `InfoHint` beside it, so the hint's trigger is not read into the name.
+	// Each switch is named by its visible row title and described by the sentence under it (#4352).
 	const enforceLabelId = useId();
+	const enforceHintId = useId();
+	const verifyHintId = useId();
 	const approvalLabelId = useId();
 	const verifyLabelId = useId();
 	const labelFieldId = useId();
@@ -102,8 +112,18 @@ export function ValueEditor({
 	const labelErrorId = useId();
 	const slugErrorId = useId();
 	const minApprovalsErrorId = useId();
+	const schema = useMemo(
+		() =>
+			valueFormSchema({
+				labelRequired: t("labelRequired"),
+				labelTooLong: t("labelTooLong"),
+				slugRequired: t("slugRequired"),
+				minApprovals: t("minApprovalsInvalid"),
+			}),
+		[t],
+	);
 	const form = useForm<ValueInput>({
-		resolver: zodResolver(valueFormSchema),
+		resolver: zodResolver(schema),
 		defaultValues: {
 			value: value?.value ?? "",
 			label: value?.label ?? "",
@@ -179,12 +199,12 @@ export function ValueEditor({
 			>
 				<DialogContent className="sm:max-w-[440px]">
 					<DialogHeader>
-						<DialogDescription className="vx-label text-text-tertiary">
-							Value · {dimensionLabel}
-						</DialogDescription>
-						<DialogTitle className="font-display text-ui-xl">
-							{isEdit ? "Edit value" : "New value"}
+						<DialogTitle className="text-ui-lg font-medium leading-snug">
+							{isEdit ? t("titleEdit") : t("titleNew")}
 						</DialogTitle>
+						<DialogDescription className="text-ui-sm text-text-secondary">
+							{t("description", { dimension: dimensionLabel })}
+						</DialogDescription>
 					</DialogHeader>
 
 					{/* noValidate: the number field's native min/max would otherwise stop the submit with the
@@ -193,12 +213,12 @@ export function ValueEditor({
 						<div className="flex gap-3">
 							<div className="flex-1">
 								<label htmlFor={labelFieldId} className="mb-1.5 block text-xs font-medium">
-									Label
+									{t("label")}
 								</label>
 								<Input
 									id={labelFieldId}
 									autoFocus
-									placeholder="Production"
+									placeholder={t("labelPlaceholder")}
 									aria-invalid={form.formState.errors.label ? true : undefined}
 									aria-describedby={form.formState.errors.label ? labelErrorId : undefined}
 									{...form.register("label")}
@@ -215,11 +235,11 @@ export function ValueEditor({
 							</div>
 							<div className="flex-1">
 								<label htmlFor={slugFieldId} className="mb-1.5 block text-xs font-medium">
-									Slug
+									{t("slug")}
 								</label>
 								<Input
 									id={slugFieldId}
-									placeholder="prod"
+									placeholder={t("slugPlaceholder")}
 									aria-invalid={form.formState.errors.value ? true : undefined}
 									aria-describedby={form.formState.errors.value ? slugErrorId : undefined}
 									className="font-mono text-xs"
@@ -237,22 +257,17 @@ export function ValueEditor({
 								<div className="flex items-start gap-2">
 									<ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-text-tertiary" />
 									<div>
-										<div className="flex items-center gap-1.5 text-ui-sm font-medium">
-											<span id={enforceLabelId}>Enforce promotion gates</span>
-											<InfoHint>
-												When an environment is tagged with this value, promotions{" "}
-												<em>into</em> that environment require these gates — on top of the
-												environment{"'"}s own protection rules. The classification becomes
-												the policy.
-											</InfoHint>
+										<div id={enforceLabelId} className="text-ui-sm font-medium">
+											{t("enforce")}
 										</div>
-										<p className="mt-0.5 text-ui-xs text-text-tertiary">
-											Applies to any environment carrying this value.
+										<p id={enforceHintId} className="mt-0.5 text-ui-xs text-text-secondary">
+											{t("enforceHint")}
 										</p>
 									</div>
 								</div>
 								<Switch
 									aria-labelledby={enforceLabelId}
+									aria-describedby={enforceHintId}
 									checked={enforceOn}
 									onCheckedChange={setEnforce}
 								/>
@@ -262,7 +277,7 @@ export function ValueEditor({
 								<div className="space-y-3 border-t p-3">
 									<div className="flex items-center justify-between gap-4">
 										<div id={approvalLabelId} className="text-ui-sm">
-											Require manual approval
+											{t("requireApproval")}
 										</div>
 										<Switch
 											aria-labelledby={approvalLabelId}
@@ -275,15 +290,15 @@ export function ValueEditor({
 										/>
 									</div>
 									<div className="flex items-center justify-between gap-4">
-										<div className="flex items-center gap-1.5 text-ui-sm">
-											<span id={verifyLabelId}>Require verify pass</span>
-											<InfoHint>
-												The elench verify gate must pass on the promotion{"'"}s plan (no
-												unwaived hard control failures).
-											</InfoHint>
+										<div className="text-ui-sm">
+											<div id={verifyLabelId}>{t("requireVerify")}</div>
+											<p id={verifyHintId} className="mt-0.5 text-ui-xs text-text-secondary">
+												{t("requireVerifyHint")}
+											</p>
 										</div>
 										<Switch
 											aria-labelledby={verifyLabelId}
+											aria-describedby={verifyHintId}
 											checked={enforcement.require_verify_pass}
 											onCheckedChange={(v) =>
 												form.setValue("enforcement.require_verify_pass", v, {
@@ -296,7 +311,7 @@ export function ValueEditor({
 										<div>
 											<div className="flex items-center justify-between gap-4">
 												<label htmlFor={minApprovalsId} className="text-ui-sm">
-													Minimum approvals
+													{t("minApprovals")}
 												</label>
 												<Input
 													id={minApprovalsId}
@@ -332,7 +347,7 @@ export function ValueEditor({
 								onClick={requestClose}
 								disabled={save.isPending}
 							>
-								Cancel
+								{t("cancel")}
 							</Button>
 							{/* An edit with nothing changed has nothing to save; a new value always does. */}
 							{/* The verb names the write in flight: an edit updates the value, a create adds it —
@@ -343,7 +358,7 @@ export function ValueEditor({
 								disabled={!label || (isEdit && !dirty)}
 							>
 								<Check className="size-3.5" />
-								{save.isPending ? (isEdit ? "Updating value…" : "Adding value…") : "Save value"}
+								{save.isPending ? (isEdit ? t("updating") : t("adding")) : t("save")}
 							</Button>
 						</DialogFooter>
 					</form>
@@ -351,9 +366,9 @@ export function ValueEditor({
 			</Dialog>
 			<DiscardPrompt
 				{...prompt}
-				title={isEdit ? "Discard changes to this value?" : "Discard this value?"}
-				description="Your edits have not been saved. Closing drops them."
-				confirmLabel="Discard"
+				title={isEdit ? t("discardTitleEdit") : t("discardTitleNew")}
+				description={t("discardBody")}
+				confirmLabel={t("discardConfirm")}
 			/>
 		</>
 	);
