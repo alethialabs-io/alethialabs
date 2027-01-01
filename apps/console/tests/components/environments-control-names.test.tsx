@@ -262,6 +262,8 @@ describe("NewEnvironmentDialog — the duplicate base picker is named", () => {
 					...e,
 					project_id: "p1",
 					is_default: e.id === "env-dev",
+					fabric_id: null,
+					placement_mode: "dedicated",
 				}))}
 				onCreated={() => {}}
 			/>,
