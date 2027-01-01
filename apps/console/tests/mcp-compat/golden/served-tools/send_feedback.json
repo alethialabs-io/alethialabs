@@ -19,7 +19,8 @@
     },
     "required": [
       "text"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Send feedback",

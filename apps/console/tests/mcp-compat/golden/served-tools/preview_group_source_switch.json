@@ -18,7 +18,8 @@
     },
     "required": [
       "group_source"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Preview a group source switch",

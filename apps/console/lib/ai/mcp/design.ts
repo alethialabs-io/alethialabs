@@ -25,6 +25,7 @@ import "server-only";
 import { z } from "zod";
 import type { Actor } from "@/lib/authz/types";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
+import type { EnvironmentStage } from "@/lib/db/schema";
 import { projectHref } from "@/lib/routing";
 import { log } from "@/lib/observability/log";
 import { planShorthandCreate, scanSet, shorthandOfMcpArgs, shorthandRequestShape, type ShorthandProblem } from "@/lib/projects/create-shorthand";
@@ -35,6 +36,7 @@ import { addEnvironmentBody } from "@/lib/validations/cli-request-bodies";
 import { designSaveSchema } from "@/lib/validations/project-form.schema";
 import { designDataServiceLimitIssues } from "@/lib/cloud-providers/data-service-limits";
 import { applyJsonPatch, formatPointer } from "./json-patch";
+import { type UnknownKey, unknownKeyMessage, unknownKeys } from "./portable-schema";
 import { type HandledTool, McpToolRefusal, served } from "./served";
 import { EXTERNAL_TOOLS, type ExternalToolName } from "./surface";
 
@@ -139,6 +141,12 @@ export interface DesignDeps {
 	 * edit reads exactly like one that does not exist.
 	 */
 	createEnvironment(actor: Actor, projectId: string, input: AddEnvironmentInput): Promise<CreateEnvironmentOutcome>;
+	/**
+	 * Whether the caller's organization keeps agents off production (the agent policy's
+	 * `agentsMayNotApplyToProduction`, lib/agents/policy.ts). A shorthand create then starts in
+	 * development (A-19), because an agent could never apply a production environment it made.
+	 */
+	agentsKeptOffProduction(actor: Actor): Promise<boolean>;
 }
 
 /**
@@ -167,18 +175,67 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Every problem the board's validator finds in `design`, each with its JSON Pointer. */
-export function validateDesign(design: unknown): { ok: true; design: ValidDesign } | { ok: false; errors: DesignProblem[] } {
+/** The design's JSON Schema, read for the keys it names; built once, null when it cannot be. */
+let designKeysDocument: Record<string, unknown> | null | undefined;
+
+/** {@link designKeysDocument}, built on first use. */
+function designDocument(): Record<string, unknown> | null {
+	if (designKeysDocument === undefined) {
+		try {
+			designKeysDocument = z.toJSONSchema(designSaveSchema, { io: "input", unrepresentable: "any" });
+		} catch (err) {
+			log.warn("design tools: the design schema has no JSON Schema; unknown keys are not refused", { error: String(err) });
+			designKeysDocument = null;
+		}
+	}
+	return designKeysDocument;
+}
+
+/**
+ * The keys of `design` the board's validator does not know, and so would DROP in silence (SL-D16): a
+ * misspelt `/services/0/replica` saved as if nothing had been asked. A key that `baseline` carries at
+ * the same place too is left out: it was already in the stored design, so this write did not add it.
+ */
+function unknownDesignKeys(design: unknown, baseline: unknown): DesignProblem[] {
+	const document = designDocument();
+	if (document === null) return [];
+	const pointer = (found: UnknownKey) => formatPointer([...found.path.map(String), found.key]);
+	const before = baseline === undefined ? new Set<string>() : new Set(unknownKeys(baseline, document).map(pointer));
+	return unknownKeys(design, document)
+		.filter((found) => !before.has(pointer(found)))
+		.map((found) => ({
+			path: pointer(found),
+			code: "unknown_key",
+			message: unknownKeyMessage(found),
+			fix: "Remove it, or use one of the allowed keys.",
+		}));
+}
+
+/**
+ * Every problem the board's validator finds in `design`, each with its JSON Pointer, and every key it
+ * would drop. `baseline` is the design the change starts from, whose own unknown keys are not this
+ * change's to answer for.
+ */
+export function validateDesign(
+	design: unknown,
+	baseline?: unknown,
+): { ok: true; design: ValidDesign } | { ok: false; errors: DesignProblem[] } {
+	const unknown = unknownDesignKeys(design, baseline);
 	const parsed = designSaveSchema.safeParse(design);
-	if (parsed.success) return { ok: true, design: parsed.data };
+	if (parsed.success && unknown.length === 0) return { ok: true, design: parsed.data };
 	return {
 		ok: false,
-		errors: parsed.error.issues.map((issue) => ({
-			path: formatPointer(issue.path.map(String)),
-			code: issue.code,
-			message: issue.message,
-			fix: null,
-		})),
+		errors: [
+			...unknown,
+			...(parsed.success
+				? []
+				: parsed.error.issues.map((issue) => ({
+						path: formatPointer(issue.path.map(String)),
+						code: issue.code,
+						message: issue.message,
+						fix: null,
+					}))),
+		],
 	};
 }
 
@@ -233,7 +290,51 @@ const MCP_FIX: Partial<Record<ShorthandProblem["code"], string>> = {
 
 /** True when the call uses the shorthand rather than a design. */
 function isShorthand(input: CreateProjectArgs): boolean {
-	return input.cloud_account !== undefined || input.region !== undefined || input.template !== undefined || input.from_scans !== undefined;
+	return (
+		input.cloud_account !== undefined ||
+		input.region !== undefined ||
+		input.template !== undefined ||
+		input.from_scans !== undefined ||
+		input.stage !== undefined
+	);
+}
+
+/** The stage a shorthand create's one environment gets, and the sentence that says why when it was not asked for. */
+type ShorthandStage = { ok: true; stage: EnvironmentStage; notice: string | null } | { ok: false; problem: DesignProblem };
+
+/** The sentence a create answers with when the organization's policy chose the environment's stage. */
+export const AGENTS_OFF_PRODUCTION_NOTICE =
+	"This organization keeps agents off production, so the project starts with a development environment. A person can add a production environment in the console.";
+
+/**
+ * The stage of a shorthand create's environment (A-19): the one asked for, else production, except
+ * that an organization keeping agents off production gets development, said in the answer, and a
+ * request for production is refused there rather than making an environment the agent could never apply.
+ */
+async function shorthandStage(input: CreateProjectArgs, deps: DesignDeps, actor: Actor): Promise<ShorthandStage> {
+	const keptOff = await deps.agentsKeptOffProduction(actor);
+	if (!keptOff) return { ok: true, stage: input.stage ?? "production", notice: null };
+	if (input.stage === "production") {
+		return argumentProblem(
+			"/stage",
+			"agents_not_on_production",
+			"This organization keeps agents off production, so an agent cannot create a production environment.",
+			"Leave out stage, or pass development or staging. A person can add production in the console.",
+		);
+	}
+	return input.stage === undefined
+		? { ok: true, stage: "development", notice: AGENTS_OFF_PRODUCTION_NOTICE }
+		: { ok: true, stage: input.stage, notice: null };
+}
+
+/**
+ * `design` with its one environment set to `stage`, named after it: the shorthand builds production
+ * alone (components/create-project/build-create.ts), and a production design is left as it was built.
+ */
+function withStage(design: Record<string, unknown>, stage: EnvironmentStage): Record<string, unknown> {
+	if (stage === "production" || !isRecord(design.project)) return design;
+	const environment = { name: stage, stage, placement_mode: "dedicated", namespace: null, is_default: true };
+	return { ...design, project: { ...design.project, environment_stage: stage, environments: [environment] } };
 }
 
 /**
@@ -244,13 +345,15 @@ function isShorthand(input: CreateProjectArgs): boolean {
  */
 export function createRequestShape(input: CreateProjectArgs): unknown {
 	if (input.design !== undefined && !isShorthand(input)) return { name: input.name.trim(), design: input.design };
-	return shorthandRequestShape({
+	const shape = shorthandRequestShape({
 		name: input.name,
 		cloudAccount: input.cloud_account,
 		region: input.region,
 		template: input.template,
 		fromScans: input.from_scans,
 	});
+	// A stage binds the key too; a call without one hashes exactly as it did before stages existed.
+	return input.stage === undefined ? shape : { shape, stage: input.stage };
 }
 
 /**
@@ -266,7 +369,7 @@ async function createRequest(input: CreateProjectArgs, deps: DesignDeps, limited
 			return argumentProblem(
 				"/design",
 				"design_with_shorthand",
-				"Send a design or the shorthand (cloud_account, region, template, from_scans), not both.",
+				"Send a design or the shorthand (cloud_account, region, template, from_scans, stage), not both.",
 				"Leave out design, or leave out the shorthand arguments.",
 			);
 		}
@@ -324,7 +427,8 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 				pull_request_url: null,
 			});
 			if (!patched.ok) return invalid([patched.problem]);
-			const validated = validateDesign(patched.document);
+			// The stored design is the baseline: only a key this patch adds is refused as unknown.
+			const validated = validateDesign(patched.document, design);
 			if (!validated.ok) return invalid(validated.errors);
 			const written = await deps.writeDesign({ projectId, environmentId, design: validated.design, keyHash });
 			if (!written.ok) return invalid([writeRefusal("", written.error)]);
@@ -348,10 +452,14 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 				url: null,
 				environment_ids: [],
 				proposal_id: null,
+				notice: null,
 				errors,
 			});
-			/** The answer for a project this request made: now, or the first time its key was sent. Read only. */
-			const answer = async (projectId: string, revision: number) => {
+			/**
+			 * The answer for a project this request made: now, or the first time its key was sent. Read
+			 * only. `notice` is this call's own; a replay answers null.
+			 */
+			const answer = async (projectId: string, revision: number, notice: string | null = null) => {
 				const scans = input.design === undefined && input.from_scans ? scanSet(input.from_scans) : null;
 				const made = await deps.createdProject(ctx.actor, projectId, scans);
 				return {
@@ -362,6 +470,7 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 					url: made.slug && made.orgSlug ? new URL(projectHref(made.orgSlug, made.slug), ctx.appOrigin).toString() : null,
 					environment_ids: made.environmentIds,
 					proposal_id: made.proposalId,
+					notice,
 					errors: [],
 				};
 			};
@@ -384,6 +493,11 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 			}
 			const request = await createRequest(input, deps, (ctx.actor.ceiling?.projectIds ?? null) !== null);
 			if (!request.ok) return invalid([request.problem]);
+			// The shorthand's one environment takes the stage the organization's policy allows (A-19).
+			const staged = isShorthand(input) ? await shorthandStage(input, deps, ctx.actor) : null;
+			if (staged !== null && !staged.ok) return invalid([staged.problem]);
+			const notice = staged?.notice ?? null;
+			if (staged !== null) request.design = withStage(request.design, staged.stage);
 			const existing = await deps.findProjectByName(ctx.actor, input.name);
 			if (existing !== null) {
 				return invalid([
@@ -397,7 +511,9 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 			}
 			// The name argument is the project's name; the design's own, if any, is replaced by it.
 			const project = isRecord(request.design.project) ? request.design.project : {};
-			const validated = validateDesign({ ...request.design, project: { ...project, project_name: input.name } });
+			// A shorthand's design is built here, not sent, so its keys are not the caller's to answer for.
+			const document = { ...request.design, project: { ...project, project_name: input.name } };
+			const validated = validateDesign(document, input.design === undefined ? document : undefined);
 			if (!validated.ok) return invalid(validated.errors);
 			const made = await deps.createProject({ design: validated.design, keyHash, requestHash });
 			if (!made.ok && "keyReused" in made) return invalid([keyReused]);
@@ -413,7 +529,7 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 					log.warn("create_project: the scans' proposal was not attached", { project_id: projectId, error: String(err) });
 				}
 			}
-			return answer(projectId, (await deps.findKeyedWrite(ctx.actor, projectId, keyHash)) ?? 0);
+			return answer(projectId, (await deps.findKeyedWrite(ctx.actor, projectId, keyHash)) ?? 0, notice);
 		}),
 
 		create_environment: served(EXTERNAL_TOOLS.create_environment, async (input, ctx) => {

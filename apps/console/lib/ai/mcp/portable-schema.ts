@@ -159,6 +159,201 @@ export function advertisedSchema(schema: z.ZodObject, onInvalid?: () => Promise<
 	};
 }
 
+// ── an argument schema that refuses an unknown key ──────────────────────────────────────────────
+//
+// WHY (SL-D16, E6). A zod `z.object` STRIPS a key it does not know: `{ project_id, enviroment_id }`
+// parsed into `{ project_id }`, and the call ran on the project's default environment. A misspelt
+// argument was dropped in silence, and its JSON Schema said nothing either way (zod writes
+// `additionalProperties: false` only for the output side). An agent was never told.
+//
+// WHAT CHANGES. The advertised argument document closes every object that names its properties
+// (`additionalProperties: false`, unless the schema already says otherwise), and validation refuses a
+// key the document does not name, at any depth, saying which keys are allowed there. Free-form objects
+// (a design, a JSON value: a record with no `properties`) stay open: what is wrong inside a design is
+// the design validator's to say. The rule is read off the JSON Schema, not off zod's internals, so it
+// holds for every tool a domain declares without that domain doing anything.
+
+/** One key a value carries that its schema does not name. */
+export interface UnknownKey {
+	/** Where the object holding it sits, as path segments from the root. */
+	path: (string | number)[];
+	key: string;
+	/** The keys that object may carry. */
+	allowed: string[];
+}
+
+/** `node` with its `$ref` into `root`'s `$defs` (or to `root` itself) followed, at most a few hops. */
+function deref(node: unknown, root: SchemaNode): SchemaNode | null {
+	let current: unknown = node;
+	for (let hop = 0; hop < 8 && isNode(current) && typeof current.$ref === "string"; hop++) {
+		const ref: string = current.$ref;
+		if (ref === ROOT_REF) current = root;
+		else {
+			const name = defNameOf(ref);
+			current = name === null ? null : defsOf(root)[name];
+		}
+	}
+	return isNode(current) ? current : null;
+}
+
+/** True for a plain JSON object value. */
+function isObjectValue(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The branches of an `anyOf` / `oneOf`, followed through references. */
+function branchesOf(node: SchemaNode, root: SchemaNode): SchemaNode[] {
+	const members = Array.isArray(node.anyOf) ? node.anyOf : Array.isArray(node.oneOf) ? node.oneOf : null;
+	if (members === null) return [];
+	return members.map((member) => deref(member, root)).filter((member): member is SchemaNode => member !== null);
+}
+
+/** An object schema's properties, or null when it names none (a record or a free-form object). */
+function propertiesOf(node: SchemaNode): Record<string, unknown> | null {
+	return isNode(node.properties) ? node.properties : null;
+}
+
+/** Walks `value` under `node`, collecting the keys no schema names. Bounded by the value's own depth. */
+function collectUnknownKeys(value: unknown, node: SchemaNode, root: SchemaNode, path: (string | number)[], out: UnknownKey[]): void {
+	if (path.length > 64) return;
+	if (Array.isArray(node.allOf)) {
+		for (const member of node.allOf) {
+			const resolved = deref(member, root);
+			if (resolved) collectUnknownKeys(value, resolved, root, path, out);
+		}
+	}
+	const branches = branchesOf(node, root);
+	if (branches.length > 0) {
+		if (isObjectValue(value)) {
+			const objects = branches.filter((branch) => propertiesOf(branch) !== null);
+			// A branch that takes an object without naming its properties (a record, a free-form JSON value,
+			// the permissive `{}`) admits any key, so nothing is unknown.
+			const open = branches.some((branch) => propertiesOf(branch) === null && (branch.type === "object" || branch.type === undefined));
+			if (objects.length === 0 || open) return;
+			const merged: SchemaNode = {
+				properties: Object.assign({}, ...objects.map((branch) => propertiesOf(branch))),
+				additionalProperties: objects.every((branch) => branch.additionalProperties === undefined || branch.additionalProperties === false)
+					? false
+					: true,
+			};
+			collectUnknownKeys(value, merged, root, path, out);
+		} else if (Array.isArray(value)) {
+			const arrays = branches.filter((branch) => branch.items !== undefined);
+			if (arrays.length === 1 && arrays[0]) collectUnknownKeys(value, arrays[0], root, path, out);
+		}
+		return;
+	}
+	if (isObjectValue(value)) {
+		const properties = propertiesOf(node);
+		const extra = node.additionalProperties;
+		for (const [key, child] of Object.entries(value)) {
+			const known = properties?.[key];
+			if (known !== undefined) {
+				const resolved = deref(known, root);
+				if (resolved) collectUnknownKeys(child, resolved, root, [...path, key], out);
+				continue;
+			}
+			// A schema that names its properties is closed unless it says otherwise; one that names none
+			// (a record) is open, and its values follow `additionalProperties`.
+			if (properties !== null && (extra === undefined || extra === false)) {
+				out.push({ path, key, allowed: Object.keys(properties) });
+				continue;
+			}
+			const resolved = deref(extra, root);
+			if (resolved) collectUnknownKeys(child, resolved, root, [...path, key], out);
+		}
+		return;
+	}
+	if (Array.isArray(value)) {
+		const items = deref(node.items, root);
+		if (items) value.forEach((item, i) => collectUnknownKeys(item, items, root, [...path, i], out));
+	}
+}
+
+/**
+ * Every key in `value` that `schema` (a JSON Schema document) does not name, at any depth. An object
+ * schema with `properties` is read as closed unless its `additionalProperties` says otherwise; a
+ * record, or a schema with no `properties`, admits any key.
+ */
+export function unknownKeys(value: unknown, schema: SchemaNode): UnknownKey[] {
+	const out: UnknownKey[] = [];
+	collectUnknownKeys(value, schema, schema, [], out);
+	return out;
+}
+
+/** The sentence an unknown key is refused with: the key, where, and what is allowed there. */
+export function unknownKeyMessage(found: UnknownKey): string {
+	const where = found.path.length > 0 ? ` in ${clip(found.path.map(String).join("."))}` : "";
+	const allowed = found.allowed.length > 0 ? found.allowed.join(", ") : "none";
+	return `Unknown key "${clip(found.key)}"${where}. Allowed keys: ${allowed}.`;
+}
+
+/** The longest caller-sent key or path an answer repeats back; longer ones are cut, marked with an ellipsis. */
+const ECHO_MAX = 64;
+
+/** `text` cut to {@link ECHO_MAX} characters: the caller's own key, repeated so it can find it, never at any length. */
+function clip(text: string): string {
+	return text.length > ECHO_MAX ? `${text.slice(0, ECHO_MAX)}…` : text;
+}
+
+/** `node` with `additionalProperties: false` on every object schema that names properties and says nothing else. */
+export function closeObjects(node: unknown): unknown {
+	if (Array.isArray(node)) return node.map(closeObjects);
+	if (!isNode(node)) return node;
+	const closed = Object.fromEntries(Object.entries(node).map(([key, value]) => [key, closeObjects(value)]));
+	if (isNode(closed.properties) && closed.additionalProperties === undefined) closed.additionalProperties = false;
+	return closed;
+}
+
+/** The input JSON Schema of each argument schema, built once. */
+const inputDocuments = new WeakMap<z.ZodObject, SchemaNode>();
+
+/** The JSON Schema document `schema`'s arguments are checked against for unknown keys. */
+export function argumentDocument(schema: z.ZodObject): SchemaNode {
+	const cached = inputDocuments.get(schema);
+	if (cached) return cached;
+	const built = portableJsonSchema(schema["~standard"].jsonSchema.input({ target: "draft-2020-12" }));
+	inputDocuments.set(schema, built);
+	return built;
+}
+
+/** The keys `args` carries that the tool's argument schema does not name. */
+export function unknownArguments(schema: z.ZodObject, args: unknown): UnknownKey[] {
+	return unknownKeys(args, argumentDocument(schema));
+}
+
+/**
+ * What the SDK is handed for a tool's ARGUMENTS: {@link advertisedSchema}, with every object that names
+ * its properties closed in the advertised document, and validation that refuses an unknown key (see
+ * above) before zod's own checks run. `onInvalid` is awaited for either refusal.
+ */
+export function advertisedInputSchema(schema: z.ZodObject, onInvalid?: () => Promise<void>): StandardSchemaWithJSON {
+	const base = advertisedSchema(schema)["~standard"];
+	return {
+		"~standard": {
+			...base,
+			validate: async (value, options) => {
+				const unknown = unknownArguments(schema, value);
+				const settled = await base.validate(value, options);
+				const issues = [
+					...unknown.map((found) => ({ message: unknownKeyMessage(found), path: found.path })),
+					...(settled.issues ?? []),
+				];
+				if (issues.length === 0) return settled;
+				if (onInvalid !== undefined) await onInvalid();
+				return { issues };
+			},
+			jsonSchema: {
+				input: (options) => {
+					const closed = closeObjects(base.jsonSchema.input(options));
+					return isNode(closed) ? closed : base.jsonSchema.input(options);
+				},
+				output: base.jsonSchema.output,
+			},
+		},
+	};
+}
+
 // ── a result schema a cached client can still read ──────────────────────────────────────────────
 //
 // WHY. Zod serialises every `z.object` in a result as `additionalProperties: false`, and every
