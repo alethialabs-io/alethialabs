@@ -987,6 +987,15 @@ export const projectServices = pgTable(
 		disruption_budget: jsonb().$type<ServiceDisruptionBudget>(),
 		// A long-running service's CPU autoscaler; NULL = a fixed `replicas` count.
 		autoscale: jsonb().$type<ServiceAutoscale>(),
+		// Whether the service answers on the internet at its own HTTPS hostname (DECISIONS SL-D19:
+		// private by default, public is a switch per service; #10685). Migration 0242 backfilled it
+		// true for every service whose environment already had a domain, so no hostname that answered
+		// before the column existed is taken away. A design save carries it forward by service name
+		// when the input leaves it out (lib/projects/service-exposure.ts).
+		public: boolean().default(false).notNull(),
+		// The DNS label the service answers on under the environment's domain; NULL means the
+		// service's own name. Only a public service may hold one (CHECK below).
+		hostname: text(),
 		// W2 — the build's write-back slot (output column, like registries.repository_url):
 		// the pushed image digest URI (e.g. "<acct>.dkr.ecr.<region>.amazonaws.com/<repo>@sha256:…")
 		// persisted from a BUILD job's result. Distinct from `source` (the user's input);
@@ -1067,6 +1076,13 @@ function serviceContractChecks() {
 					" AND (autoscale->>'cpu_target_percent')::numeric BETWEEN 10 AND 95) IS TRUE",
 			),
 		),
+		// The contract's hostname rules (hostnameSchema, HOSTNAME_REQUIRES_PUBLIC_REASON): one DNS label,
+		// and only on a public service.
+		check(
+			"project_services_hostname_label",
+			sql.raw("hostname IS NULL OR hostname ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'"),
+		),
+		check("project_services_hostname_public_only", sql.raw("hostname IS NULL OR public")),
 	];
 }
 

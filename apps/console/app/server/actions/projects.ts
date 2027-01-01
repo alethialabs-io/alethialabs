@@ -206,6 +206,11 @@ import {
 	withServiceContractFields,
 } from "@/lib/projects/service-contract-columns";
 import {
+	clearServicesKeepingExposure,
+	type ServiceExposure,
+	withoutServiceExposure,
+} from "@/lib/projects/service-exposure";
+import {
 	environmentNameProblem,
 	normalizeEnvironmentName,
 } from "@/lib/validations/names";
@@ -626,12 +631,14 @@ export interface CreateProjectInput {
 type ComponentTx = Parameters<Parameters<typeof withActorScope>[1]>[0];
 
 /** Deletes every component row for one (project, environment) — the delete half of the canvas
- * delete-then-insert reconcile, scoped so other environments are untouched. */
+ * delete-then-insert reconcile, scoped so other environments are untouched. Returns the deleted
+ * services' exposure (`public`, `hostname`) by name, which writeComponents carries forward
+ * (lib/projects/service-exposure.ts). */
 async function clearComponents(
 	tx: ComponentTx,
 	projectId: string,
 	environmentId: string,
-) {
+): Promise<ReadonlyMap<string, ServiceExposure>> {
 	await tx
 		.delete(projectNetwork)
 		.where(envScope(projectNetwork, projectId, environmentId));
@@ -674,9 +681,7 @@ async function clearComponents(
 	await tx
 		.delete(projectHelmRegistries)
 		.where(envScope(projectHelmRegistries, projectId, environmentId));
-	await tx
-		.delete(projectServices)
-		.where(envScope(projectServices, projectId, environmentId));
+	return clearServicesKeepingExposure(tx, projectId, environmentId);
 }
 
 /**
@@ -865,8 +870,8 @@ export async function updateProjectDesign(
 
 		// Reconcile THIS environment's components only (delete-then-insert within the tx);
 		// other environments of the project keep their own config.
-		await clearComponents(tx, projectId, environmentId);
-		await writeComponents(tx, projectId, environmentId, data);
+		const priorExposure = await clearComponents(tx, projectId, environmentId);
+		await writeComponents(tx, projectId, environmentId, data, priorExposure);
 
 		await tx.insert(auditLog).values({
 			project_id: projectId,
@@ -999,8 +1004,10 @@ export async function getProject(
 				// declared service→infra edges round-trip through form-data unchanged.
 				// The contract columns (#10798) come back with NULL read as absent: the design validator
 				// counts a `null` as set, so a NULL column would gate-refuse the next save.
+				// `public` and `hostname` (#10685) are left out while the contract has not offered them
+				// (withoutServiceExposure); the save carries them forward by name instead.
 				services: c.services.map((s) => ({
-					...withServiceContractFields(s),
+					...withoutServiceExposure(withServiceContractFields(s)),
 					bindings: c.serviceBindings.get(s.id) ?? [],
 				})),
 			};
@@ -1099,8 +1106,8 @@ export async function reconcileEnvironmentComponents(
 	return withActorScope(actor, async (tx) => {
 		// Same guard as updateProjectDesign, before the clear (#5565).
 		await assertDesignStoresNoNewCredentials(tx, projectId, data);
-		await clearComponents(tx, projectId, environmentId);
-		await writeComponents(tx, projectId, environmentId, data);
+		const priorExposure = await clearComponents(tx, projectId, environmentId);
+		await writeComponents(tx, projectId, environmentId, data, priorExposure);
 		return { success: true };
 	});
 }

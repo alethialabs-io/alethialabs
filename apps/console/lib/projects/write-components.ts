@@ -27,16 +27,20 @@ import {
 	topicSubscriptions,
 } from "@/lib/db/schema";
 import { insertServiceBindings } from "@/lib/db/service-bindings-sync";
+import { carriedServiceExposure, type ServiceExposure } from "@/lib/projects/service-exposure";
 import { helmRegistryProviderConfigSchema } from "@/lib/validations/project-form.schema";
 
 /** Inserts a form's component rows for one (project, environment). The single source of the
  * per-table form→column mapping, shared by createProject / updateProjectDesign /
- * duplicateEnvironment so environment scoping stays consistent across all three. */
+ * duplicateEnvironment so environment scoping stays consistent across all three. `priorExposure`
+ * is the exposure of the services a save just deleted (clearComponents); a service the input
+ * leaves it unset on keeps it by name (carriedServiceExposure). A create passes none. */
 export async function writeComponents(
 	tx: Tx,
 	projectId: string,
 	environmentId: string,
 	data: CreateProjectInput,
+	priorExposure?: ReadonlyMap<string, ServiceExposure>,
 ) {
 	const base = { project_id: projectId, environment_id: environmentId };
 	await tx.insert(projectNetwork).values({ ...base, ...data.network });
@@ -155,7 +159,13 @@ export async function writeComponents(
 		// strip the form-only `bindings` field from the row insert — the child write below owns it.
 		const insertedServices = await tx
 			.insert(projectServices)
-			.values(data.services.map(({ bindings: _bindings, ...s }) => ({ ...base, ...s })))
+			.values(
+				data.services.map(({ bindings: _bindings, ...s }) => ({
+					...base,
+					...s,
+					...carriedServiceExposure(s, priorExposure),
+				})),
+			)
 			.returning({ id: projectServices.id, name: projectServices.name });
 		const svcIdByName = new Map(insertedServices.map((r) => [r.name, r.id]));
 		for (const s of data.services) {

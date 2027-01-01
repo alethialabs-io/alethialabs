@@ -71,6 +71,9 @@ const validForm = {
 /** Columns the design never carries: scope, status and the build's write-back. */
 const BOOKKEEPING = new Set(["id", "project_id", "environment_id", "status", "status_message", "estimated_monthly_cost", "created_at", "updated_at", "resolved_image"]);
 
+/** The exposure columns (#10685): carried by the save and left out of the design read until offered (withoutServiceExposure). */
+const EXPOSURE = new Set(["public", "hostname"]);
+
 const image = { kind: "image" as const, image: "ghcr.io/acme/app:1.0.0" };
 const probe = { type: "http" as const, path: "/ready", port: 8080, initial_delay_seconds: 5, period_seconds: 10, failure_threshold: 3 };
 const services = [
@@ -192,7 +195,7 @@ describe("the offered service contract fields round-trip (#10808)", () => {
 		// The rows here are untyped records, so the same rule is applied by key.
 		const designAgain = rows.map((row) =>
 			Object.fromEntries(
-				Object.entries(row).filter(([key, value]) => !BOOKKEEPING.has(key) && !(value === null && FIELDS.some((f) => f === key))),
+				Object.entries(row).filter(([key, value]) => !BOOKKEEPING.has(key) && !EXPOSURE.has(key) && !(value === null && FIELDS.some((f) => f === key))),
 			),
 		);
 		const reparsed = designSaveSchema.safeParse({ ...validForm, services: designAgain });
