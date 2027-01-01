@@ -216,7 +216,6 @@ describe("the provider table (Δ1)", () => {
 		renderPage(true);
 		act(() => useSsoVerifyTarget.getState().request("p2"));
 		await waitFor(() => expect(opened.verify?.providerId).toBe("entra"));
-		expect(useSsoVerifyTarget.getState().id).toBeNull();
 	});
 });
 

@@ -25,7 +25,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { KeyRound, MoreHorizontal, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { deleteSsoProvider, type SsoBootstrap, type SsoProviderRow } from "@/app/server/actions/sso";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { DataTable } from "@/components/data-table";
@@ -174,15 +174,15 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 	// The name the confirmation is RENDERING, which outlives `deleting` by one close.
 	const [deletingName, setDeletingName] = useState("");
 
-	// "Verify the domain" in the Enforcement section asks for this provider's Verify domain modal.
+	// "Verify the domain" in the Enforcement section asks for a provider's Verify domain modal; it opens
+	// for a pending provider this viewer may verify, and closing it clears the request.
 	const verifyTarget = useSsoVerifyTarget((s) => s.id);
 	const clearVerifyTarget = useSsoVerifyTarget((s) => s.clear);
-	useEffect(() => {
-		if (verifyTarget === null || providers === undefined) return;
-		const target = providers.find((p) => p.id === verifyTarget && !p.domainVerified);
-		if (target && canManage) setVerifying(target);
-		clearVerifyTarget();
-	}, [verifyTarget, providers, canManage, clearVerifyTarget]);
+	const requested =
+		canManage && verifyTarget !== null
+			? (providers?.find((p) => p.id === verifyTarget && !p.domainVerified) ?? null)
+			: null;
+	const verifyShown = verifying ?? requested;
 
 	// Whether removing the provider being confirmed would remove the LAST verified one while single
 	// sign-on is enforced (#8650): known before Confirm from the Enforcement section's read, so the
@@ -308,7 +308,13 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				slug={slug}
 			/>
 			<TestConnectionDialog provider={testing} onClose={() => setTesting(null)} />
-			<VerifyDomainDialog provider={verifying} onClose={() => setVerifying(null)} />
+			<VerifyDomainDialog
+				provider={verifyShown}
+				onClose={() => {
+					setVerifying(null);
+					clearVerifyTarget();
+				}}
+			/>
 
 			{/* The console's one confirmation (R6 E-21): it names the provider, stays open while the
 			    removal runs and closes once it has succeeded. */}
