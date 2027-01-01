@@ -281,7 +281,7 @@
 			"key": "probe_enabled",
 			"type": "switch",
 			"label": "Health check",
-			"gated": false,
+			"gated": true,
 			"offeredOn": [
 				"aws",
 				"gcp",

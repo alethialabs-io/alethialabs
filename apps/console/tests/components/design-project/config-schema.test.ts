@@ -532,6 +532,19 @@ describe("service config (W1)", () => {
 		expect(visible("probe_path", { probe: { type: "tcp", port: 8080 } })).toBe(false);
 	});
 
+	it("hides replicas and the health check on a job or cron job, keeping what is stored (#10681)", () => {
+		const probe = { type: "http", path: "/healthz", port: 8080 };
+		for (const key of ["replicas", "probe_enabled", "probe_type", "probe_path", "probe_port"]) {
+			expect(visible(key, { type: "deployment", replicas: 2, probe })).toBe(true);
+			expect(visible(key, { replicas: 2, probe })).toBe(true);
+			expect(visible(key, { type: "job", replicas: 2, probe })).toBe(false);
+			expect(visible(key, { type: "cronjob", replicas: 2, probe })).toBe(false);
+		}
+		// Hidden, not cleared: the stored values still read back.
+		expect(field("probe_enabled")?.get?.({ type: "job", probe })).toBe(true);
+		expect(field("probe_path")?.get?.({ type: "job", probe })).toBe("/healthz");
+	});
+
 	it("edits backing-infra bindings through the dedicated bindings field type", () => {
 		const bindings = field("bindings");
 		expect(bindings?.type).toBe("bindings");

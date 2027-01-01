@@ -4,12 +4,22 @@ binding facet "endpoint" (env CACHE_HOST) for api→cache/sessions could not be 
 secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
 keyless binding reports→database/keyless-db: no aws_region output for the RDS auth-token proxy — binding omitted (fail-closed)
 unbuilt: repo-sourced service not built yet (resolved_image empty)
-nightly: workload type "cronjob" has no manifest template yet
-migrate: workload type "job" has no manifest template yet
+nightly: a cron job needs a schedule, and this one has none, so it is not deployed
+frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
+keyless binding heartbeat→database/keyless-db: no aws_region output for the RDS auth-token proxy — binding omitted (fail-closed)
 --- keyless
 [
   {
     "service": "reports",
+    "target_kind": "database",
+    "target_name": "keyless-db",
+    "engine": "postgres",
+    "status": "failed_closed",
+    "cell_state": "live",
+    "reason": "no aws_region output for the RDS auth-token proxy"
+  },
+  {
+    "service": "heartbeat",
     "target_kind": "database",
     "target_name": "keyless-db",
     "engine": "postgres",
@@ -45,6 +55,7 @@ spec:
           image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
           ports:
             - containerPort: 9000
+              name: http
           env:
             - name: "LOG_LEVEL"
               value: "info"
@@ -125,6 +136,20 @@ spec:
                 name: api
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
 
 --- file bad-name.yaml
 apiVersion: apps/v1
@@ -209,6 +234,261 @@ spec:
                 name: bad-name
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+
+--- file frontend.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+    spec:
+      serviceAccountName: app-ksa
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: frontend
+          image: "ghcr.io/acme/frontend:3"
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 9090
+              name: metrics
+            - containerPort: 5353
+              protocol: UDP
+            - containerPort: 7000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /ready?deep=1
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+      name: http
+    - port: 9090
+      targetPort: 9090
+      protocol: TCP
+      name: metrics
+    - port: 5353
+      targetPort: 5353
+      protocol: UDP
+      name: udp-5353
+    - port: 7000
+      targetPort: 7000
+      protocol: TCP
+      name: tcp-7000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+  annotations:
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-1:556074788436:certificate/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+    alb.ingress.kubernetes.io/listen-ports: "[{\"HTTP\":80},{\"HTTPS\":443}]"
+    alb.ingress.kubernetes.io/scheme: "internet-facing"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/target-type: "ip"
+spec:
+  ingressClassName: alb
+  rules:
+    - host: "frontend.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: frontend
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+
+--- file heartbeat.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: heartbeat
+  namespace: default
+  labels:
+    app.kubernetes.io/name: heartbeat
+    app.kubernetes.io/managed-by: alethia
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: heartbeat
+        app.kubernetes.io/managed-by: alethia
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: heartbeat
+        spec:
+          restartPolicy: Never
+          serviceAccountName: app-ksa
+          imagePullSecrets:
+            - name: regcred
+          containers:
+            - name: heartbeat
+              image: "ghcr.io/acme/h:1"
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              terminationMessagePolicy: FallbackToLogsOnError
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+
+--- file migrate.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: default
+  labels:
+    app.kubernetes.io/name: migrate
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: Never
+      serviceAccountName: app-ksa
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: migrate
+          image: "ghcr.io/acme/m:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file reports.yaml
 apiVersion: apps/v1
@@ -293,6 +573,61 @@ spec:
                 name: reports
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+
+--- file seed.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed
+  namespace: default
+  labels:
+    app.kubernetes.io/name: seed
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seed
+    spec:
+      restartPolicy: Never
+      serviceAccountName: app-ksa
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: seed
+          image: "ghcr.io/acme/s:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file worker.yaml
 apiVersion: apps/v1
@@ -387,6 +722,20 @@ spec:
                 name: worker
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
 
 === provider azure
 --- skipped
@@ -396,12 +745,22 @@ binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could
 binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
 keyless binding reports→database/keyless-db: no azure_db_client_id output for the keyless app federated identity — binding omitted (fail-closed)
 unbuilt: repo-sourced service not built yet (resolved_image empty)
-nightly: workload type "cronjob" has no manifest template yet
-migrate: workload type "job" has no manifest template yet
+nightly: a cron job needs a schedule, and this one has none, so it is not deployed
+frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
+keyless binding heartbeat→database/keyless-db: no azure_db_client_id output for the keyless app federated identity — binding omitted (fail-closed)
 --- keyless
 [
   {
     "service": "reports",
+    "target_kind": "database",
+    "target_name": "keyless-db",
+    "engine": "postgres",
+    "status": "failed_closed",
+    "cell_state": "live",
+    "reason": "no azure_db_client_id output for the keyless app federated identity"
+  },
+  {
+    "service": "heartbeat",
     "target_kind": "database",
     "target_name": "keyless-db",
     "engine": "postgres",
@@ -434,6 +793,7 @@ spec:
           image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
           ports:
             - containerPort: 9000
+              name: http
           env:
             - name: "LOG_LEVEL"
               value: "info"
@@ -504,6 +864,20 @@ spec:
                 name: api
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
 
 --- file bad-name.yaml
 apiVersion: apps/v1
@@ -578,6 +952,245 @@ spec:
                 name: bad-name
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+
+--- file frontend.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: "ghcr.io/acme/frontend:3"
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 9090
+              name: metrics
+            - containerPort: 5353
+              protocol: UDP
+            - containerPort: 7000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /ready?deep=1
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+      name: http
+    - port: 9090
+      targetPort: 9090
+      protocol: TCP
+      name: metrics
+    - port: 5353
+      targetPort: 5353
+      protocol: UDP
+      name: udp-5353
+    - port: 7000
+      targetPort: 7000
+      protocol: TCP
+      name: tcp-7000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+spec:
+  rules:
+    - host: "frontend.az.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: frontend
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+
+--- file heartbeat.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: heartbeat
+  namespace: default
+  labels:
+    app.kubernetes.io/name: heartbeat
+    app.kubernetes.io/managed-by: alethia
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: heartbeat
+        app.kubernetes.io/managed-by: alethia
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: heartbeat
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: heartbeat
+              image: "ghcr.io/acme/h:1"
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              terminationMessagePolicy: FallbackToLogsOnError
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+
+--- file migrate.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: default
+  labels:
+    app.kubernetes.io/name: migrate
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: "ghcr.io/acme/m:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file reports.yaml
 apiVersion: apps/v1
@@ -652,6 +1265,58 @@ spec:
                 name: reports
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+
+--- file seed.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed
+  namespace: default
+  labels:
+    app.kubernetes.io/name: seed
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seed
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: "ghcr.io/acme/s:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file worker.yaml
 apiVersion: apps/v1
@@ -729,6 +1394,20 @@ spec:
                 name: worker
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
 
 === provider azure-no-runner
 --- skipped
@@ -740,12 +1419,22 @@ binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could
 binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
 keyless binding reports→database/keyless-db: no azure_db_fqdn output for keyless Entra auth — binding omitted (fail-closed)
 unbuilt: repo-sourced service not built yet (resolved_image empty)
-nightly: workload type "cronjob" has no manifest template yet
-migrate: workload type "job" has no manifest template yet
+nightly: a cron job needs a schedule, and this one has none, so it is not deployed
+frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
+keyless binding heartbeat→database/keyless-db: no azure_db_fqdn output for keyless Entra auth — binding omitted (fail-closed)
 --- keyless
 [
   {
     "service": "reports",
+    "target_kind": "database",
+    "target_name": "keyless-db",
+    "engine": "postgres",
+    "status": "failed_closed",
+    "cell_state": "live",
+    "reason": "no azure_db_fqdn output for keyless Entra auth"
+  },
+  {
+    "service": "heartbeat",
     "target_kind": "database",
     "target_name": "keyless-db",
     "engine": "postgres",
@@ -778,6 +1467,7 @@ spec:
           image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
           ports:
             - containerPort: 9000
+              name: http
           env:
             - name: "LOG_LEVEL"
               value: "info"
@@ -824,6 +1514,20 @@ spec:
     - port: 80
       targetPort: 9000
       protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
 
 --- file bad-name.yaml
 apiVersion: apps/v1
@@ -878,6 +1582,225 @@ spec:
     - port: 80
       targetPort: 8080
       protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+
+--- file frontend.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: "ghcr.io/acme/frontend:3"
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 9090
+              name: metrics
+            - containerPort: 5353
+              protocol: UDP
+            - containerPort: 7000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /ready?deep=1
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+      name: http
+    - port: 9090
+      targetPort: 9090
+      protocol: TCP
+      name: metrics
+    - port: 5353
+      targetPort: 5353
+      protocol: UDP
+      name: udp-5353
+    - port: 7000
+      targetPort: 7000
+      protocol: TCP
+      name: tcp-7000
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: frontend
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+
+--- file heartbeat.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: heartbeat
+  namespace: default
+  labels:
+    app.kubernetes.io/name: heartbeat
+    app.kubernetes.io/managed-by: alethia
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: heartbeat
+        app.kubernetes.io/managed-by: alethia
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: heartbeat
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: heartbeat
+              image: "ghcr.io/acme/h:1"
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              terminationMessagePolicy: FallbackToLogsOnError
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+
+--- file migrate.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: default
+  labels:
+    app.kubernetes.io/name: migrate
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: "ghcr.io/acme/m:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file reports.yaml
 apiVersion: apps/v1
@@ -932,6 +1855,58 @@ spec:
     - port: 80
       targetPort: 8080
       protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+
+--- file seed.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed
+  namespace: default
+  labels:
+    app.kubernetes.io/name: seed
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seed
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: "ghcr.io/acme/s:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file worker.yaml
 apiVersion: apps/v1
@@ -989,6 +1964,20 @@ spec:
     - port: 80
       targetPort: 8080
       protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
 
 === provider gcp
 --- skipped
@@ -997,12 +1986,22 @@ binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could
 binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
 keyless binding reports→database/keyless-db: keyless DB auth requires namespace "default" (the Workload-Identity subject), got "apps" — binding omitted (fail-closed)
 unbuilt: repo-sourced service not built yet (resolved_image empty)
-nightly: workload type "cronjob" has no manifest template yet
-migrate: workload type "job" has no manifest template yet
+nightly: a cron job needs a schedule, and this one has none, so it is not deployed
+frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
+keyless binding heartbeat→database/keyless-db: keyless DB auth requires namespace "default" (the Workload-Identity subject), got "apps" — binding omitted (fail-closed)
 --- keyless
 [
   {
     "service": "reports",
+    "target_kind": "database",
+    "target_name": "keyless-db",
+    "engine": "postgres",
+    "status": "failed_closed",
+    "cell_state": "live",
+    "reason": "keyless DB auth requires namespace \"default\" (the Workload-Identity subject), got \"apps\""
+  },
+  {
+    "service": "heartbeat",
     "target_kind": "database",
     "target_name": "keyless-db",
     "engine": "postgres",
@@ -1035,6 +2034,7 @@ spec:
           image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
           ports:
             - containerPort: 9000
+              name: http
           env:
             - name: "LOG_LEVEL"
               value: "info"
@@ -1110,6 +2110,20 @@ spec:
                 name: api
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
 
 --- file bad-name.yaml
 apiVersion: apps/v1
@@ -1184,6 +2198,245 @@ spec:
                 name: bad-name
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: bad-name
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+
+--- file frontend.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: "ghcr.io/acme/frontend:3"
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 9090
+              name: metrics
+            - containerPort: 5353
+              protocol: UDP
+            - containerPort: 7000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /ready?deep=1
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: frontend
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+      name: http
+    - port: 9090
+      targetPort: 9090
+      protocol: TCP
+      name: metrics
+    - port: 5353
+      targetPort: 5353
+      protocol: UDP
+      name: udp-5353
+    - port: 7000
+      targetPort: 7000
+      protocol: TCP
+      name: tcp-7000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: frontend
+spec:
+  rules:
+    - host: "frontend.gcp.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: frontend
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+
+--- file heartbeat.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: heartbeat
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: heartbeat
+    app.kubernetes.io/managed-by: alethia
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: heartbeat
+        app.kubernetes.io/managed-by: alethia
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: heartbeat
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: heartbeat
+              image: "ghcr.io/acme/h:1"
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              terminationMessagePolicy: FallbackToLogsOnError
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+
+--- file migrate.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: migrate
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: "ghcr.io/acme/m:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file reports.yaml
 apiVersion: apps/v1
@@ -1258,6 +2511,58 @@ spec:
                 name: reports
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: reports
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+
+--- file seed.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: seed
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seed
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: "ghcr.io/acme/s:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file worker.yaml
 apiVersion: apps/v1
@@ -1335,6 +2640,20 @@ spec:
                 name: worker
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: worker
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
 
 === provider hetzner
 --- skipped
@@ -1345,12 +2664,22 @@ binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could
 binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
 keyless binding reports→database/keyless-db: Unavailable on Hetzner. Postgres runs in-cluster via CloudNativePG — there is no managed instance and no cloud identity plane to mint database tokens against. This database keeps a generated password. — binding omitted (fail-closed)
 unbuilt: repo-sourced service not built yet (resolved_image empty)
-nightly: workload type "cronjob" has no manifest template yet
-migrate: workload type "job" has no manifest template yet
+nightly: a cron job needs a schedule, and this one has none, so it is not deployed
+frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
+keyless binding heartbeat→database/keyless-db: Unavailable on Hetzner. Postgres runs in-cluster via CloudNativePG — there is no managed instance and no cloud identity plane to mint database tokens against. This database keeps a generated password. — binding omitted (fail-closed)
 --- keyless
 [
   {
     "service": "reports",
+    "target_kind": "database",
+    "target_name": "keyless-db",
+    "engine": "postgres",
+    "status": "failed_closed",
+    "cell_state": "excluded",
+    "reason": "Unavailable on Hetzner. Postgres runs in-cluster via CloudNativePG — there is no managed instance and no cloud identity plane to mint database tokens against. This database keeps a generated password."
+  },
+  {
+    "service": "heartbeat",
     "target_kind": "database",
     "target_name": "keyless-db",
     "engine": "postgres",
@@ -1383,6 +2712,7 @@ spec:
           image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
           ports:
             - containerPort: 9000
+              name: http
           env:
             - name: "LOG_LEVEL"
               value: "info"
@@ -1454,6 +2784,20 @@ spec:
                 name: api
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
 
 --- file bad-name.yaml
 apiVersion: apps/v1
@@ -1528,6 +2872,245 @@ spec:
                 name: bad-name
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+
+--- file frontend.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: "ghcr.io/acme/frontend:3"
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 9090
+              name: metrics
+            - containerPort: 5353
+              protocol: UDP
+            - containerPort: 7000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /ready?deep=1
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+      name: http
+    - port: 9090
+      targetPort: 9090
+      protocol: TCP
+      name: metrics
+    - port: 5353
+      targetPort: 5353
+      protocol: UDP
+      name: udp-5353
+    - port: 7000
+      targetPort: 7000
+      protocol: TCP
+      name: tcp-7000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+spec:
+  rules:
+    - host: "frontend.hz.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: frontend
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+
+--- file heartbeat.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: heartbeat
+  namespace: default
+  labels:
+    app.kubernetes.io/name: heartbeat
+    app.kubernetes.io/managed-by: alethia
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: heartbeat
+        app.kubernetes.io/managed-by: alethia
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: heartbeat
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: heartbeat
+              image: "ghcr.io/acme/h:1"
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              terminationMessagePolicy: FallbackToLogsOnError
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+
+--- file migrate.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: default
+  labels:
+    app.kubernetes.io/name: migrate
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: "ghcr.io/acme/m:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file reports.yaml
 apiVersion: apps/v1
@@ -1602,6 +3185,58 @@ spec:
                 name: reports
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+
+--- file seed.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed
+  namespace: default
+  labels:
+    app.kubernetes.io/name: seed
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seed
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: "ghcr.io/acme/s:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file worker.yaml
 apiVersion: apps/v1
@@ -1679,6 +3314,20 @@ spec:
                 name: worker
                 port:
                   number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
 
 === provider none
 --- skipped
@@ -1690,8 +3339,9 @@ binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could
 binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
 binding facet "endpoint" (env PGHOST) for reports→database/keyless-db could not be resolved — env omitted
 unbuilt: repo-sourced service not built yet (resolved_image empty)
-nightly: workload type "cronjob" has no manifest template yet
-migrate: workload type "job" has no manifest template yet
+nightly: a cron job needs a schedule, and this one has none, so it is not deployed
+frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
+binding facet "endpoint" (env PGHOST) for heartbeat→database/keyless-db could not be resolved — env omitted
 --- keyless
 null
 --- file api.yaml
@@ -1718,6 +3368,7 @@ spec:
           image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
           ports:
             - containerPort: 9000
+              name: http
           env:
             - name: "LOG_LEVEL"
               value: "info"
@@ -1764,6 +3415,20 @@ spec:
     - port: 80
       targetPort: 9000
       protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
 
 --- file bad-name.yaml
 apiVersion: apps/v1
@@ -1818,6 +3483,231 @@ spec:
     - port: 80
       targetPort: 8080
       protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+
+--- file frontend.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: "ghcr.io/acme/frontend:3"
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 9090
+              name: metrics
+            - containerPort: 5353
+              protocol: UDP
+            - containerPort: 7000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /ready?deep=1
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+      name: http
+    - port: 9090
+      targetPort: 9090
+      protocol: TCP
+      name: metrics
+    - port: 5353
+      targetPort: 5353
+      protocol: UDP
+      name: udp-5353
+    - port: 7000
+      targetPort: 7000
+      protocol: TCP
+      name: tcp-7000
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: frontend
+  namespace: default
+  labels:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/managed-by: alethia
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: frontend
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+
+--- file heartbeat.yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: heartbeat
+  namespace: default
+  labels:
+    app.kubernetes.io/name: heartbeat
+    app.kubernetes.io/managed-by: alethia
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: heartbeat
+        app.kubernetes.io/managed-by: alethia
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: heartbeat
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: heartbeat
+              image: "ghcr.io/acme/h:1"
+              env:
+                - name: "PGUSER"
+                  valueFrom:
+                    secretKeyRef:
+                      name: heartbeat-database-keyless-db
+                      key: username
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              terminationMessagePolicy: FallbackToLogsOnError
+              securityContext:
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+
+--- file migrate.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: default
+  labels:
+    app.kubernetes.io/name: migrate
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: "ghcr.io/acme/m:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file reports.yaml
 apiVersion: apps/v1
@@ -1883,6 +3773,58 @@ spec:
     - port: 80
       targetPort: 8080
       protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+
+--- file seed.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed
+  namespace: default
+  labels:
+    app.kubernetes.io/name: seed
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: seed
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: "ghcr.io/acme/s:1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
 
 --- file worker.yaml
 apiVersion: apps/v1
@@ -1940,4 +3882,18 @@ spec:
     - port: 80
       targetPort: 8080
       protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
 
