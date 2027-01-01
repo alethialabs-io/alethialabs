@@ -1044,6 +1044,7 @@ func FromServices(services []types.ProjectServiceConfig, opts Options) (apps []A
 		skipped = append(skipped, binds.unresolved...)
 		keyless = append(keyless, binds.keyless...)
 		env := append(append(make([]types.ServiceEnvVar, 0, len(s.Env)+len(binds.env)), s.Env...), binds.env...)
+		env = appendUnsetEnv(env, binds.conventionalEnv)
 		// A keyless binding overrides the ServiceAccount with the Workload-Identity KSA it emits;
 		// otherwise the app keeps opts.ServiceAccount (a chart-created KSA, assumed to exist).
 		sa := opts.ServiceAccount
@@ -1081,6 +1082,22 @@ func FromServices(services []types.ProjectServiceConfig, opts Options) (apps []A
 		})
 	}
 	return apps, skipped, keyless
+}
+
+// appendUnsetEnv adds each conventional variable whose name the container does not already set —
+// the service's own env and its bindings' injections win, and no name is rendered twice.
+func appendUnsetEnv(env, conventional []types.ServiceEnvVar) []types.ServiceEnvVar {
+	set := make(map[string]bool, len(env))
+	for _, e := range env {
+		set[e.Name] = true
+	}
+	for _, e := range conventional {
+		if !set[e.Name] {
+			set[e.Name] = true
+			env = append(env, e)
+		}
+	}
+	return env
 }
 
 // workloadSkipReason says why a service's workload cannot be rendered, or "". Each reason is what the

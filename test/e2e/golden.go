@@ -31,7 +31,9 @@
 //	G8   reach the app                                                  https://web.<domain>/healthz?deep=1
 //	                                                                    answers 200 over a valid chain and
 //	                                                                    the body says Postgres, Redis and
-//	                                                                    the bucket are OK at the commit
+//	                                                                    the bucket are OK at the commit,
+//	                                                                    and no other identity in the
+//	                                                                    project can read the bucket
 //	G5a  one call answers "is it up, and where"                         health, URL and name servers in
 //	                                                                    ONE read (GP-D1-10/-11)
 //	G9   job and cron job                                               migrate completed; heartbeat ran
@@ -156,7 +158,7 @@ var goldenSteps = []goldenStep{
 		Blockers: []goldenBlocker{{10682, "images built from the repo into each cloud's registry (RUN-BUILD)"}}},
 	{ID: "G7", Does: "deliver", Asserts: "one Argo CD Application per service, all Healthy and Synced",
 		Blockers: []goldenBlocker{{10677, "one Argo CD Application per service (RUN-RENDER)"}, {10681, "deployment, job and cron job workloads (RUN-WORKLOADS)"}}},
-	{ID: "G8", Does: "reach the app", Asserts: "https://web.<domain>/healthz?deep=1 answers 200 over a valid chain and the body says Postgres, Redis and the bucket are OK",
+	{ID: "G8", Does: "reach the app", Asserts: "https://web.<domain>/healthz?deep=1 answers 200 over a valid chain and the body says Postgres, Redis and the bucket are OK; another service and a look-alike ServiceAccount are refused the bucket (golden_bucket_isolation.go)",
 		Blockers: []goldenBlocker{{10685, "each service on its own HTTPS hostname (RUN-HOST)"}, {10683, "the service reaches Postgres, Redis and the bucket (RUN-BIND)"}, {10684, "secret environment variables through the cloud's store (RUN-SECRETS)"}}},
 	{ID: "G5a", Does: "ask one call whether it is up, and where", Asserts: "health, URL and name servers in one read",
 		Blockers: []goldenBlocker{{10674, "deployment status and the environment outputs allowlist in one call (AGT-STATUS)"}}},
