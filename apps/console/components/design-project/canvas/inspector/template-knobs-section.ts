@@ -19,11 +19,12 @@
 // A knob is SHOWN only when it can be presented as a person reads every other field: a label in
 // words and one sentence saying what it does (#10761 look). The label is the variable's name read
 // as words, with the cloud's acronyms in capitals (`eks_kms_key_users` → "EKS KMS key users"); the
-// sentence is the first of the template's own description. Two shapes cannot meet that bar yet and
-// are HIDDEN from the section (`hiddenTemplateKnobs` lists them; a value already stored is kept and
-// still carried): a knob whose template gives no description, and a JSON-shaped knob (`map`,
-// `object`, `list(object(…))`), whose HCL type was the only thing that said what to type. Both are
-// for the design lane to give real text and controls to.
+// sentence is the first of the template's own description. A knob that cannot meet that bar is
+// HIDDEN from the section (`hiddenTemplateKnobs` lists it with its reason; a value already stored is
+// kept and still carried): no description, a JSON shape, text that names a variable or carries a
+// maintainer's note, a retired or other cloud's product, or a label that is still the variable read
+// aloud (`knobHiddenReason`). Those are for the design lane to give real text and controls to. A knob
+// whose words name one engine (`mysql_…`, `valkey_…`) is shown only on a node running that engine.
 //
 // What is left is the mapping from a tofu type to a control, and the one rule that makes the whole
 // section honest: UNSETTING A KNOB DELETES THE KEY. A `provider_config` entry holding `null` or `""`
@@ -31,7 +32,7 @@
 // `set` below therefore removes the key when the control is emptied, and never writes an empty
 // sentinel as a value.
 
-import type { CloudProviderSlug } from "@/lib/cloud-providers";
+import { type CloudProviderSlug, dbEngineFamily } from "@/lib/cloud-providers";
 import {
 	credentialGuidance,
 	knobsFor,
@@ -151,7 +152,7 @@ function defaultText(knob: TemplateKnob): string | null {
 
 /** Name segments written in capitals, as the clouds write them. */
 const ACRONYMS: Readonly<Record<string, string>> = {
-	acl: "ACL", acm: "ACM", ad: "AD", aks: "AKS", alb: "ALB", ami: "AMI", api: "API", arn: "ARN",
+	acl: "ACL", acm: "ACM", ack: "ACK", acr: "ACR", ad: "AD", aks: "AKS", alb: "ALB", ami: "AMI", api: "API", arn: "ARN",
 	arns: "ARNs", aws: "AWS", az: "AZ", azs: "AZs", cdn: "CDN", cidr: "CIDR", cidrs: "CIDRs",
 	cmek: "CMEK", cpu: "CPU", db: "DB", dns: "DNS", ebs: "EBS", ec2: "EC2", ecpu: "ECPU", ecr: "ECR",
 	eks: "EKS", gcs: "GCS", gke: "GKE", gpu: "GPU", ha: "HA", http: "HTTP", https: "HTTPS", iam: "IAM",
@@ -159,6 +160,11 @@ const ACRONYMS: Readonly<Record<string, string>> = {
 	nat: "NAT", nlb: "NLB", oidc: "OIDC", os: "OS", pitr: "PITR", rds: "RDS", s3: "S3", sku: "SKU",
 	sns: "SNS", sql: "SQL", sqs: "SQS", ssh: "SSH", ssl: "SSL", ssm: "SSM", tcp: "TCP", tls: "TLS",
 	ttl: "TTL", udp: "UDP", url: "URL", urls: "URLs", vm: "VM", vms: "VMs", vpc: "VPC", waf: "WAF",
+	// Product names, as their makers write them: "elasticache" read as a plain word is how a label
+	// ends up saying "AWS elasticache user name" (#10761 look).
+	cloudwatch: "CloudWatch", elasticache: "ElastiCache", firestore: "Firestore",
+	karpenter: "Karpenter", kubernetes: "Kubernetes", memorystore: "Memorystore", mysql: "MySQL",
+	postgres: "Postgres", postgresql: "PostgreSQL", redis: "Redis", talos: "Talos", valkey: "Valkey",
 };
 
 /**
@@ -175,6 +181,80 @@ export function knobLabel(name: string): string {
 	return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(" ");
 }
 
+/** Why a knob is kept out of the section ({@link knobHiddenReason}). */
+export type KnobHiddenReason =
+	| "no-description"
+	| "json"
+	| "code-in-text"
+	| "internal-note"
+	| "raw-label"
+	| "retired-product"
+	| "other-cloud";
+
+/**
+ * Text that reads as source code rather than as a sentence: a backticked token, a snake_case or
+ * camelCase identifier (a tfvar such as `azure_db_log_exports`, an enum such as `BUILT_IN`), a dotted
+ * path (`settings.insights_config`, `.cluster.adminKubeconfig`, `var.region`, `dns.tf`).
+ */
+const CODE_IN_TEXT: readonly RegExp[] = [
+	/`/,
+	/\b[A-Za-z0-9]+_[A-Za-z0-9_]+\b/,
+	/\b[a-z]{2,}[A-Z][a-z][A-Za-z0-9]*\b/,
+	/\b[A-Za-z_]\w+\.[A-Za-z_]\w+/,
+	/(?:^|[\s(])\.[A-Za-z]/,
+];
+
+/**
+ * A note meant for whoever maintains the template, not for the person setting the value: an issue or
+ * PR reference ("pre-#3027 behaviour"), a shouted status ("OPTIONAL, MySQL only"), or the words of the
+ * machinery behind the field (a provider "slug", the cluster "module", a "resolver").
+ */
+const INTERNAL_NOTE: readonly RegExp[] = [
+	/#\d+/,
+	/\b(?:OPTIONAL|REQUIRED|TODO|FIXME|XXX|DEPRECATED)\b/,
+	/\b(?:slug|slugs|tfvars?|tofu|terraform|opentofu|module|modules|resolver)\b/i,
+];
+
+/**
+ * Products the templates no longer deploy, named in a description written before they moved. The
+ * Azure cache is Azure Managed Redis (`infra/templates/project/azure/azure-cache-redis.tf`), so a
+ * sentence about "Azure Cache for Redis" contradicts the one beside it about Managed Redis.
+ */
+const RETIRED_PRODUCTS: readonly RegExp[] = [/\bAzure Cache for Redis\b/i];
+
+/**
+ * Product names a label may carry only on their own cloud. A knob named after another cloud's
+ * product (`cloud_dns_zone_name` on AWS, where the zone is a Route 53 one) reads as the wrong
+ * service on that cloud's card.
+ */
+const CLOUD_PRODUCTS: Readonly<Record<string, RegExp>> = {
+	aws: /\b(?:EKS|ECR|RDS|ElastiCache|Route 53)\b/,
+	gcp: /\b(?:GKE|Cloud (?:DNS|SQL|Armor|KMS)|Memorystore|Firestore)\b/,
+	azure: /\b(?:AKS|ACR|Azure)\b/,
+	alibaba: /\b(?:ACK|ApsaraDB)\b/,
+};
+
+/** Verbs that make a label a command — a variable name read aloud ("RDS skip final snapshot"). */
+const LABEL_VERBS = new Set([
+	"allow", "attach", "block", "create", "disable", "enable", "manage", "record", "skip", "use",
+]);
+
+/** Unit suffixes that only a variable name carries ("Azure DB storage mb"). */
+const LABEL_UNITS = new Set(["b", "kb", "mb", "gb", "tb", "kib", "mib", "gib", "tib", "ms"]);
+
+/**
+ * Does a label still read as the variable it came from? A word said twice ("Valkey create valkey
+ * user and secret"), a command verb ("RDS skip final snapshot"), a unit suffix ("… storage mb"), or a
+ * trailing `max`/`min` ("Valkey ECPU per second max").
+ */
+export function labelReadsRaw(label: string): boolean {
+	const words = label.toLowerCase().split(/\s+/).filter(Boolean);
+	if (new Set(words).size !== words.length) return true;
+	if (words.some((word) => LABEL_VERBS.has(word) || LABEL_UNITS.has(word))) return true;
+	const last = words.at(-1);
+	return last === "max" || last === "min";
+}
+
 /** The first sentence of a template's description, ending in its stop; empty when there is none. */
 function firstSentence(text: string): string {
 	const flat = text.trim().replace(/\s+/g, " ");
@@ -184,12 +264,86 @@ function firstSentence(text: string): string {
 }
 
 /**
- * Why a knob is kept out of the section, or null when it is shown: no description to say what it
- * does, or a JSON shape no one sentence can describe the typing of. See the header.
+ * Why a knob is kept out of the section, or null when it is shown. A field hidden — its stored
+ * value kept and still carried, its name listed for the design lane — is better than one that reads
+ * like source code or says something untrue (#10761 look). In order:
+ *
+ *   no-description  — nothing says what it does.
+ *   json            — a JSON shape no one sentence can describe the typing of.
+ *   code-in-text    — its label or help names a variable, an enum or a path ({@link CODE_IN_TEXT}).
+ *   internal-note   — its label or help is a maintainer's note ({@link INTERNAL_NOTE}).
+ *   retired-product — its help names a product the template no longer deploys.
+ *   other-cloud     — its label names another cloud's product ({@link CLOUD_PRODUCTS}).
+ *   raw-label       — its label is still the variable name read aloud ({@link labelReadsRaw}).
+ *
+ * The help checked is the sentence the section SHOWS ({@link knobDescription}), not the whole
+ * description, whose later sentences are never rendered.
  */
-export function knobHiddenReason(knob: TemplateKnob): "no-description" | "json" | null {
+export function knobHiddenReason(knob: TemplateKnob): KnobHiddenReason | null {
 	if (!knob.description.trim()) return "no-description";
 	if (knobControl(knob) === "json") return "json";
+	const label = knobLabel(knob.name);
+	const help = knobDescription(knob);
+	const text = [label, help];
+	if (text.some((t) => CODE_IN_TEXT.some((re) => re.test(t)))) return "code-in-text";
+	if (text.some((t) => INTERNAL_NOTE.some((re) => re.test(t)))) return "internal-note";
+	if (RETIRED_PRODUCTS.some((re) => re.test(help))) return "retired-product";
+	const otherCloud = Object.entries(CLOUD_PRODUCTS).some(
+		([cloud, re]) => cloud !== knob.cloud && re.test(label),
+	);
+	if (otherCloud) return "other-cloud";
+	if (labelReadsRaw(label)) return "raw-label";
+	return null;
+}
+
+/** An engine a generated knob belongs to, as its name or description says. */
+type KnobEngine = "postgres" | "mysql" | "redis" | "valkey";
+
+/** The engine words each kind's knobs can name. */
+const ENGINE_WORDS: Readonly<Record<KnobEngine, RegExp>> = {
+	postgres: /postgres/i,
+	mysql: /mysql|mariadb/i,
+	redis: /redis/i,
+	valkey: /valkey/i,
+};
+
+/** The engines a kind's node can run — only these kinds have engine-specific knobs. */
+const KIND_ENGINES: Partial<Record<NodeKind, readonly KnobEngine[]>> = {
+	database: ["postgres", "mysql"],
+	cache: ["redis", "valkey"],
+};
+
+/**
+ * The ONE engine a knob belongs to, or null when it names none — or several, in which case it
+ * applies to each. The manifest carries no engine, so this reads the knob's own words: a database
+ * knob called `mysql_server_identity_id` is MySQL's, whatever the database on the canvas runs.
+ */
+export function knobEngine(knob: TemplateKnob, kind: NodeKind): KnobEngine | null {
+	const engines = KIND_ENGINES[kind];
+	if (!engines) return null;
+	const words = `${knob.name} ${knob.description}`;
+	const named = engines.filter((engine) => ENGINE_WORDS[engine].test(words));
+	return named.length === 1 ? (named[0] ?? null) : null;
+}
+
+/**
+ * The engine a node runs, read as its header reads it: a database's family (`dbEngineFamily`), a
+ * cache's engine — Valkey on Hetzner whatever is stored, since the in-cluster chart is always Valkey.
+ */
+function nodeEngine(
+	kind: NodeKind,
+	provider: CloudProviderSlug,
+	config: AnyConfig,
+): KnobEngine | null {
+	if (kind === "database") {
+		return dbEngineFamily({
+			engine_family: typeof config.engine_family === "string" ? config.engine_family : null,
+			engine: typeof config.engine === "string" ? config.engine : null,
+		});
+	}
+	if (kind === "cache") {
+		return provider === "hetzner" || config.engine === "valkey" ? "valkey" : "redis";
+	}
 	return null;
 }
 
@@ -200,7 +354,12 @@ export function knobHiddenReason(knob: TemplateKnob): "no-description" | "json" 
  * a person and is why JSON-shaped knobs are hidden.
  */
 function knobDescription(knob: TemplateKnob): string {
-	return firstSentence(knob.description);
+	return curlyQuotes(firstSentence(knob.description));
+}
+
+/** Straight double quotes as typographic ones, as the rest of the console writes them. */
+function curlyQuotes(text: string): string {
+	return text.replace(/"([^"]*)"/g, "\u201c$1\u201d");
 }
 
 /**
@@ -261,7 +420,9 @@ const DECIMAL = /^-?\d+(\.\d+)?$/;
  * option IS the reset.
  */
 function boolOptions(knob: TemplateKnob): FieldOption[] {
-	const fallback = defaultText(knob);
+	// The default in the words the other two options use, not in code form ("(true)").
+	const fallback =
+		knob.default === true ? "On" : knob.default === false ? "Off" : defaultText(knob);
 	return [
 		{
 			value: KNOB_UNSET,
@@ -444,7 +605,17 @@ export function templateKnobFields(
 	return [
 		...knobsFor(provider, kind)
 			.filter((knob) => knobHiddenReason(knob) === null)
-			.map(knobField),
+			.map((knob) => {
+				// An engine's own knob is shown only on a node running that engine: a PostgreSQL
+				// database offered a MySQL-only setting (#10761 look).
+				const engine = knobEngine(knob, kind);
+				const field = knobField(knob);
+				if (!engine) return field;
+				return {
+					...field,
+					visibleWhen: (config: AnyConfig) => nodeEngine(kind, provider, config) === engine,
+				};
+			}),
 		...withheldCredentialKnobs(TEMPLATE_KNOBS.knobs, provider, kind).map(withheldCredentialField),
 	];
 }
@@ -456,7 +627,7 @@ export function templateKnobFields(
 export function hiddenTemplateKnobs(
 	provider: CloudProviderSlug,
 	kind: NodeKind,
-): { name: string; reason: "no-description" | "json" }[] {
+): { name: string; reason: KnobHiddenReason }[] {
 	return knobsFor(provider, kind).flatMap((knob) => {
 		const reason = knobHiddenReason(knob);
 		return reason ? [{ name: knob.name, reason }] : [];

@@ -32,10 +32,12 @@ import {
 	KNOB_UNSET,
 	hiddenTemplateKnobs,
 	knobControl,
+	knobEngine,
 	knobField,
 	knobFieldKey,
 	knobHiddenReason,
 	knobLabel,
+	labelReadsRaw,
 	templateKnobFields,
 } from "@/components/design-project/canvas/inspector/template-knobs-section";
 import {
@@ -225,7 +227,7 @@ describe("unsetting DELETES the key — it never writes null or an empty value",
 		expect(readField(field, {})).toBe("");
 		expect(Array.isArray(field.options) ? field.options[0] : undefined).toEqual({
 			value: KNOB_UNSET,
-			label: "Template default (false)",
+			label: "Template default (Off)",
 		});
 	});
 });
@@ -364,6 +366,120 @@ describe("only what can be shown truthfully", () => {
 			expect(shown.has(knobFieldKey(knob)) && knobHiddenReason(knob) !== null).toBe(false);
 		}
 	});
+
+	/** A synthetic knob with the given name and description, otherwise offerable. */
+	const knob = (name: string, description: string, cloud = "azure"): TemplateKnob => ({
+		cloud,
+		component: "database",
+		name,
+		kind: "string",
+		typeExpr: "string",
+		required: false,
+		description,
+		sensitive: false,
+		declaredIn: `infra/templates/project/${cloud}/variables.tf`,
+		readBy: [`infra/templates/project/${cloud}`],
+		reportedByOutput: false,
+		ceiling: false,
+		reachable: true,
+		ownedByProvider: false,
+		typed: false,
+	});
+
+	// Round 4 of the look (#10761) quoted these exact strings from the rendered sections. Each must
+	// now be hidden, with its reason, rather than rendered.
+	it.each([
+		["azure_db_log_workspace_id", "Resource id of an existing Log Analytics workspace to receive azure_db_log_exports.", "code-in-text"],
+		["azure_cache_log_workspace_id", "Resource id of an existing Log Analytics workspace to receive azure_cache_log_categories.", "code-in-text"],
+		["aks_authorized_ip_ranges", "CIDRs allow-listed on the AKS public API server (api_server_access_profile.authorized_ip_ranges).", "code-in-text"],
+		["admin_kubeconfig_cert_lifetime", "TTL for the Talos admin kubeconfig client cert (.cluster.adminKubeconfig.certLifetime).", "code-in-text"],
+		["aks_automatic_upgrade_channel", "AKS cluster auto-upgrade channel: `patch` (the default) moves the cluster to each new patch of its minor; `none` turns automatic upgrades off.", "code-in-text"],
+		["mysql_server_identity_id", "OPTIONAL, MySQL only.", "internal-note"],
+		["talos_image_cache", "Talos snapshot cache mode: enabled (reuse a matching cached snapshot), refresh (rebuild and supersede the cached entry), disabled (rebuild per cluster, no cache entry — pre-#3027 behaviour).", "internal-note"],
+		["azure_cache_sku", "SKU for Azure Cache for Redis (Basic, Standard, or Premium)", "retired-product"],
+		["azure_db_storage_mb", "Maximum storage size in MB for the Azure Database flexible server", "raw-label"],
+		["valkey_create_valkey_user_and_secret", "Create an access-controlled Valkey user and store its password in Secrets Manager.", "raw-label"],
+		["rds_skip_final_snapshot", "Whether deleting the database skips its final snapshot.", "raw-label", "aws"],
+	])("hides %s — %s", (name, description, reason, cloud = "azure") => {
+		expect(knobHiddenReason(knob(name, description, cloud))).toBe(reason);
+	});
+
+	it("the quoted raw labels are hidden or no longer read raw", () => {
+		expect(labelReadsRaw("Azure DB storage mb")).toBe(true);
+		expect(labelReadsRaw("Valkey create valkey user and secret")).toBe(true);
+		expect(labelReadsRaw("RDS skip final snapshot")).toBe(true);
+		expect(labelReadsRaw("Valkey ECPU per second max")).toBe(true);
+		// Product names are written as their makers write them, so these two no longer read raw.
+		expect(knobLabel("aws_elasticache_user_name")).toBe("AWS ElastiCache user name");
+		expect(knobLabel("mysql_server_identity_id")).toBe("MySQL server identity ID");
+		// And a plain label is left alone.
+		expect(labelReadsRaw("EKS KMS key users")).toBe(false);
+	});
+
+	it("a label naming another cloud's product is hidden on this cloud", () => {
+		expect(knobHiddenReason(knob("cloud_dns_zone_name", "Name of the hosted zone.", "aws"))).toBe("other-cloud");
+		expect(knobHiddenReason(knob("cloud_dns_zone_name", "Name of the hosted zone.", "gcp"))).toBeNull();
+	});
+
+	it("a unit written in capitals in prose is not mistaken for code", () => {
+		expect(knobHiddenReason(knob("karpenter_cpu_limit", "The most vCPU the NodePool may launch in total.", "aws"))).toBeNull();
+	});
+
+	it("no shown knob on any beta cloud carries code, a maintainer's note or a raw label", () => {
+		for (const cloud of BETA) {
+			for (const kind of KINDS) {
+				for (const field of templateKnobFields(cloud, kind)) {
+					if (field.description?.includes("A value stored here before")) continue; // a credential's note
+					const text = `${field.label} ${field.description ?? ""}`;
+					expect({ cloud, key: field.key, text }).not.toEqual({
+						cloud,
+						key: field.key,
+						text: expect.stringMatching(/`|\b\w+_\w+\b|#\d+|\bOPTIONAL\b|\bslug\b/),
+					});
+					expect({ cloud, key: field.key, raw: labelReadsRaw(field.label) }).toEqual({ cloud, key: field.key, raw: false });
+				}
+			}
+		}
+	});
+
+	it("the help uses typographic quotes", () => {
+		const zone = templateKnobFields("azure", "database").find((f) => f.key === "knob:azure_db_availability_zone");
+		expect(zone?.description).toContain("\u201c1\u201d");
+		expect(zone?.description).not.toContain('"');
+	});
+});
+
+// The look found a PostgreSQL database offering "Mysql server identity ID — OPTIONAL, MySQL only".
+// The manifest carries no engine, so a knob that names one engine is shown only on that engine.
+describe("an engine's own knob is shown only for that engine", () => {
+	const visible = (field: FieldDef | undefined, config: Record<string, unknown>) =>
+		field !== undefined &&
+		(!field.visibleWhen || field.visibleWhen(config, { provider: "aws", config, caps: NO_CAPABILITIES }));
+
+	it("reads the engine from the knob's own words", () => {
+		const redis = knobsFor("aws", "cache").find((k) => k.name === "redis_automatic_failover_enabled");
+		const valkey = knobsFor("aws", "cache").find((k) => k.name === "valkey_snapshot_time");
+		if (!redis || !valkey) throw new Error("aws cache knobs missing from the manifest");
+		expect(knobEngine(redis, "cache")).toBe("redis");
+		expect(knobEngine(valkey, "cache")).toBe("valkey");
+	});
+
+	it("a Valkey knob on a Redis cache is not rendered, and is on a Valkey one", () => {
+		const field = templateKnobFields("aws", "cache").find((f) => f.key === "knob:valkey_snapshot_time");
+		expect(visible(field, { engine: "redis" })).toBe(false);
+		expect(visible(field, { engine: "valkey" })).toBe(true);
+	});
+
+	it("a Redis knob on a Valkey cache is not rendered", () => {
+		const field = templateKnobFields("aws", "cache").find((f) => f.key === "knob:redis_automatic_failover_enabled");
+		expect(visible(field, { engine: "valkey" })).toBe(false);
+		expect(visible(field, { engine: "redis" })).toBe(true);
+	});
+
+	it("a knob that names no engine is not gated", () => {
+		const field = templateKnobFields("aws", "database").find((f) => f.key === "knob:rds_deletion_protection");
+		expect(field?.visibleWhen).toBeUndefined();
+	});
 });
 
 describe("the section on the card", () => {
@@ -399,7 +515,7 @@ describe("the section on the card", () => {
 	});
 
 	it("a cell with no settable knobs gets no empty section", () => {
-		// Hetzner's cluster has two; its cache is in-cluster and has none at all.
+		// Hetzner's cache is in-cluster and has no settable knobs at all.
 		expect(getKindConfig("cache", "hetzner")?.sections.some((s) => s.id === "template-knobs")).toBe(
 			false,
 		);

@@ -1363,7 +1363,10 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						requiresProvider: true,
 						capabilityAxis: "database",
 						options: dbVersionOptions,
-						// Said in the box: with no version pinned it read as an empty, dead select (#10761 look).
+						// Not rendered when there is nothing to pick and nothing pinned: a select that
+						// opens on no options is a defect, not an answer (#10761 look).
+						visibleWhen: (c, ctx) =>
+							Boolean(c.engine_version) || dbVersionOptions(ctx).length > 0,
 						placeholder: "Template default",
 						description: "Pin an exact engine version. Empty tracks the template's default.",
 					},
@@ -1372,7 +1375,8 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						type: "combobox",
 						label: "Instance class",
 						mono: true,
-						placeholder: "resolver default",
+						// Said in words: "resolver default" was the code's name for it (#10761 look).
+						placeholder: "From the capacity above",
 						// Capability-backed: the lanes enumerate the SKUs this account can actually order
 						// for the selected engine, which is knowledge no user reliably has — and a typo
 						// here is not a validation error, it is a failed apply.
@@ -1451,7 +1455,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						max: 512,
 						float: true,
 						optional: true,
-						placeholder: "resolver default",
+						placeholder: "Cloud default",
 						description: "Portable sizing — mapped to the nearest cache tier on any cloud.",
 						visibleWhen: (_c, { provider }) => provider !== "hetzner",
 					},
@@ -1539,11 +1543,15 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						// Capability-backed where the cloud will say: AWS and Alibaba report the offered
 						// cache engine versions; GCP/Azure/Hetzner document an exclusion (no account-scoped
 						// API states which versions a subscription may launch, and on Hetzner the value is
-						// a container image tag). A combobox, not a select, so the three excluded clouds —
-						// and any unsynced account — keep a field that still works.
+						// a container image tag). A combobox, not a select, so a version the cloud does not
+						// list back stays typeable once pinned.
 						requiresProvider: true,
 						capabilityAxis: "cache_version",
 						options: cacheVersionOptions,
+						// Where the cloud lists nothing and nothing is pinned, the field is not rendered
+						// rather than opening on an empty list (#10761 look). A pinned version keeps it.
+						visibleWhen: (c, ctx) =>
+							Boolean(c.engine_version) || cacheVersionOptions(ctx).length > 0,
 						description: "Pin an exact engine version. Empty tracks the template's default.",
 					},
 				],
