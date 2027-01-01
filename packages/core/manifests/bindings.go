@@ -347,7 +347,7 @@ func BindingFacetProblem(provider string, t types.ServiceBindingTarget, facet ty
 // it refuses the plan.
 //
 // Refuse is set only for what no existing project can hold and no cloud can serve: a bucket binding
-// (the target kind is not even storable yet, and serving it would need a broad credential). Every
+// (on a cloud with no per-service bucket identity, serving it would need a broad credential). Every
 // other problem is a WARNING printed in the plan — the design deployed before #10683, so refusing it
 // would turn a working project's next plan red. The render omits the facet and names it either way.
 type BindingProblem struct {
@@ -383,8 +383,8 @@ func BindingProblems(provider string, services []types.ProjectServiceConfig, dbs
 						engine = string(c.Engine)
 					}
 				}
-			case types.ServiceBindingKindQueue, types.ServiceBindingKindSecret:
-				// no engine: BindingFacetProblem leaves these kinds to their lanes
+			case types.ServiceBindingKindQueue, types.ServiceBindingKindSecret, bindingKindBucket:
+				// no engine: BindingFacetProblem leaves queue/secret to their lanes, and a bucket has none
 			}
 			if len(b.Inject) == 0 && b.Target.Kind == bindingKindBucket && b.Target.Address == "" && !BucketIdentityBuilt(provider) {
 				out = append(out, BindingProblem{Service: svc.Name, Target: b.Target, Reason: bucketUnavailableReason(provider), Refuse: true})
