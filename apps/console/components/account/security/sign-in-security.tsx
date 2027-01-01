@@ -227,7 +227,7 @@ export function SignInSecuritySection({ userId, open, onStep }: SignInSecuritySe
 					</Button>
 				) : (
 					<DisabledReason reason={app.locked ? "A locked app accepts no code until the lock ends." : null}>
-						<Button size="sm" variant="outline" onClick={() => setRemovingApp(true)}>
+						<Button size="sm" variant="destructive" onClick={() => setRemovingApp(true)}>
 							Remove
 						</Button>
 					</DisabledReason>
@@ -456,7 +456,7 @@ function PasskeyItem({ passkey, onRenamed, onRemove }: { passkey: PasskeyRow; on
 						<Button size="sm" variant="ghost" onClick={() => setRenaming(true)}>
 							Rename
 						</Button>
-						<Button size="sm" variant="outline" onClick={onRemove}>
+						<Button size="sm" variant="destructive" onClick={onRemove}>
 							Remove
 						</Button>
 					</>

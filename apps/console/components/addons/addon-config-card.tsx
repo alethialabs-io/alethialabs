@@ -728,7 +728,7 @@ export function AddonConfigForm({
         isInstalled ? (
           <InspectorAction
             label={t("remove")}
-            variant="ghost"
+            variant="destructive"
             onClick={() => setConfirmRemove(true)}
             disabledReason={disable.isPending ? t("beingRemoved") : null}
           />

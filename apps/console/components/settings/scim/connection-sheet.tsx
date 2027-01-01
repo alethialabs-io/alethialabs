@@ -398,7 +398,7 @@ function credentialColumns({
 					<DisabledReason reason={removeReason}>
 						<Button
 							type="button"
-							variant="ghost"
+							variant="destructive"
 							size="sm"
 							aria-label={t("revokeId", { id: row.original.credentialId })}
 							onClick={() => onRevoke(row.original)}
