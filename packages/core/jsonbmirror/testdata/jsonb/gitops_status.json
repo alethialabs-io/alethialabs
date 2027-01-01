@@ -16,6 +16,13 @@
       "message": "Deployment exceeded its progress deadline"
     }
   },
+  "certificates": {
+    "web": {
+      "reason": "Failed",
+      "message": "Issuing certificate as Secret does not exist",
+      "challenge": "Waiting for DNS-01 challenge propagation: DNS record for \"web.example.com\" not yet propagated"
+    }
+  },
   "manifest_warnings": ["service \"worker\" skipped: no built image"],
   "byo_admission": [
     {

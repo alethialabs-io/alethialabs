@@ -71,7 +71,7 @@ const validForm = {
 /** Columns the design never carries: scope, status and the build's write-back. */
 const BOOKKEEPING = new Set(["id", "project_id", "environment_id", "status", "status_message", "estimated_monthly_cost", "created_at", "updated_at", "resolved_image"]);
 
-/** The exposure columns (#10685): carried by the save and left out of the design read until offered (withoutServiceExposure). */
+/** The exposure columns (#10685): raw here, mapped by the design read (designServiceExposure: NULL hostname left out). */
 const EXPOSURE = new Set(["public", "hostname"]);
 
 const image = { kind: "image" as const, image: "ghcr.io/acme/app:1.0.0" };

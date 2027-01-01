@@ -59,6 +59,7 @@ describe("the cluster card and the cost estimate name the same machine", () => {
 					applicationWaf: false,
 					nosqlCount: 0,
 					secretsCount: 0,
+					publicServices: 0,
 				},
 				null,
 				{ clusterService: "K8s", secretsService: "Secrets", provider },

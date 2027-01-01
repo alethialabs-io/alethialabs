@@ -242,7 +242,7 @@ type APILoadBalancerRate struct {
 	AsOf       string  `json:"as_of"`
 }
 
-// ServiceRates is what one cloud charges for the three managed parts the console's estimate prices
+// ServiceRates is what one cloud charges for the managed parts the console's estimate prices
 // besides the cluster. Region is the provider's default region, where the rates were read. Like
 // ControlPlanePricing it is read by the estimate only: nothing here decides what is provisioned.
 type ServiceRates struct {
@@ -250,6 +250,13 @@ type ServiceRates struct {
 	NAT      ServiceRate `json:"nat"`
 	Database ServiceRate `json:"database"`
 	Cache    ServiceRate `json:"cache"`
+	// LoadBalancer is the one balancer in front of every public service of an environment (#10685):
+	// AWS's shared Application Load Balancer, or the LoadBalancer Service the platform Traefik asks
+	// for on Azure without an Application Gateway and on Hetzner.
+	LoadBalancer ServiceRate `json:"load_balancer"`
+	// ApplicationGateway is Azure's Application Gateway v2, billed for as long as it exists whether
+	// or not any service is public; RateNone on every other cloud.
+	ApplicationGateway ServiceRate `json:"application_gateway"`
 }
 
 // The models a ServiceRate can have. Each one names which of the rate's fields apply.
@@ -266,6 +273,9 @@ const (
 	RateMemory = "memory"
 	// RateVolume runs on the cluster's own servers, so only its volume is billed.
 	RateVolume = "volume"
+	// RateLoadBalancer is a load balancer: an hourly fee, the capacity units billed at least, and
+	// the public addresses it holds.
+	RateLoadBalancer = "load_balancer"
 	// RateNotEstimated is a part whose price could not be read from the provider's public pages.
 	// The estimate says so and gives no figure.
 	RateNotEstimated = "not_estimated"
@@ -284,7 +294,7 @@ type ServiceRate struct {
 	AddressHourlyUSD    float64 `json:"address_hourly_usd,omitempty"`
 	NodeHourlyUSD       float64 `json:"node_hourly_usd,omitempty"`
 	NodeFeeMaxHourlyUSD float64 `json:"node_fee_max_hourly_usd,omitempty"`
-	// gateway, capacity
+	// gateway, capacity, load_balancer
 	HourlyUSD float64 `json:"hourly_usd,omitempty"`
 	// capacity: the instance class the rate covers.
 	InstanceClass string `json:"instance_class,omitempty"`
@@ -296,6 +306,13 @@ type ServiceRate struct {
 	SingleNodeOnly    bool      `json:"single_node_only,omitempty"`
 	StorageGB         float64   `json:"storage_gb,omitempty"`
 	StorageGBMonthUSD float64   `json:"storage_gb_month_usd,omitempty"`
+
+	// load_balancer: the capacity units billed at least, the public addresses billed beside the
+	// balancer (AddressHourlyUSD each), and the monthly cap of the hourly fee where one exists.
+	CapacityUnits         float64 `json:"capacity_units,omitempty"`
+	CapacityUnitHourlyUSD float64 `json:"capacity_unit_hourly_usd,omitempty"`
+	Addresses             int     `json:"addresses,omitempty"`
+	MonthlyCapUSD         float64 `json:"monthly_cap_usd,omitempty"`
 
 	// memory, volume
 	DefaultGB  float64      `json:"default_gb,omitempty"`

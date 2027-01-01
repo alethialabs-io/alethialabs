@@ -10,8 +10,8 @@
 // RunnerSnapshotCapabilities); a runner that names none — every runner built before the header — is
 // served the snapshot exactly as it was before the key.
 //
-// Three cases are refused instead of stripped — a DEPLOY holding an OCI BYO chart, and any job
-// carrying `iac_engine` or `resource_name` — see refusalForRunner.
+// Four cases are refused instead of stripped — a DEPLOY holding an OCI BYO chart, and any job
+// carrying `iac_engine`, `resource_name` or a service's `public`/`hostname` — see refusalForRunner.
 //
 // Applied at CLAIM, to the copy in the response: the stored snapshot, and the signature verified over
 // it, are unchanged. The two halves are pinned by the shared fixtures in
@@ -87,6 +87,31 @@ export const RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME = "project-resource-name";
 
 /** The top-level snapshot key {@link RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME} gates. */
 const RESOURCE_NAME_KEY = "resource_name";
+
+/**
+ * The runner reads `services[].public` and `services[].hostname` (#10685) and renders an Ingress only
+ * for a public service, at its own hostname. Mirrors Go `types.RunnerCapabilityServiceExposure`.
+ *
+ * REFUSED, never stripped. The console writes either key only where it differs from what an older
+ * runner does anyway (public exactly when the environment has a domain), so every snapshot WITHOUT them
+ * is served to any runner as before. A snapshot WITH them says something an older runner would not do:
+ * stripping `public: false` would put a private service on the internet, and stripping `hostname`
+ * would publish it under another name. SQL half: `job_required_capabilities` in lib/db/programmables.sql.
+ */
+export const RUNNER_CAPABILITY_SERVICE_EXPOSURE = "service-exposure";
+
+/** The per-service snapshot keys {@link RUNNER_CAPABILITY_SERVICE_EXPOSURE} gates. */
+const SERVICE_EXPOSURE_KEYS: readonly string[] = ["public", "hostname"];
+
+/** Whether any service on `snapshot` carries `public` or `hostname`. */
+export function snapshotCarriesServiceExposure(snapshot: Record<string, unknown>): boolean {
+	const services = snapshot.services;
+	if (!Array.isArray(services)) return false;
+	return services.some(
+		(s: unknown) =>
+			s !== null && typeof s === "object" && !Array.isArray(s) && SERVICE_EXPOSURE_KEYS.some((k) => k in s),
+	);
+}
 
 /**
  * The runner reads the top-level `environment_tier` (#10725), and a Hetzner production environment then
@@ -233,13 +258,15 @@ const ADDON_DEPLOYING_JOB_TYPES: ReadonlySet<string> = new Set(["DEPLOY"]);
 /**
  * Why this job must NOT be served to a runner with `capabilities`, or `null` when it may be.
  *
- * FAIL CLOSED, for four cases. A job whose snapshot carries `environment_tier` (#10725) on a runner
+ * FAIL CLOSED, for five cases. A job whose snapshot carries `environment_tier` (#10725) on a runner
  * without {@link RUNNER_CAPABILITY_ENVIRONMENT_TIER} is refused like `resource_name`. The first is any job whose snapshot carries `iac_engine` (IAC-P2) on a
  * runner without {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT}: see `iacEngineRefusal`. The second is any
  * job whose snapshot carries `resource_name` on a runner without
- * {@link RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME}: see `resourceNameRefusal`.
+ * {@link RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME}: see `resourceNameRefusal`. The third is any job
+ * whose snapshot carries a service's `public` or `hostname` on a runner without
+ * {@link RUNNER_CAPABILITY_SERVICE_EXPOSURE}: see `serviceExposureRefusal`.
  *
- * The second is an OCI BYO chart. Stripping `byo` is safe when every BYO chart in the snapshot is a git
+ * The last is an OCI BYO chart. Stripping `byo` is safe when every BYO chart in the snapshot is a git
  * source: a runner without the capability still recognises those as BYO by their source and pins
  * them to the hardened project. An OCI BYO chart has no such signal — to that runner it is a plain
  * Helm add-on, rendered under the catalogue's project with no namespace check — and on a cluster a
@@ -274,6 +301,8 @@ export function refusalForRunner(
 	if (engine) return engine;
 	const resourceName = resourceNameRefusal(snapshot, capabilities, operator);
 	if (resourceName) return resourceName;
+	const exposure = serviceExposureRefusal(snapshot, capabilities, operator);
+	if (exposure) return exposure;
 	if (!capabilities.has(RUNNER_CAPABILITY_ENVIRONMENT_TIER) && ENVIRONMENT_TIER_KEY in snapshot) {
 		return operator === "managed" ? MANAGED_RUNNER_UPDATING : ENVIRONMENT_TIER_RUNNER_REFUSAL;
 	}
@@ -308,6 +337,21 @@ function resourceNameRefusal(
 	if (capabilities.has(RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME) || !(RESOURCE_NAME_KEY in snapshot)) return null;
 	if (operator === "managed") return MANAGED_RUNNER_UPDATING;
 	return `This project needs a newer runner: one that names cloud and cluster objects from the project's address (it sends the ${RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME} capability). Update the runner, then run the job again.`;
+}
+
+/**
+ * Why a job whose snapshot carries `services[].public` or `services[].hostname` must not be served to
+ * a runner with `capabilities`, or `null` when it may be. Any job type, for the same reason as
+ * {@link iacEngineRefusal}, and so the SQL half can read the snapshot alone.
+ */
+function serviceExposureRefusal(
+	snapshot: Record<string, unknown>,
+	capabilities: ReadonlySet<string>,
+	operator: RunnerOperator,
+): string | null {
+	if (capabilities.has(RUNNER_CAPABILITY_SERVICE_EXPOSURE) || !snapshotCarriesServiceExposure(snapshot)) return null;
+	if (operator === "managed") return MANAGED_RUNNER_UPDATING;
+	return `This environment sets which services are public, or a service's hostname, and needs a newer runner: one that publishes only public services, each at its own hostname (it sends the ${RUNNER_CAPABILITY_SERVICE_EXPOSURE} capability). An older runner would publish every service once the environment has a domain. Update the runner, then run the job again.`;
 }
 
 /** What a person is told when Alethia's own runner cannot run their job yet: nothing for them to update. */
