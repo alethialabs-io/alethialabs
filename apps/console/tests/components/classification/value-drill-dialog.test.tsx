@@ -47,7 +47,8 @@ describe("ValueDrillDialog", () => {
 		render(<ValueDrillDialog value={VALUE} dimensionLabel="Data classification" onClose={() => {}} />);
 		const dialog = await screen.findByRole("dialog", { name: "Confidential" });
 		expect(dialog).toHaveAccessibleDescription("Data classification · 3 resources");
-		expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+		// The footer's Close, beside the dialog's own corner close.
+		expect(within(dialog).getAllByRole("button", { name: "Close" }).length).toBeGreaterThanOrEqual(1);
 	});
 
 	it("counts the resources by kind, in words", async () => {

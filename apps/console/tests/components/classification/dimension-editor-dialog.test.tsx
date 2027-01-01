@@ -150,7 +150,9 @@ describe("DimensionEditorDialog", () => {
 		await user.click(screen.getByRole("button", { name: /Create dimension/ }));
 
 		expect(await screen.findByText("Another dimension already uses this key.")).toBeInTheDocument();
-		const root = await screen.findByRole("alert");
+		// The root error is the form's notice; the key's own message is a second alert under its field.
+		const root = (await screen.findAllByRole("alert")).find((el) => el.getAttribute("data-slot") === "notice");
+		if (!root) throw new Error("the form's root error did not render");
 		// The template's second staged value is "Staging": the message names it.
 		expect(
 			within(root).getByText(

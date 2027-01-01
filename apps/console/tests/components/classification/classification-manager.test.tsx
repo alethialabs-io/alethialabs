@@ -152,6 +152,7 @@ describe("Proposed: two dimensions (Δ2, Δ3, Δ6, Δ7)", () => {
 	});
 
 	it("each value shows its count, or Not used, with no usage bar", async () => {
+		renderManager();
 		const detail = await pane("Data classification");
 		expect(within(detail).getByText("Not used")).toBeInTheDocument();
 		expect(within(detail).getAllByRole("button", { name: /3 resources carry it/ })).toHaveLength(2);
@@ -160,6 +161,7 @@ describe("Proposed: two dimensions (Δ2, Δ3, Δ6, Δ7)", () => {
 	});
 
 	it("names the switch row after the setting, with one sentence for its current value", async () => {
+		renderManager();
 		const detail = await pane("Data classification");
 		const sw = within(detail).getByRole("switch", { name: "Several values per resource" });
 		expect(sw).not.toBeChecked();
@@ -168,6 +170,7 @@ describe("Proposed: two dimensions (Δ2, Δ3, Δ6, Δ7)", () => {
 	});
 
 	it("says where the dimension is used in one sentence, from the per-kind read", async () => {
+		renderManager();
 		const detail = await pane("Data classification");
 		expect(await within(detail).findByText("7 resources: 4 environments, 3 projects")).toBeInTheDocument();
 		expect(within(detail).getByText("In use")).toBeInTheDocument();
@@ -209,11 +212,20 @@ describe("Proposed: two dimensions (Δ2, Δ3, Δ6, Δ7)", () => {
 		await waitFor(() => expect(h.reorderDimensions).toHaveBeenCalledWith({ ids: ["cost_center", "data_classification"] }));
 	});
 
-	it("the count opens the value's resources counted by kind, in a modal", async () => {
+	it("the count opens the value's usage: it writes ?value= into the address in place", async () => {
 		const user = userEvent.setup();
+		const replace = vi.spyOn(window.history, "replaceState");
 		renderManager();
 		const detail = await pane("Data classification");
 		await user.click(within(detail).getByRole("button", { name: /Restricted: 1 resource carries it/ }));
+		const href = String(replace.mock.calls.at(-1)?.[2] ?? "");
+		expect(href).toContain("value=data_classification-restricted");
+		replace.mockRestore();
+	});
+
+	it("the usage modal counts the value's resources by kind, in words", async () => {
+		h.search = "selected=data_classification&value=data_classification-restricted";
+		renderManager();
 		const dialog = await screen.findByRole("dialog", { name: "Restricted" });
 		expect(within(dialog).getByText("Data classification · 1 resource")).toBeInTheDocument();
 		expect(await within(dialog).findByText("Environment")).toBeInTheDocument();
