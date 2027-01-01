@@ -331,7 +331,7 @@ describe("StartProDialog — on Billing, where the organization is known", () =>
 		renderKnown([
 			org("acme", { kind: "unpriced", currency: "eur" }, { priceCents: null, priceQuote: null }),
 		]);
-		expect(screen.getByText("Pro can't be bought in euros yet: there is no price to charge in it.")).toBeInTheDocument();
+		expect(screen.getByText("Pro can't be bought in EUR yet: there is no price to charge in it.")).toBeInTheDocument();
 		expect(screen.queryByText(/€/)).toBeNull();
 		expect(screen.queryByRole("radio")).toBeNull();
 		expect(screen.getByRole("button", { name: "Start 30 days free" })).toBeDisabled();

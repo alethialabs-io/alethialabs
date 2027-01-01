@@ -182,7 +182,7 @@
 		"onPlanAlready": "On {plan} already",
 		"ownerOnly": "Ask an owner to buy a plan",
 		"ownerOnlyNamed": "Ask {owner}, an owner, to buy a plan",
-		"unpriced": "Pro can't be bought in {currency, select, eur {euros} usd {US dollars} other {this currency}} yet: there is no price to charge in it.",
+		"unpriced": "Pro can't be bought in {currency} yet: there is no price to charge in it.",
 		"continue": "Continue to checkout",
 		"payNow": "Pay now",
 		"startTrial": "Start {days}-day free trial",

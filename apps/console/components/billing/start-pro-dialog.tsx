@@ -511,7 +511,7 @@ function KnownOrgStartPro({
 	const seatCents = shown.priceCents;
 	// Nothing chargeable in the sale currency: the description says so in place of a price no checkout
 	// would take, and there is nothing to choose (saleSeatQuote).
-	const unpriced = seatCents === null ? t("unpriced", { currency: shown.currency }) : null;
+	const unpriced = seatCents === null ? t("unpriced", { currency: shown.currency.toUpperCase() }) : null;
 	const description =
 		seatCents === null
 			? unpriced
@@ -649,7 +649,7 @@ function blockReason(
 		case "not-owner":
 			return blocked.owner ? t("ownerOnlyNamed", { owner: blocked.owner }) : t("ownerOnly");
 		case "unpriced":
-			return t("unpriced", { currency: blocked.currency });
+			return t("unpriced", { currency: blocked.currency.toUpperCase() });
 		case undefined:
 			return null;
 	}
