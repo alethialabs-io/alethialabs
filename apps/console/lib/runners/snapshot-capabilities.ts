@@ -154,7 +154,7 @@ export interface LiveRunnerPool {
  * Why a plan or deploy whose snapshot carries `environment_tier` must not be QUEUED, or `null` when it
  * may be: refused when runners that could claim it are live and none of them reads the key, so the
  * person is told before anything is queued rather than shown a failed job. When no runner is live at
- * all the job queues as any job does (it waits, and "Waiting for a runner" fires); whichever runner
+ * all the job is queued like every other job (it waits, and "Waiting for a runner" fires); whichever runner
  * then claims it is held to the same rule by {@link refusalForRunner}.
  */
 export function environmentTierQueueRefusal(pool: LiveRunnerPool): string | null {
