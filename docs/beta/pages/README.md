@@ -509,21 +509,23 @@ Log:
 ### Settings › Agents
 
 - Route: `/[org]/~/settings/agents`
-- Section: settings · Plan: free · Stage: `audited`
+- Section: settings · Plan: free · Stage: `building`
 - Web: list standard n/a; URL state: none; loading ok, empty n/a, error ok
 - Note: The organization's agent policy.
-- CLI: none
+- CLI: `agent policy`
 - MCP (remote): none
-- MCP (local): none
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- MCP (local): `agent_policy`
+- Design: management/design/org-settings-2026-12-31/agents (Proposed: one sentence per row, Enterprise rows hidden until their write path, no off banner, shorter turn-off confirm, read-only names who can change it) · Measurements: not measured · Tutorial: not written
 
 Parity gaps:
 
-- [ ] No CLI and no MCP for the agent policy.
+- [x] No CLI and no MCP for the agent policy. (closed)
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-31 · design-approved — Founder approved all three points: hide the two Enterprise rows until they can be changed (one line on Pro), drop the 'Agent access is off' banner, add a read-only `alethia agent policy`.
+- 2026-12-31 · building — Built to the Proposed design (Δ1–Δ5) with `alethia agent policy`; the org's name, the edition and who holds Manage agents now come from the server read, so the page hydrates without a mismatch.
 
 <a id="settings-tokens"></a>
 
@@ -566,22 +568,25 @@ Log:
 ### Settings › Classification
 
 - Route: `/[org]/~/settings/classification`
-- Section: settings · Plan: free · Stage: `audited`
+- Section: settings · Plan: free · Stage: `building`
 - Web: list standard compliant (`useClassificationFilters`); URL state: search and the selected dimension in the URL through createFilterStore; loading ok, empty unmeasured, error ok
-- Overlays: sheet, dialog, alert-dialog
+- Overlays: dialog, alert-dialog
 - CLI: `classification show`, `classification dimensions`, `classification assign`, `classification unassign`
 - MCP (remote): none
 - MCP (local): `classification_show`, `classification_dimensions`
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- Design: management/design/org-settings-2026-12-31/classification (Proposed: modals not side sheets, a plain rail with one unit per figure, counts in words instead of bars, row menus, a delete that states what it clears, read-only names who can change it) · Measurements: not measured · Tutorial: not written
 - Issues: none · PRs: #10053
 
 Parity gaps:
 
 - [ ] No taxonomy authoring (dimensions and values) in the CLI.
+- [ ] The remote MCP carries no classification read.
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-31 · design-approved — Maintainer approved the Proposed design (Δ1–Δ7) as drawn, under the shared rules S1–S8 (R-31).
+- 2027-01-01 · building — Built to the Proposed design: 680 modals for the editors and the usage drill, a rail without marks or bars, row menus with Move up / Move down, a delete that states from the server's counts what it clears and which promotion gates stop applying, and a read-only notice naming the holders of org:edit. Every read the page draws from is awaited by the route, so it hydrates without a mismatch.
 
 <a id="settings-activity"></a>
 

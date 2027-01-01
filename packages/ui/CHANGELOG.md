@@ -1,5 +1,11 @@
 # @repo/ui
 
+## 0.13.1
+
+### Patch Changes
+
+- 4398be2: `DateRangeFilter`: the trigger's pre-mount width reserves the year when the range's label writes it (the first days of January), so the trigger no longer grows at hydration and moves the controls beside it; adds `rangeLabelCarriesYear`.
+
 ## 0.13.0
 
 ### Minor Changes

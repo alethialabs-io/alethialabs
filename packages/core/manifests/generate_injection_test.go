@@ -41,10 +41,12 @@ func TestRenderApp_QuotingAloneContainsTheInjection(t *testing.T) {
 	a := App{Name: "api", Image: "placeholder"}.normalize()
 	a.Image = hostileImage
 
-	var buf strings.Builder
-	if err := tmpl.Execute(&buf, a); err != nil {
+	out, err := renderWorkload(a)
+	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
+	var buf strings.Builder
+	buf.WriteString(out)
 
 	// The Deployment is the first document.
 	var doc struct {
