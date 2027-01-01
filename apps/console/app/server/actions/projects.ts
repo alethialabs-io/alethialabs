@@ -194,6 +194,10 @@ import type {
 	VerifyOverrideInput,
 } from "@/types/jsonb.types";
 import {
+	serviceContractFields,
+	withServiceContractFields,
+} from "@/lib/projects/service-contract-columns";
+import {
 	environmentNameProblem,
 	normalizeEnvironmentName,
 } from "@/lib/validations/names";
@@ -924,8 +928,10 @@ export async function getProject(
 				helm_registries: c.helmRegistries,
 				// W3 bindings live in the service_bindings child table (JSONB dropped, #1426), so the
 				// declared service→infra edges round-trip through form-data unchanged.
+				// The contract columns (#10798) come back with NULL read as absent: the design validator
+				// counts a `null` as set, so a NULL column would gate-refuse the next save.
 				services: c.services.map((s) => ({
-					...s,
+					...withServiceContractFields(s),
 					bindings: c.serviceBindings.get(s.id) ?? [],
 				})),
 			};
@@ -1975,6 +1981,9 @@ async function buildConfigSnapshot(
 				replicas: s.replicas,
 				resources: s.resources,
 				probe: s.probe,
+				// The design contract's stored fields (#10798), under the Go json names; a NULL column is
+				// omitted, as Go's `omitempty` writes it, so a service that sets none freezes the same bytes.
+				...serviceContractFields(s),
 				resolved_image: s.resolved_image,
 				...resolvePlacement(s),
 			})),
@@ -3406,6 +3415,7 @@ export async function getProjectAsFormData(
 			replicas: s.replicas,
 			resources: s.resources ?? undefined,
 			probe: s.probe ?? undefined,
+			...serviceContractFields(s),
 		})),
 	};
 
