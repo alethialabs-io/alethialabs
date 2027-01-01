@@ -66,6 +66,9 @@ const DEFAULT_INJECTIONS: Record<ServiceBindingKind, ServiceBindingInjection[]> 
 	// No scanner signal maps to a secret binding today (secrets are user-declared), but
 	// the kind stays mapped so a future signal (or an AI-inferred need) has defaults.
 	secret: [{ env: "SECRET_VALUE", from: "password" }],
+	// Not offered yet (#10683): the design validator refuses a bucket binding, and no scanner signal
+	// or BYO-IaC kind maps to one, so there is nothing to suggest. The bindings lane fills this in.
+	bucket: [],
 };
 
 /** Scanner signal → the bindable kind it suggests. Signals whose backing resource has no

@@ -1,5 +1,5 @@
 {
-  "id": "9e9b7d5a-7314-45f5-89e4-f3c880e14f69",
+  "id": "04b1790f-5c16-4039-a514-60e801300fb8",
   "prevId": "5e8ff7f7-781e-4add-bac2-a14a60501bb7",
   "version": "7",
   "dialect": "postgresql",
@@ -33358,7 +33358,8 @@
         "database",
         "cache",
         "queue",
-        "secret"
+        "secret",
+        "bucket"
       ]
     },
     "public.service_workload_type": {

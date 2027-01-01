@@ -305,9 +305,10 @@ export interface DesignContractBindingTarget {
 }
 
 /**
- * Binding targets beyond the four the `service_binding_kind` enum holds. `bucket` injects its
+ * Binding targets the contract declares beyond the four offered kinds. `bucket` injects its
  * endpoint (the bucket's name or URL, e.g. `RECEIPTS_BUCKET`); access is the service's cloud identity,
- * so it has no credential facets. The enum value and its migration arrive with #10683.
+ * so it has no credential facets. Its `service_binding_kind` value exists (migration 0238, #10798) so
+ * a binding can be stored, but it stays refused here until #10683 offers it.
  */
 export const DESIGN_CONTRACT_BINDING_TARGETS: readonly DesignContractBindingTarget[] = [
 	{

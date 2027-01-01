@@ -1,3 +1,4 @@
+ALTER TYPE "public"."service_binding_kind" ADD VALUE 'bucket';--> statement-breakpoint
 ALTER TABLE "project_services" ADD COLUMN "schedule" text;--> statement-breakpoint
 ALTER TABLE "project_services" ADD COLUMN "retries" integer;--> statement-breakpoint
 ALTER TABLE "project_services" ADD COLUMN "readiness_probe" jsonb;--> statement-breakpoint
