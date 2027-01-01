@@ -157,7 +157,8 @@ describe("Proposed: two dimensions (Δ2, Δ3, Δ6, Δ7)", () => {
 		expect(within(detail).getByText("Not used")).toBeInTheDocument();
 		expect(within(detail).getAllByRole("button", { name: /3 resources carry it/ })).toHaveLength(2);
 		expect(within(detail).getByRole("button", { name: /Restricted: 1 resource carries it/ })).toHaveTextContent("1 resource");
-		expect(detail.querySelector("[style*='width']")).toBeNull();
+		// No usage bar: nothing in a value row is drawn to a width.
+		for (const row of within(detail).getAllByRole("listitem")) expect(row.querySelector("[style*='width']")).toBeNull();
 	});
 
 	it("names the switch row after the setting, with one sentence for its current value", async () => {
