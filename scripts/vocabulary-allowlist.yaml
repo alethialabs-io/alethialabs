@@ -164,10 +164,6 @@ entries:
     phrase: "team"
     count: 1
     reason: "the Teams object (its settings entry)"
-  - file: apps/console/components/settings/sso/sso-manager.tsx
-    phrase: "identity"
-    count: 1
-    reason: "an identity provider (SSO), not a cloud account"
   - file: apps/console/components/settings/teams/teams-list.tsx
     phrase: "team"
     count: 1
@@ -322,7 +318,7 @@ entries:
     reason: "SCIM provisioning — an identity provider adding members — and the IdP's own Provisioning tab, not a job's in-flight state"
   - file: apps/console/i18n/messages/en/access.json
     phrase: "identity"
-    count: 45
+    count: 46
     reason: "an identity provider (SSO, SCIM) and its sign-in claims, not a cloud account"
   - file: apps/console/i18n/messages/en/access.json
     phrase: "team"

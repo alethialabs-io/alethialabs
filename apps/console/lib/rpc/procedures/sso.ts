@@ -3,7 +3,7 @@
 
 import "server-only";
 
-import { count, eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type {
 	SsoBootstrap,
@@ -11,13 +11,17 @@ import type {
 	SsoProviderRow,
 	SsoProviderType,
 } from "@/app/server/actions/sso";
+import { decidersFor } from "@/lib/approvals/deciders";
 import { getPdp } from "@/lib/authz";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorizeQuiet } from "@/lib/authz/guard";
+import { toPdpRole } from "@/lib/authz/org-access-control";
+import type { Actor } from "@/lib/authz/types";
 import { getAuthConfig } from "@/lib/config/auth";
 import { getServiceDb } from "@/lib/db";
-import { account, organization, ssoProvider } from "@/lib/db/schema";
+import { account, member, organization, ssoProvider, user } from "@/lib/db/schema";
 import { query } from "@/lib/rpc/base";
+import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
 import { summarizeSamlCertificate } from "@/lib/sso/certificate";
 
 // THE SSO READS (ADR 0005 D1, #6129). Both bodies MOVED here from `app/server/actions/sso.ts`
@@ -80,20 +84,78 @@ function publicOrigin(): string {
 	return getAuthConfig().baseURL.replace(/\/+$/, "");
 }
 
+/** How many names a "who can change this" sentence shows; the rest are a count. */
+const NAMES_SHOWN = 3;
+
+/**
+ * The organization's ACTIVE owners as the page names them: up to three names, alphabetically, and how
+ * many more. An owner with no name on record is counted, not listed. The read that asks is already
+ * `member:view`, the permission that lets a person see the members list, so this names nobody that
+ * list would not.
+ */
+async function ownerHolders(orgId: string): Promise<PermissionHolders> {
+	const rows = await getServiceDb()
+		.select({ name: user.name, role: member.role })
+		.from(member)
+		.innerJoin(user, eq(user.id, member.userId))
+		.where(and(eq(member.organizationId, orgId), eq(member.status, "active")));
+	const owners = rows.filter((r) => toPdpRole(r.role) === "owner");
+	const named = owners
+		.map((r) => r.name ?? "")
+		.filter((name) => name !== "")
+		.sort((a, b) => a.localeCompare(b));
+	const names = named.slice(0, NAMES_SHOWN);
+	return { names, more: owners.length - names.length };
+}
+
+/**
+ * Who holds `member:manage_members` in the viewer's organization, asked of the PDP per member
+ * (`decidersFor`, the same check the provider, group-mapping and SCIM writes make), named only to a
+ * viewer the PDP lets see members.
+ */
+async function managerHolders(actor: Actor): Promise<PermissionHolders | null> {
+	const answers = await decidersFor(actor, [
+		{ key: "manage_members", action: "manage_members", resource: { type: "member" }, exclude: null },
+	]);
+	const d = answers.get("manage_members");
+	return d ? { names: d.names, more: d.more } : null;
+}
+
+/** Whether `userId` is an ACTIVE owner of `orgId`, by the role the PDP reads. */
+async function isActiveOwner(userId: string, orgId: string): Promise<boolean> {
+	const [row] = await getServiceDb()
+		.select({ role: member.role })
+		.from(member)
+		.where(and(eq(member.userId, userId), eq(member.organizationId, orgId), eq(member.status, "active")))
+		.limit(1);
+	return row !== undefined && toPdpRole(row.role) === "owner";
+}
+
 /**
  * Everything the SSO page needs that isn't the provider list: the `sso` entitlement, a
- * non-throwing manage-permission check, the addressed org's id and slug (registration and the
- * SP-initiated start URL name THIS org, never the session's), and the public origin. `member:view`.
+ * non-throwing manage-permission check, the addressed org's id, slug and name (registration and the
+ * SP-initiated start URL name THIS org, never the session's), the public origin, and who can change
+ * what (org settings design 2026-12-31, Δ3): whether the viewer is an owner, and — only for what the
+ * viewer cannot change — who can, by name. `member:view`.
+ *
+ * Capability flags only: every write re-checks its own permission, and the sections' reads
+ * (`ssoEnforcement.state`, `signInPolicy.policy`) still decide each control.
  */
 export async function readSsoBootstrap(): Promise<SsoBootstrap> {
 	const actor = await authorizeQuiet("view", { type: "member" });
-	const [[org], decision] = await Promise.all([
+	const personal = actor.orgId === actor.userId;
+	const [[org], decision, owner] = await Promise.all([
 		getServiceDb()
-			.select({ slug: organization.slug })
+			.select({ slug: organization.slug, name: organization.name })
 			.from(organization)
 			.where(eq(organization.id, actor.orgId))
 			.limit(1),
 		getPdp().can(actor, "manage_members", { type: "member" }),
+		personal ? Promise.resolve(true) : isActiveOwner(actor.userId, actor.orgId),
+	]);
+	const [owners, managers] = await Promise.all([
+		owner ? Promise.resolve(null) : ownerHolders(actor.orgId),
+		decision.allowed ? Promise.resolve(null) : managerHolders(actor),
 	]);
 	return {
 		sso: getEntitlements(actor).sso,
@@ -101,6 +163,10 @@ export async function readSsoBootstrap(): Promise<SsoBootstrap> {
 		orgId: actor.orgId,
 		slug: org?.slug ?? "",
 		origin: publicOrigin(),
+		orgName: org?.name || org?.slug || "",
+		viewerIsOwner: owner,
+		owners,
+		managers,
 	};
 }
 

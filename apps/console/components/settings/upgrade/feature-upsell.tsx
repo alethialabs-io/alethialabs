@@ -29,9 +29,20 @@ import { upsellModeOf } from "./upsell-requirement";
  */
 export function FeatureUpsell({
 	feature,
+	title,
+	blurb,
 	className,
 }: {
 	feature: GatedFeature;
+	/**
+	 * The page's own heading for the panel, when its sentence already says which plan it comes with
+	 * ("Single sign-on comes with Enterprise"). The hosted "Available on the … plan." line is then
+	 * left out, because it would say the same thing twice; a self-managed instance keeps its license
+	 * line, which says something else.
+	 */
+	title?: string;
+	/** The page's own sentence, with `title`. */
+	blurb?: string;
 	className?: string;
 }) {
 	const meta = FEATURE_UPSELLS[feature];
@@ -54,13 +65,15 @@ export function FeatureUpsell({
 			className={cn("border border-border bg-surface-sunken", className)}
 			level={3}
 			icon={<Icon />}
-			title={t(`features.${feature}.title`)}
+			title={title ?? t(`features.${feature}.title`)}
 			description={
 				<>
-					{t(`features.${feature}.blurb`)}
-					<span className="mt-2 block text-ui-sm font-medium text-text-secondary">
-						{requirement}
-					</span>
+					{blurb ?? t(`features.${feature}.blurb`)}
+					{title !== undefined && mode.kind === "hosted" ? null : (
+						<span className="mt-2 block text-ui-sm font-medium text-text-secondary">
+							{requirement}
+						</span>
+					)}
 				</>
 			}
 			action={<UpsellActions feature={feature} />}

@@ -12,15 +12,25 @@
 // flipped.
 //
 // EVERYTHING IS THE READ'S ANSWER (`rpc.ssoEnforcement.state`): the badge is `enforced`; the rows
-// are the verified providers and domains, who would be locked out, and the owners' email-code entry,
-// which is a fact, never a control (the write refuses it off). `readOnly` is decided BEFORE
+// are who would be locked out and the owners' email-code entry, which is a fact, never a control (the
+// write refuses it off). The verified providers and domains are NOT repeated here (org settings design
+// 2026-12-31, Δ2): the provider table above shows each provider's domain and status, and when
+// enforcement is on the summary names the domains invitations are held to. `readOnly` is decided BEFORE
 // `canManage`: an owner of a lapsed organization sees the current state and why it cannot change it,
 // and enforcement keeps enforcing (Q20/Q36, Q2 of #8650). A viewer who is not told who would be
 // locked out (`wouldLockOut: null`) sees no such row: null means "not told", never "nobody".
 //
-// THE SERVER DECIDES. Each disabled control carries the server's own sentence as its reason, and the
-// switch re-checks all of it on confirm; a refusal that arrives because the page was stale is the
-// mutation contract's error toast, and the invalidated read redraws the section into its real state.
+// ONLY AN OWNER SEES THE BUTTON (org settings design 2026-12-31, Δ3). Who may change this is said once,
+// by name, in the page's notice (`SsoAccessNotice`); an admin or a member sees the state and no
+// control, rather than a disabled button whose only explanation was a tooltip. An owner's one disabled
+// state — no verified provider yet — is explained by the summary sentence beside it.
+//
+// THE SERVER DECIDES. The switch re-checks all of it on confirm; a refusal that arrives because the
+// page was stale is the mutation contract's error toast, and the invalidated read redraws the section.
+//
+// NO CLOCK OR STORE IN THE FIRST RENDER. The organization's name comes from the route (the SSO
+// bootstrap), not from the workspace store, which is empty on the server; dates are written in UTC,
+// so the server's render and the browser's hydration agree in every time zone.
 
 import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
@@ -39,18 +49,17 @@ import { TalkToSalesSheet } from "@/components/enterprise/talk-to-sales-sheet";
 import { PanelSkeleton } from "@/components/skeletons/page-skeletons";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { useSsoProvidersQuery } from "@/lib/query/use-sso-query";
-import { hrefWithParamPatch, selectionPatch } from "@/lib/query/view-url-params";
 import { orpc } from "@/lib/rpc/client";
 import type { SsoEnforcementState } from "@/lib/rpc/procedures/sso-enforcement";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
-import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
+import { useSsoVerifyTarget } from "@/components/settings/sso/verify-target";
 import { dateLocaleFor } from "@/i18n/locales";
 import {
 	type SsoEnforcementInput,
 } from "@/lib/validations/sso-enforcement";
 import { LockoutList } from "./lockout-list";
 import {
-	DOMAIN_VERIFICATION_ANCHOR,
+	IDENTITY_PROVIDERS_ANCHOR,
 	joinPhrase,
 	membersPhrase,
 	ownerEntriesActivityHref,
@@ -69,16 +78,10 @@ interface OrgNaming {
 }
 
 /** The props of {@link EnforcementSection}. */
-export interface EnforcementSectionProps {
-	/** The addressed organization's id (the SSO bootstrap's), to find its display name. */
-	orgId: string;
-	/** Its slug, for the Activity and Members links, and the name until the workspace knows it. */
-	orgSlug: string;
-}
+export type EnforcementSectionProps = OrgNaming;
 
 /** The Enforcement section's body: pending, failed, or the settings row for the read's answer. */
-export function EnforcementSection({ orgId, orgSlug }: EnforcementSectionProps) {
-	const orgName = useWorkspaceStore((s) => s.organizations.find((o) => o.id === orgId)?.name) ?? orgSlug;
+export function EnforcementSection({ orgName, orgSlug }: EnforcementSectionProps) {
 	const read = useQuery(orpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	// The verified providers' names and an unverified one to point at come from the provider list the
 	// page already holds (the pristine key the route prefetches); the read carries only their count.
@@ -149,13 +152,8 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 		},
 	});
 
-	const reason = !state.canManage
-		? state.readOnly
-			? t("reasonUpsell")
-			: t("reasonOwnersOnly")
-		: !state.enforced && noVerified
-			? t("reasonNeedsVerified")
-			: null;
+	// An owner's one disabled state; the summary beside the button says the same thing in the open.
+	const reason = !state.enforced && noVerified ? t("reasonNeedsVerified") : null;
 
 	const control: ReactNode =
 		viewer === "member" ? null : neverBought ? (
@@ -163,18 +161,18 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 			<Button size="sm" variant="outline" onClick={() => setSalesOpen(true)}>
 				{t("talkToSales")}
 			</Button>
-		) : (
+		) : viewer === "owner" ? (
 			<DisabledReason reason={reason}>
 				<Button size="sm" variant="outline" onClick={() => setConfirming(state.enforced ? "off" : "on")}>
 					{state.enforced ? t("turnOff") : t("turnOn")}
 				</Button>
 			</DisabledReason>
-		);
+		) : null;
 
 	const lockout = state.wouldLockOut;
 	const showLockout = !state.enforced && !state.readOnly && !noVerified && lockout !== null && lockout.count > 0;
 	const showOwnerEntry = !neverBought && !noVerified;
-	const verifiedRows = !nothingConnected;
+	const facts = !nothingConnected && ((showLockout && lockout !== null) || showOwnerEntry);
 
 	return (
 		<>
@@ -203,37 +201,8 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 					{control ? <div className="shrink-0">{control}</div> : null}
 				</div>
 
-				{verifiedRows ? (
+				{facts ? (
 					<dl>
-						<Fact term={t("verifiedProviders")}>
-							{state.verifiedProviders === 0 ? (
-								t("none")
-							) : (
-								<>
-									{state.verifiedProviders}
-									{verifiedIds.length > 0 ? (
-										<>
-											{" · "}
-											<span className="font-mono">{verifiedIds.join(", ")}</span>
-										</>
-									) : null}
-								</>
-							)}
-						</Fact>
-						<Fact term={t("verifiedDomains")}>
-							{state.verifiedDomains.length === 0 ? (
-								t("none")
-							) : (
-								<>
-									<span className="font-mono">{state.verifiedDomains.join(", ")}</span>
-									{state.enforced ? (
-										<span className="block text-text-secondary">
-											{t("inviteOnlyDomains")}
-										</span>
-									) : null}
-								</>
-							)}
-						</Fact>
 						{showLockout && lockout ? (
 							<Fact term={t("wouldLockOut")}>
 								<LockoutSummary
@@ -339,6 +308,7 @@ function Summary({
 }) {
 	const t = useTranslations("access.ssoPolicy.section");
 	const locale = useLocale();
+	const requestVerify = useRequestVerify();
 	if (state.readOnly && !state.enforced) {
 		return <>{t("summaryUpsell")}</>;
 	}
@@ -360,7 +330,7 @@ function Summary({
 					verify: (chunks) => (
 						<button
 							type="button"
-							onClick={() => showVerification(unverified.id)}
+							onClick={() => requestVerify(unverified.id)}
 							className="underline underline-offset-2 hover:text-text-primary"
 						>
 							{chunks}
@@ -373,15 +343,22 @@ function Summary({
 	const lead = t("summaryLead", { org: orgName });
 	if (state.enforced) {
 		// Who turned it on is shown while the plan is in force; a lapsed organization's note below
-		// says why it is still on instead.
+		// says why it is still on instead. The date is UTC's, as every settings page writes it, so the
+		// server's render and the browser's agree.
 		const by =
 			!state.readOnly && state.updatedAt
-				? ` ${turnedOnBy(state.updatedBy, formatDate(state.updatedAt, "date", undefined, dateLocaleFor(locale)), locale)}`
+				? ` ${turnedOnBy(state.updatedBy, formatDate(state.updatedAt, "date", "UTC", dateLocaleFor(locale)), locale)}`
+				: "";
+		// Enforced, invitations are held to the verified domains (Δ2: named here, once).
+		const invites =
+			state.verifiedDomains.length > 0
+				? ` ${t("inviteOnlyIn", { domains: joinPhrase(state.verifiedDomains, "and", locale) })}`
 				: "";
 		return (
 			<>
 				{lead}
 				{by}
+				{invites}
 			</>
 		);
 	}
@@ -442,16 +419,13 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 }
 
 /**
- * Selects provider `id` in the provider rail (the page's selection param, written in place exactly as
- * the rail writes it) and scrolls to its domain-verification card.
+ * Opens provider `id`'s Verify domain modal, which the provider table owns, and brings the table
+ * into view behind it.
  */
-function showVerification(id: string): void {
-	window.history.replaceState(
-		null,
-		"",
-		hrefWithParamPatch(window.location.pathname, window.location.search, selectionPatch(id)),
-	);
-	window.requestAnimationFrame(() => {
-		document.getElementById(DOMAIN_VERIFICATION_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" });
-	});
+function useRequestVerify(): (id: string) => void {
+	const request = useSsoVerifyTarget((s) => s.request);
+	return (id) => {
+		request(id);
+		document.getElementById(IDENTITY_PROVIDERS_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" });
+	};
 }

@@ -18,8 +18,12 @@
 // - The module's refusals are shown at the top of the section in its own words. An owner told to hold
 //   the factor they would require gets one action that opens Account settings at Sign-in security; a
 //   plan refusal gets the way to Billing.
-// - A member (`canEdit` false) reads the values as text and badges, with no control and no list. A
-//   lapsed plan keeps what it set enforced and offers only the relaxing move.
+// - Anyone but an active owner (`canEdit` false) reads the same rows — title, badge and what it does —
+//   with no control, and the lifetimes as text (org settings design 2026-12-31, Δ3). Who can change
+//   them is said once, by name, in the page's notice, not in a lead of this section's own. A lapsed
+//   plan keeps what it set enforced and offers only the relaxing move.
+// - A plan without session limits shows the lifetimes as text, with no plan badge and no "Talk to
+//   sales" of their own (Δ4): the page's one upsell below says "Session limits come with it."
 //
 // The server decides every rule; a control disabled here carries the reason, and the write re-checks.
 
@@ -40,14 +44,12 @@ import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { updateSignInPolicy } from "@/app/server/actions/sign-in-policy";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
-import { TalkToSalesSheet } from "@/components/enterprise/talk-to-sales-sheet";
 import { LazyAccountSettingsDialog } from "@/components/shell/lazy-dialogs";
 import { PanelSkeleton } from "@/components/skeletons/page-skeletons";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { orpc } from "@/lib/rpc/client";
 import type { SignInPolicyBootstrap, SignInPolicyView } from "@/lib/rpc/procedures/sign-in-policy";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
-import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 import {
 	SESSION_IDLE_MINUTES,
 	SESSION_MAX_AGE_MINUTES,
@@ -82,15 +84,14 @@ const OWNER_REFUSALS: Record<string, "ownerNeedsPasskey" | "ownerNeedsSecondFact
 
 /** The props of {@link SignInRequirementsSection}. */
 export interface SignInRequirementsSectionProps {
-	/** The addressed organization's id, to find its display name. */
-	orgId: string;
-	/** Its slug, for the Billing link, and the name until the workspace knows it. */
+	/** The organization's display name, from the route (the same on the server and in the browser). */
+	orgName: string;
+	/** Its slug, for the Billing link. */
 	orgSlug: string;
 }
 
 /** The section's body: pending, failed, or the rows for the read's answer. */
-export function SignInRequirementsSection({ orgId, orgSlug }: SignInRequirementsSectionProps) {
-	const orgName = useWorkspaceStore((s) => s.organizations.find((o) => o.id === orgId)?.name) ?? orgSlug;
+export function SignInRequirementsSection({ orgName, orgSlug }: SignInRequirementsSectionProps) {
 	const read = useQuery(orpc.signInPolicy.policy.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const t = useTranslations("access.signIn.section");
 	if (readRefusalOf(read.error) === "forbidden") return null;
@@ -151,36 +152,40 @@ function PlanBadge({ plan }: { plan: string }) {
 	return <span className="vx-badge-mono border px-1.5 py-px leading-none text-text-secondary">{plan}</span>;
 }
 
-/** A member's view: the values as text and badges, no control, no list. */
+/** The two lifetimes as values, not controls: for a viewer who cannot change them, or a plan without them. */
+function LifetimesText({ maxAge, idle }: { maxAge: string; idle: string }) {
+	const t = useTranslations("access.signIn.section");
+	return (
+		<dl className="grid gap-3 px-4 py-3.5 sm:grid-cols-2" data-slot="sign-in-lifetimes-text">
+			<div className="space-y-1">
+				<dt className="text-ui-sm font-medium text-text-primary">{t("sessionLifetime")}</dt>
+				<dd className="text-ui-sm text-text-primary">{maxAge}</dd>
+			</div>
+			<div className="space-y-1">
+				<dt className="text-ui-sm font-medium text-text-primary">{t("idleTimeout")}</dt>
+				<dd className="text-ui-sm text-text-primary">{idle}</dd>
+			</div>
+		</dl>
+	);
+}
+
+/** The view of anyone but an active owner: the same rows with no control, the lifetimes as text. */
 export function SignInRequirementsReadOnly({ boot }: { boot: SignInPolicyBootstrap }) {
 	const { policy } = boot;
-	const t = useTranslations("access.signIn.section");
 	const locale = useLocale();
 	return (
-		<div className="rounded-lg border border-border bg-surface shadow-sm" data-slot="sign-in-requirements-readonly">
-			<p className="border-b border-border px-4 py-3 text-ui-sm text-text-secondary">
-				{t("ownersOnly")}
-			</p>
-			<dl className="divide-y divide-border">
-				{POLICY_SWITCHES.map((key) => (
-					<div key={key} className="flex items-center justify-between gap-3 px-4 py-2.5 text-ui-sm">
-						<dt className="text-text-primary">{switchCopy(key, locale).title}</dt>
-						<dd>
-							<OnOff on={policy[key]} />
-						</dd>
-					</div>
-				))}
-				<div className="flex items-center justify-between gap-3 px-4 py-2.5 text-ui-sm">
-					<dt className="text-text-primary">{t("sessionLifetime")}</dt>
-					<dd className="text-text-secondary">
-						{maxAgeLabel(policy.sessionMaxAgeMinutes, boot.instanceSessionMaxAgeMinutes, locale)}
-					</dd>
-				</div>
-				<div className="flex items-center justify-between gap-3 px-4 py-2.5 text-ui-sm">
-					<dt className="text-text-primary">{t("idleTimeout")}</dt>
-					<dd className="text-text-secondary">{idleLabel(policy.sessionIdleMinutes, locale)}</dd>
-				</div>
-			</dl>
+		<div
+			className="divide-y divide-border rounded-lg border border-border bg-surface shadow-sm"
+			data-slot="sign-in-requirements-readonly"
+		>
+			{POLICY_SWITCHES.map((key) => {
+				const copy = switchCopy(key, locale);
+				return <PolicyRow key={key} title={copy.title} badge={<OnOff on={policy[key]} />} description={copy.description} />;
+			})}
+			<LifetimesText
+				maxAge={maxAgeLabel(policy.sessionMaxAgeMinutes, boot.instanceSessionMaxAgeMinutes, locale)}
+				idle={idleLabel(policy.sessionIdleMinutes, locale)}
+			/>
 		</div>
 	);
 }
@@ -271,7 +276,6 @@ export function SignInRequirementsEditor({
 	const [lifetimeIntent, setLifetimeIntent] = useState<LifetimeChange | null>(null);
 	const [refusal, setRefusal] = useState<{ message: string; code: string | null; plan: boolean } | null>(null);
 	const [accountOpen, setAccountOpen] = useState(false);
-	const [salesOpen, setSalesOpen] = useState(false);
 	const t = useTranslations("access.signIn.section");
 	const locale = useLocale();
 
@@ -440,31 +444,9 @@ export function SignInRequirementsEditor({
 
 			<div className="rounded-lg border border-border bg-surface shadow-sm" data-slot="sign-in-lifetimes">
 				{!entitlements.sessionPolicy && !lifetimesSet ? (
-					<div className="divide-y divide-border">
-						<PolicyRow
-							title={t("sessionLifetime")}
-							badge={<PlanBadge plan={PLAN_LABEL.sessionPolicy} />}
-							description={t("now", { hint: maxAgeHint(locale), value: maxAgeLabel(null, instance, locale) })}
-						/>
-						<PolicyRow
-							title={t("idleTimeout")}
-							badge={<PlanBadge plan={PLAN_LABEL.sessionPolicy} />}
-							description={t("now", { hint: idleHint(locale), value: idleLabel(null, locale).toLowerCase() })}
-						/>
-						<p className="px-4 py-3 text-ui-sm text-text-secondary">
-							{t.rich("limitsEnterprise", {
-								sales: (chunks) => (
-									<button
-										type="button"
-										onClick={() => setSalesOpen(true)}
-										className="underline underline-offset-2 hover:text-text-primary"
-									>
-										{chunks}
-									</button>
-								),
-							})}
-						</p>
-					</div>
+					// Not in the plan and never set: the values, as text. The page's one upsell says what
+					// comes with Enterprise (Δ4), so this card carries no badge or sales link of its own.
+					<LifetimesText maxAge={maxAgeLabel(null, instance, locale)} idle={idleLabel(null, locale)} />
 				) : !entitlements.sessionPolicy ? (
 					<div className="divide-y divide-border">
 						<PolicyRow
@@ -572,7 +554,6 @@ export function SignInRequirementsEditor({
 				variables={lifetimeIntent}
 			/>
 			<LazyAccountSettingsDialog open={accountOpen} onOpenChange={setAccountOpen} focus="sign-in-security" />
-			<TalkToSalesSheet open={salesOpen} onOpenChange={setSalesOpen} />
 		</div>
 	);
 }

@@ -2,138 +2,193 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Settings · Single Sign-On. A REAL multi-provider list (the old page rendered providers[0] only,
-// silently hiding every other IdP), with server-side search + type/status facets, a working domain
-// -verification card, a real connection test, and edit/delete. The fake "Require SSO" toggle and the
-// fake SCIM card (which advertised a /scim/v2 URL that never existed) are gone; SCIM is its own
-// section of the page now (components/settings/scim/, EDN-E7-UI #8652).
+// SETTINGS › SINGLE SIGN-ON › IDENTITY PROVIDERS, as the signed-off design draws it (org settings
+// design 2026-12-31, Δ1): the organization's providers as one bounded table — Provider, Protocol,
+// Email domain, Status — with each detail shown once, in the modal that edits it.
+//
+// - "Connected" or "Pending domain": one word per state, on the page and in the modal.
+// - A manager's row has a menu (Test connection, Edit provider, Remove provider); a pending row also
+//   has Verify domain, which opens the DNS record in its own modal.
+// - A viewer without `member:manage_members` gets no menu and no Connect provider. Clicking a row
+//   opens the same provider modal read-only, so the stored details stay readable.
+// - BOUNDED, NOT PAGED (LST-9, `list-standard/sso.json`): at most `SSO_PROVIDERS_MAX` (20) providers,
+//   so no paging, no list footer and no filter bar. The read keeps its filter input, so the CLI's
+//   `sso list` is unaffected; the page asks for the pristine list only.
+// - Connect provider sits in the section heading; with no provider the empty state carries it, so it
+//   is shown once.
+//
+// Every write goes through the same server actions as before, each gated on `member:manage_members`
+// on the server; a provider another admin registers, edits, verifies or removes arrives as an `access`
+// hint (lib/query/topics.ts) that invalidates `sso.*` — no poll.
 
-import { formatDate } from "@repo/format";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, KeyRound, Pencil, Plus, ShieldCheck, Trash2, XCircle } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
-import { useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
-import {
-	deleteSsoProvider,
-	requestSsoDomainVerification,
-	type SsoBootstrap,
-	type SsoProviderRow,
-	type SsoTestResult,
-	testSsoProvider,
-	verifySsoDomain,
-} from "@/app/server/actions/sso";
+import type { ColumnDef } from "@tanstack/react-table";
+import { KeyRound, MoreHorizontal, Plus } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useEffect, useMemo, useState } from "react";
+import { deleteSsoProvider, type SsoBootstrap, type SsoProviderRow } from "@/app/server/actions/sso";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
-import { manageReason } from "@/components/errors/manage-gate";
-import { RegionError } from "@repo/ui/region-error";
-import { hrefWithParamPatch, selectionFromUrl, selectionPatch } from "@/lib/query/view-url-params";
-import { PanelSkeleton } from "@/components/skeletons/page-skeletons";
+import { DataTable } from "@/components/data-table";
+import { ENFORCEMENT_ANCHOR, IDENTITY_PROVIDERS_ANCHOR } from "@/components/settings/sso-policy/sso-policy-copy";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { ssoReadKeys, useSsoProvidersQuery } from "@/lib/query/use-sso-query";
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
-import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
-import { countActiveFilters } from "@/lib/stores/create-filter-store";
-import { useSsoFilters } from "@/lib/stores/use-settings-filters";
-import { dateLocaleFor } from "@/i18n/locales";
 import { Button } from "@repo/ui/button";
-import { CopyButton } from "@repo/ui/copy-button";
-import { DisabledReason } from "@repo/ui/disabled-reason";
-import { EmptyState } from "@repo/ui/empty";
-import { FilterEmpty } from "@repo/ui/filter-bar";
-import { ListToolbar } from "@repo/ui/list-toolbar";
-import { Spinner } from "@repo/ui/spinner";
-import { StatusBadge } from "@repo/ui/status-badge";
-import { cn } from "@repo/ui/utils";
 import {
-	DEFAULT_SSO_FILTERS,
-	normalizeSsoQuery,
-	SSO_STATUS_OPTIONS,
-	SSO_TYPE_OPTIONS,
-	ssoFacetCounts,
-} from "./sso-filters";
-import { DOMAIN_VERIFICATION_ANCHOR, ENFORCEMENT_ANCHOR } from "@/components/settings/sso-policy/sso-policy-copy";
-import { ProviderSheet } from "./provider-sheet";
-import { CopyRow, OidcSpRows, SamlSpRows } from "./sp-details";
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@repo/ui/dropdown-menu";
+import { EmptyState } from "@repo/ui/empty";
+import { RegionError } from "@repo/ui/region-error";
+import { SectionHeading } from "@repo/ui/section-heading";
+import { StatusBadge } from "@repo/ui/status-badge";
+import { ProviderDialog } from "./provider-dialog";
 import { SsoNoAccess } from "./sso-no-access";
+import { TestConnectionDialog } from "./test-connection-dialog";
+import { useSsoVerifyTarget } from "./verify-target";
+import { VerifyDomainDialog } from "./verify-domain-dialog";
+
+/** The `access.sso.manager` translator the column builder is handed. */
+type ManagerT = ReturnType<typeof useTranslations<"access.sso.manager">>;
+
+/** What a manager's row can do. */
+interface ProviderRowActions {
+	onTest: (provider: SsoProviderRow) => void;
+	onEdit: (provider: SsoProviderRow) => void;
+	onRemove: (provider: SsoProviderRow) => void;
+	onVerify: (provider: SsoProviderRow) => void;
+}
+
+/** The protocol as people read it: "SAML" / "OIDC", never the stored "saml". */
+function protocolLabel(p: SsoProviderRow, t: ManagerT): string {
+	if (p.type === "saml") return "SAML";
+	if (p.type === "oidc") return "OIDC";
+	return t("misconfigured");
+}
 
 /**
- * The SSO page body (#6129). `bootstrap` is the route's server answer; the same read stays live
- * here (`sso.bootstrap`, hydrated by the route), so a permission change while the page is open
- * re-decides what the admin may press. Every read and write goes through the read router and the
- * mutation contract; a provider another admin registers, edits, verifies or removes arrives as an
- * `access` hint (lib/query/topics.ts) — no poll.
+ * A manager's row actions: Verify domain on a pending row, then the row menu. Clicks stay in this
+ * cell, so pressing them never reads as a click on the row.
+ */
+function RowActions({ provider: p, actions }: { provider: SsoProviderRow; actions: ProviderRowActions }) {
+	const t = useTranslations("access.sso.manager");
+	return (
+		<div className="flex items-center justify-end gap-2">
+			{p.domainVerified ? null : (
+				<Button
+					size="sm"
+					variant="outline"
+					aria-label={t("verifyDomainFor", { name: p.providerId })}
+					onClick={() => actions.onVerify(p)}
+				>
+					{t("verifyDomain")}
+				</Button>
+			)}
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					render={
+						<Button variant="ghost" size="icon-sm" aria-label={t("rowMenuLabel", { name: p.providerId })}>
+							<MoreHorizontal aria-hidden />
+						</Button>
+					}
+				/>
+				<DropdownMenuContent align="end" className="min-w-44">
+					<DropdownMenuItem onSelect={() => actions.onTest(p)}>{t("testConnection")}</DropdownMenuItem>
+					<DropdownMenuItem onSelect={() => actions.onEdit(p)}>{t("editProvider")}</DropdownMenuItem>
+					<DropdownMenuSeparator />
+					<DropdownMenuItem variant="destructive" onSelect={() => actions.onRemove(p)}>
+						{t("removeProvider")}
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</div>
+	);
+}
+
+/** The table's columns; the actions column only for a viewer who manages providers. */
+function buildColumns(t: ManagerT, actions: ProviderRowActions | null): ColumnDef<SsoProviderRow>[] {
+	const columns: ColumnDef<SsoProviderRow>[] = [
+		{
+			id: "provider",
+			header: t("columns.provider"),
+			cell: ({ row }) => <span className="font-mono text-ui-md text-text-primary">{row.original.providerId}</span>,
+		},
+		{
+			id: "protocol",
+			header: t("columns.protocol"),
+			cell: ({ row }) => <span className="text-ui-sm text-text-primary">{protocolLabel(row.original, t)}</span>,
+		},
+		{
+			id: "domain",
+			header: t("columns.domain"),
+			cell: ({ row }) => <span className="font-mono text-ui-sm text-text-secondary">{row.original.domain}</span>,
+		},
+		{
+			id: "status",
+			header: t("columns.status"),
+			// Domain verification is what gates sign-in, so it reads through the shared status device.
+			cell: ({ row }) =>
+				row.original.domainVerified ? (
+					<StatusBadge status="connected" tier="active" label={t("connected")} />
+				) : (
+					<StatusBadge status="pending" tier="pending" label={t("pendingDomain")} />
+				),
+		},
+	];
+	if (actions) {
+		columns.push({
+			id: "actions",
+			header: () => <span className="sr-only">{t("columns.actions")}</span>,
+			cell: ({ row }) => <RowActions provider={row.original} actions={actions} />,
+		});
+	}
+	return columns;
+}
+
+/**
+ * The Identity providers section (#6129; org settings design 2026-12-31, Δ1): its heading, the table,
+ * and the modals it opens. `bootstrap` is the route's server answer; the same read stays live here
+ * (`sso.bootstrap`, hydrated by the route), so a permission change while the page is open re-decides
+ * what the viewer may press.
  */
 export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) {
-	const t = useTranslations("access.sso");
-	const bootQuery = useQuery(
-		orpc.sso.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused }),
-	);
+	const t = useTranslations("access.sso.manager");
+	const tPage = useTranslations("access.ssoPage");
+	const bootQuery = useQuery(orpc.sso.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const bootstrap = bootQuery.data ?? initial;
 	const { canManage, slug, origin } = bootstrap;
 
-	// Filter state: the store is the source of truth, the URL mirrors it (shareable views),
-	// and the free text is debounced before it can reach a query key.
-	const filters = useSsoFilters((s) => s.filters);
-	const set = useSsoFilters((s) => s.set);
-	const reset = useSsoFilters((s) => s.reset);
-	const urlRead = useFilterUrlSync(useSsoFilters, DEFAULT_SSO_FILTERS);
-	// `urlRead`: a search the link carried lands at once; only typing is debounced (#5861).
-	const search = useDebouncedValue(filters.search, 250, { urlRead });
-	const query = useMemo(
-		() => normalizeSsoQuery(filters, search),
-		[filters, search],
-	);
+	// The pristine list — the key the route prefetches, so the first paint carries the rows.
+	const providersQuery = useSsoProvidersQuery();
+	const providers = providersQuery.data;
 
-	// The selected provider is URL state (R6 E-23), written in place so it is not a server navigation.
-	const searchParams = useSearchParams();
-	const selectedId = selectionFromUrl(searchParams);
-	const setSelectedId = (id: string | null) =>
-		window.history.replaceState(
-			null,
-			"",
-			hrefWithParamPatch(window.location.pathname, window.location.search, selectionPatch(id)),
-		);
-	// One answer to "you can't do this", on every write control (R6 E-09): disabled WITH the reason.
-	const writeReason = manageReason({ canManage });
-	const [sheetOpen, setSheetOpen] = useState(false);
+	const [editorOpen, setEditorOpen] = useState(false);
 	const [editing, setEditing] = useState<SsoProviderRow | null>(null);
+	const [testing, setTesting] = useState<SsoProviderRow | null>(null);
+	const [verifying, setVerifying] = useState<SsoProviderRow | null>(null);
 	const [deleting, setDeleting] = useState<SsoProviderRow | null>(null);
 	// The name the confirmation is RENDERING, which outlives `deleting` by one close.
 	const [deletingName, setDeletingName] = useState("");
-	// `/` focuses the search while this page is mounted (polish-wave spec §3).
-	const { inputRef, shortcut } = useListSearchShortcut();
 
-	// Filtered SERVER-SIDE by `sso.providers`. `isPlaceholderData` is the other half of the hook's
-	// `keepPreviousData` (lib/query/README.md, step 5): the rows stay while the next query loads,
-	// and the dim below says they are the PREVIOUS filter's answer.
-	const providersQuery = useSsoProvidersQuery(query);
-	const providers = providersQuery.data;
-	// The UNFILTERED universe, purely for the facet counts — the pristine key, which the route
-	// prefetches. An option whose count came from the current result would disappear the moment
-	// you selected it, which is exactly what the standard forbids.
-	const { data: universe = [] } = useSsoProvidersQuery();
-	const counts = useMemo(() => ssoFacetCounts(universe), [universe]);
-	const activeFilters = countActiveFilters(filters, DEFAULT_SSO_FILTERS);
-	// The list is BUSY while what it shows may not answer the URL and the bar (#4980, #5494).
-	const busy =
-		!urlRead ||
-		providersQuery.isPending ||
-		providersQuery.isPlaceholderData ||
-		filters.search !== search;
-
-	const rows = providers ?? [];
-	const selected = rows.find((p) => p.id === selectedId) ?? rows[0] ?? null;
+	// "Verify the domain" in the Enforcement section asks for this provider's Verify domain modal.
+	const verifyTarget = useSsoVerifyTarget((s) => s.id);
+	const clearVerifyTarget = useSsoVerifyTarget((s) => s.clear);
+	useEffect(() => {
+		if (verifyTarget === null || providers === undefined) return;
+		const target = providers.find((p) => p.id === verifyTarget && !p.domainVerified);
+		if (target && canManage) setVerifying(target);
+		clearVerifyTarget();
+	}, [verifyTarget, providers, canManage, clearVerifyTarget]);
 
 	// Whether removing the provider being confirmed would remove the LAST verified one while single
 	// sign-on is enforced (#8650): known before Confirm from the Enforcement section's read, so the
 	// dialog blocks it with the enterprise module's own sentence. The server's provider guard still
 	// refuses under the provider lock; a stale page gets that refusal as the error toast.
-	const enforcement = useQuery(
-		orpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused }),
-	);
+	const enforcement = useQuery(orpc.ssoEnforcement.state.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const lastVerified =
 		deleting !== null &&
 		deleting.domainVerified &&
@@ -142,178 +197,118 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 
 	const removal = useActionMutation(deleteSsoProvider, {
 		invalidates: ssoReadKeys(),
+		// The row leaves the table.
 		outcome: { on: "screen" },
-		onSuccess: () => {
-			setSelectedId(null);
-		},
 	});
 
-	/** Opens the provider sheet empty, to connect a new identity provider. */
+	const columns = useMemo(
+		() =>
+			buildColumns(
+				t,
+				canManage
+					? {
+							onTest: setTesting,
+							onEdit: (p) => {
+								setEditing(p);
+								setEditorOpen(true);
+							},
+							onRemove: (p) => {
+								setDeletingName(p.providerId);
+								setDeleting(p);
+							},
+							onVerify: setVerifying,
+						}
+					: null,
+			),
+		[t, canManage],
+	);
+
+	/** Opens the provider modal empty, to connect a new identity provider. */
 	function connect() {
 		setEditing(null);
-		setSheetOpen(true);
+		setEditorOpen(true);
 	}
 
 	// Refused while the page is open (a viewer whose `member:view` went away): the no-access render,
 	// never an empty list or a failure.
-	const refused = readRefusalOf(bootQuery.error) === "forbidden" || readRefusalOf(providersQuery.error) === "forbidden";
+	const refused =
+		readRefusalOf(bootQuery.error) === "forbidden" || readRefusalOf(providersQuery.error) === "forbidden";
 	if (refused) return <SsoNoAccess />;
 
+	const empty = providers !== undefined && providers.length === 0;
+	const connectButton = canManage ? (
+		<Button size="sm" onClick={connect}>
+			<Plus aria-hidden className="size-3.5" />
+			{t("connect")}
+		</Button>
+	) : null;
+
 	return (
-		<div className="space-y-4" aria-busy={busy}>
-			<ListToolbar
-				search={{
-					value: filters.search,
-					onChange: (v) => set("search", v),
-					placeholder: t("manager.searchPlaceholder"),
-					inputRef,
-					shortcut,
-				}}
-				facets={[
-					{
-						label: t("manager.protocol"),
-						icon: KeyRound,
-						options: SSO_TYPE_OPTIONS.map((o) => ({
-							value: o.value,
-							label: t(`filters.type.${o.value}`),
-							hint: String(counts.types[o.value] ?? 0),
-						})),
-						value: filters.types,
-						onChange: (next: string[]) => set("types", next),
-						searchPlaceholder: t("manager.filterProtocol"),
-						emptyText: t("manager.noProtocols"),
-					},
-					{
-						label: t("manager.status"),
-						icon: ShieldCheck,
-						options: SSO_STATUS_OPTIONS.map((o) => ({
-							value: o.value,
-							label: t(`filters.status.${o.value}`),
-							hint: String(counts.statuses[o.value] ?? 0),
-						})),
-						value: filters.statuses,
-						onChange: (next: string[]) => set("statuses", next),
-						searchPlaceholder: t("manager.filterStatus"),
-						emptyText: t("manager.noStatuses"),
-					},
-				]}
-				extra={providersQuery.isFetching ? <Spinner className="size-3.5 text-text-tertiary" /> : undefined}
-				reset={{ count: activeFilters, onReset: reset }}
-				actions={
-					<DisabledReason reason={writeReason}>
-						<Button size="sm" onClick={connect}>
-							<Plus size={13} />
-							{t("manager.connect")}
-						</Button>
-					</DisabledReason>
-				}
-			/>
+		<section
+			id={IDENTITY_PROVIDERS_ANCHOR}
+			aria-label={tPage("identityProviders")}
+			className="scroll-mt-4 space-y-3"
+			data-slot="sso-providers"
+		>
+			{/* With no provider the empty state carries Connect provider, so it is shown once. */}
+			<SectionHeading title={tPage("identityProviders")} actions={empty ? undefined : connectButton} />
 
 			{providersQuery.isError && providers === undefined ? (
 				// A failed read is not an empty list (B4).
 				<RegionError
-					title={t("manager.loadFailedTitle")}
-					description={t("manager.loadFailedDescription")}
+					title={t("loadFailedTitle")}
+					description={t("loadFailedDescription")}
 					onRetry={() => void providersQuery.refetch()}
 				/>
-			) : providers === undefined ? (
-				// Pending, never empty: the empty state below is only ever an ANSWER (B3).
-				<PanelSkeleton lines={5} />
-			) : providers.length === 0 && activeFilters > 0 ? (
-				// Filtered empty: the universe holds providers, the filters exclude them all.
-				<FilterEmpty
-					noun="identity providers"
-					onClear={reset}
-					title={t("manager.filterEmpty")}
-					clearLabel={t("manager.clearFilters")}
-				/>
-			) : providers.length === 0 ? (
+			) : empty ? (
 				<EmptyState
 					className="border border-border bg-surface"
 					icon={<KeyRound />}
-					title={t("manager.emptyTitle")}
-					description={t("manager.emptyDescription")}
+					level={3}
+					title={t("emptyTitle")}
+					description={t("emptyDescription")}
 					action={
-						<DisabledReason reason={writeReason}>
-							<Button size="sm" onClick={connect}>
-								<Plus size={13} />
-								{t("manager.connect")}
-							</Button>
-						</DisabledReason>
+						connectButton ? (
+							<div className="grid justify-items-center gap-3">
+								{connectButton}
+								{/* The terminal form of the same registration (the CLI shares the write, #8317). */}
+								<p className="text-ui-xs text-text-tertiary">
+									{t("emptyCli")}{" "}
+									<code className="font-mono text-text-primary">{t("emptyCliCommand")}</code>
+								</p>
+							</div>
+						) : undefined
 					}
 				/>
 			) : (
-				<div
-					className={cn(
-						"grid grid-cols-1 gap-4 lg:grid-cols-[280px_1fr]",
-						providersQuery.isPlaceholderData && "opacity-60 transition-opacity",
-					)}
-				>
-					<div className="rounded-lg border border-border bg-surface p-2 shadow-sm">
-						{providers.map((p) => (
-							<button
-								key={p.id}
-								type="button"
-								// The list-item marker (#7673, components/data-table.tsx).
-								data-list-item=""
-								onClick={() => setSelectedId(p.id)}
-								// The rail picks the pane's subject: WAI-ARIA's current item (R6 E-24).
-								aria-current={selected?.id === p.id ? "true" : undefined}
-								className={cn(
-									"flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left transition-colors",
-									selected?.id === p.id
-										? "bg-surface-muted"
-										: "hover:bg-surface-muted/60",
-								)}
-							>
-								<span className="min-w-0 flex-1">
-									<span className="block truncate text-ui-md text-text-primary">
-										{p.providerId}
-									</span>
-									<span className="block truncate font-mono text-ui-2xs text-text-tertiary">
-										{p.type === "unknown" ? "misconfigured" : p.type} · {p.domain}
-									</span>
-								</span>
-								{/* Domain verification is the thing that gates sign-in, so it reads
-								    through the SHARED status device rather than a local pill. */}
-								<StatusBadge
-									className="shrink-0"
-									status={p.domainVerified ? "verified" : "pending"}
-									tier={p.domainVerified ? "active" : "pending"}
-									label={p.domainVerified ? t("manager.verified") : t("manager.pending")}
-								/>
-							</button>
-						))}
-					</div>
-
-					{selected && (
-						<ProviderDetail
-							key={selected.id}
-							provider={selected}
-							origin={origin}
-							slug={slug}
-							writeReason={writeReason}
-							removing={removal.isPending && removal.variables?.id === selected.id}
-							onEdit={() => {
-								setEditing(selected);
-								setSheetOpen(true);
-							}}
-							onDelete={() => {
-								setDeletingName(selected.providerId);
-								setDeleting(selected);
-							}}
-						/>
-					)}
-				</div>
+				<DataTable
+					columns={columns}
+					data={providers ?? []}
+					query={providersQuery}
+					skeletonRows={1}
+					scrollX
+					// A viewer who cannot manage providers opens the same modal read-only.
+					onRowClick={
+						canManage
+							? undefined
+							: (p) => {
+									setEditing(p);
+									setEditorOpen(true);
+								}
+					}
+				/>
 			)}
 
-			<ProviderSheet
-				open={sheetOpen}
-				onOpenChange={setSheetOpen}
+			<ProviderDialog
+				open={editorOpen}
+				onOpenChange={setEditorOpen}
 				provider={editing}
 				canManage={canManage}
 				origin={origin}
+				slug={slug}
 			/>
+			<TestConnectionDialog provider={testing} onClose={() => setTesting(null)} />
+			<VerifyDomainDialog provider={verifying} onClose={() => setVerifying(null)} />
 
 			{/* The console's one confirmation (R6 E-21): it names the provider, stays open while the
 			    removal runs and closes once it has succeeded. */}
@@ -322,29 +317,30 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				onOpenChange={(o) => {
 					if (!o) setDeleting(null);
 				}}
-				title={t("manager.removeTitle", { name: deletingName })}
-				description={t("manager.removeDescription")}
-				confirmLabel={t("manager.removeConfirm")}
-				pendingLabel={t("manager.removing")}
+				title={t("removeTitle", { name: deletingName })}
+				description={t("removeDescription")}
+				confirmLabel={t("removeConfirm")}
+				pendingLabel={t("removing")}
 				// Rung 2 of the confirmation ladder (#10094): members who sign in through this provider
 				// lose their way in, so its name is typed before the removal can be confirmed.
 				severity={{ level: "typed", subject: deletingName }}
 				gate={
 					lastVerified ? (
-						<div className="space-y-2 rounded-md border border-border bg-surface px-4 py-3" data-slot="sso-last-verified">
-							<p className="text-ui-md font-medium text-text-primary">{t("manager.cantRemoveYet")}</p>
-							<p className="text-ui-sm text-text-secondary">{t("manager.lastVerified")}</p>
+						<div
+							className="space-y-2 rounded-md border border-border bg-surface px-4 py-3"
+							data-slot="sso-last-verified"
+						>
+							<p className="text-ui-md font-medium text-text-primary">{t("cantRemoveYet")}</p>
+							<p className="text-ui-sm text-text-secondary">{t("lastVerified")}</p>
 							<Button
 								variant="outline"
 								size="sm"
 								onClick={() => {
 									setDeleting(null);
-									document
-										.getElementById(ENFORCEMENT_ANCHOR)
-										?.scrollIntoView({ behavior: "smooth", block: "start" });
+									document.getElementById(ENFORCEMENT_ANCHOR)?.scrollIntoView({ behavior: "smooth", block: "start" });
 								}}
 							>
-								{t("manager.goToEnforcement")}
+								{t("goToEnforcement")}
 							</Button>
 						</div>
 					) : undefined
@@ -353,241 +349,6 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				mutation={removal}
 				variables={deleting ? { id: deleting.id } : null}
 			/>
-		</div>
-	);
-}
-
-/** A key/value row, copyable unless `copy` is false. */
-function KvRow({ label, value, copy = true }: { label: string; value: string; copy?: boolean }) {
-	return (
-		<div className="flex items-start justify-between gap-3 border-b border-border px-4 py-2.5 last:border-b-0">
-			<span className="shrink-0 text-ui-sm text-text-tertiary">{label}</span>
-			<span className="flex min-w-0 items-center gap-1.5">
-				<span className="truncate font-mono text-ui-xs text-text-secondary">{value}</span>
-				{copy && <CopyButton text={value} />}
-			</span>
-		</div>
-	);
-}
-
-/**
- * One provider's detail: the connection test, domain verification and the SP details. Each action
- * is a `useActionMutation` — pending while in flight, and every control disabled while any of them
- * runs (the double-submit guard). Verifying changes the provider, so it invalidates the SSO reads;
- * the test and the record read change nothing the page shows.
- *
- * SHOWING THE DNS RECORD DOES NOT REPLACE IT (R6 E-19). `requestSsoDomainVerification` calls
- * `@better-auth/sso`'s `/sso/request-domain-verification`, which answers with the provider's ACTIVE
- * token when one exists and mints a new one only when there is none or it has expired (seven days
- * after it was issued). So asking again — after a reload, from another admin's browser — returns the
- * record already published, and the button says "Show DNS record" every time rather than offering a
- * "Re-issue" that would read as invalidating it.
- */
-function ProviderDetail({
-	provider: p,
-	origin,
-	slug,
-	writeReason,
-	removing,
-	onEdit,
-	onDelete,
-}: {
-	provider: SsoProviderRow;
-	origin: string;
-	slug: string;
-	/** Why the viewer may not change this provider, or null when they may. */
-	writeReason: string | null;
-	/** A removal of this provider is in flight. */
-	removing: boolean;
-	onEdit: () => void;
-	onDelete: () => void;
-}) {
-	const t = useTranslations("access.sso.manager");
-	const dateLocale = dateLocaleFor(useLocale());
-	const [test, setTest] = useState<SsoTestResult | null>(null);
-	const [dns, setDns] = useState<{ record: string; token: string } | null>(null);
-
-	const testing = useActionMutation(testSsoProvider, {
-		invalidates: [],
-		outcome: { on: "screen" }, // the test's result renders in place
-		onSuccess: (result) => setTest(result),
-	});
-	const minting = useActionMutation(requestSsoDomainVerification, {
-		invalidates: [],
-		outcome: { on: "screen" },
-		onSuccess: (token) => setDns(token),
-	});
-	// The commonest answer here is a refusal — the TXT record is not visible yet — and it is the one
-	// sentence the admin needs; the mutation contract shows it verbatim (#5445).
-	const verifying = useActionMutation(verifySsoDomain, {
-		invalidates: ssoReadKeys(),
-		outcome: { on: "screen" },
-	});
-	const busy = testing.isPending || minting.isPending || verifying.isPending || removing;
-
-	return (
-		<div className="space-y-4">
-			<div className="rounded-lg border border-border bg-surface shadow-sm">
-				<div className="flex items-start justify-between gap-3 px-5 py-4">
-					<div className="min-w-0">
-						<div className="flex items-center gap-2">
-							<span className="text-ui-lg font-semibold text-text-primary">
-								{p.providerId}
-							</span>
-							{/* Third local status pill in this file, folded into the shared device. */}
-							<StatusBadge
-								status={p.domainVerified ? "connected" : "pending"}
-								tier={p.domainVerified ? "active" : "pending"}
-								label={p.domainVerified ? t("connected") : t("pendingDomain")}
-							/>
-						</div>
-						<p className="mt-1 font-mono text-ui-xs text-text-tertiary">
-							{p.type === "saml"
-								? "SAML 2.0"
-								: p.type === "oidc"
-									? "OIDC"
-									: t("misconfigured")}{" "}
-							· {p.domain}
-						</p>
-					</div>
-					<div className="flex shrink-0 items-center gap-2">
-						<DisabledReason reason={writeReason}>
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={busy}
-								onClick={() => testing.mutate({ id: p.id })}
-							>
-								{testing.isPending ? t("testing") : t("testConnection")}
-							</Button>
-						</DisabledReason>
-						<DisabledReason reason={writeReason}>
-							<Button
-								variant="outline"
-								size="sm"
-								aria-label={t("editProvider")}
-								disabled={busy}
-								onClick={onEdit}
-							>
-								<Pencil size={13} />
-							</Button>
-						</DisabledReason>
-						<DisabledReason reason={writeReason}>
-							<Button
-								variant="outline"
-								size="sm"
-								aria-label={t("removeProvider")}
-								disabled={busy}
-								onClick={onDelete}
-							>
-								<Trash2 size={13} />
-							</Button>
-						</DisabledReason>
-					</div>
-				</div>
-				{test && (
-					<div className="border-t border-border px-5 py-3">
-						{test.checks.map((c) => (
-							<div key={c.id} className="flex items-start gap-2 py-1">
-								{c.ok ? (
-									<CheckCircle2 size={13} className="mt-0.5 shrink-0 text-text-secondary" />
-								) : (
-									<XCircle size={13} className="mt-0.5 shrink-0 text-destructive" />
-								)}
-								<span className="text-ui-sm text-text-secondary">
-									{c.label}
-									<span className="ml-1.5 font-mono text-ui-xs text-text-tertiary">
-										{c.detail}
-									</span>
-								</span>
-							</div>
-						))}
-					</div>
-				)}
-			</div>
-
-			{/* Domain verification — the thing that actually gates sign-in. The Enforcement section's
-			    "Verify the domain" selects this provider and scrolls here (#8650). */}
-			{!p.domainVerified && (
-				<div id={DOMAIN_VERIFICATION_ANCHOR} className="scroll-mt-4 rounded-lg border border-border bg-surface shadow-sm">
-					<div className="px-5 py-4">
-						<p className="text-ui-md font-medium text-text-primary">
-							{t("verifyTitle", { domain: p.domain })}
-						</p>
-						<p className="mt-1 text-ui-sm text-text-secondary">
-							{t("verifyDescription")}
-						</p>
-					</div>
-					{dns && (
-						<div className="border-t border-border">
-							<KvRow label={t("record")} value={dns.record} />
-							<KvRow label={t("value")} value={dns.token} />
-						</div>
-					)}
-					<div className="flex items-center gap-2 border-t border-border bg-surface-sunken px-5 py-3">
-						<DisabledReason reason={writeReason}>
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={busy}
-								onClick={() => minting.mutate({ id: p.id })}
-							>
-								{minting.isPending ? t("loading") : t("showDns")}
-							</Button>
-						</DisabledReason>
-						<DisabledReason reason={writeReason}>
-							<Button
-								size="sm"
-								disabled={busy}
-								onClick={() => verifying.mutate({ id: p.id })}
-							>
-								{verifying.isPending ? t("verifying") : t("verifyDomain")}
-							</Button>
-						</DisabledReason>
-					</div>
-				</div>
-			)}
-
-			{/* What the IdP admin needs from us (#8363) — also for a member who cannot edit, since the
-			    IdP's admin is often not an Alethia admin. Each URL carries the provider id. */}
-			<div className="rounded-lg border border-border bg-surface shadow-sm">
-				<div className="vx-label px-4 py-2.5 text-text-tertiary">
-					{t("ourDetails")}
-				</div>
-				<div className="border-t border-border">
-					{p.type === "saml" ? (
-						<SamlSpRows origin={origin} providerId={p.providerId} spEntityId={p.issuer} />
-					) : (
-						<OidcSpRows origin={origin} providerId={p.providerId} />
-					)}
-					<CopyRow label={t("startUrl")} value={`${origin}/sso/${slug}`} />
-				</div>
-			</div>
-
-			{/* What we hold of the IdP's side, read back from the stored config; never the certificate's PEM. */}
-			{p.type === "saml" && (
-				<div className="rounded-lg border border-border bg-surface shadow-sm">
-					<div className="vx-label px-4 py-2.5 text-text-tertiary">
-						{t("yourDetails")}
-					</div>
-					<div className="border-t border-border">
-						<KvRow label={t("idpEntityId")} value={p.idpEntityId ?? "—"} copy={false} />
-						<KvRow label={t("idpSsoUrl")} value={p.ssoUrl ?? "—"} copy={false} />
-						<KvRow
-							label={t("idpCert")}
-							value={
-								p.cert
-									? t(p.cert.expired ? "certExpired" : "certExpires", {
-											subject: p.cert.subject,
-											date: formatDate(p.cert.notAfter, "date", undefined, dateLocale),
-										})
-									: "—"
-							}
-							copy={false}
-						/>
-					</div>
-				</div>
-			)}
-		</div>
+		</section>
 	);
 }

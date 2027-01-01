@@ -29,7 +29,7 @@ vi.mock("@/lib/rpc/client", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
-import { ProviderSheet } from "@/components/settings/sso/provider-sheet";
+import { ProviderDialog } from "@/components/settings/sso/provider-dialog";
 
 const ORIGIN = "https://console.example";
 const SP_METADATA = "https://console.example/api/auth/sso/saml2/sp/metadata?providerId=okta";
@@ -68,16 +68,18 @@ beforeEach(() => {
 	vi.clearAllMocks();
 });
 
-describe("ProviderSheet — SAML (#8363)", () => {
+describe("ProviderDialog — SAML (#8363)", () => {
 	it("shows Alethia's values with the provider id, and asks for no issuer", async () => {
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={vi.fn()} provider={null} canManage origin={ORIGIN} />);
+		render(<ProviderDialog open onOpenChange={vi.fn()} provider={null} canManage origin={ORIGIN} slug="acme" />);
 		await startSaml(user);
 
 		await user.click(screen.getByRole("button", { name: /Alethia's details for your IdP/i }));
 		expect(await screen.findByText("https://console.example/api/auth/sso/saml2/sp/acs/okta")).toBeInTheDocument();
-		// The SP entity id and the SP metadata URL are the same value for a new provider.
-		expect(screen.getAllByText(SP_METADATA)).toHaveLength(2);
+		// The SP entity id and the SP metadata URL are the same value for a new provider, so it is shown
+		// ONCE, and its hint says it doubles as the metadata URL (org settings design 2026-12-30, Δ3).
+		expect(screen.getAllByText(SP_METADATA)).toHaveLength(1);
+		expect(screen.getByText(/It is also our metadata URL/)).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: /Your IdP's details/i }));
 		await user.click(screen.getByRole("button", { name: "Enter manually" }));
@@ -89,7 +91,7 @@ describe("ProviderSheet — SAML (#8363)", () => {
 	it("registers the IdP's details without an issuer", async () => {
 		registerSsoProvider.mockResolvedValue({ ok: true, data: { registered: true, providerId: "okta" } });
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={vi.fn()} provider={null} canManage origin={ORIGIN} />);
+		render(<ProviderDialog open onOpenChange={vi.fn()} provider={null} canManage origin={ORIGIN} slug="acme" />);
 		await startSaml(user);
 		await user.click(screen.getByRole("button", { name: /Your IdP's details/i }));
 		await user.click(screen.getByRole("button", { name: "Enter manually" }));
@@ -115,7 +117,7 @@ describe("ProviderSheet — SAML (#8363)", () => {
 
 	it("refuses our SP entity id typed as the IdP's, before sending anything", async () => {
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={vi.fn()} provider={null} canManage origin={ORIGIN} />);
+		render(<ProviderDialog open onOpenChange={vi.fn()} provider={null} canManage origin={ORIGIN} slug="acme" />);
 		await startSaml(user);
 		await user.click(screen.getByRole("button", { name: /Your IdP's details/i }));
 		await user.click(screen.getByRole("button", { name: "Enter manually" }));
@@ -141,7 +143,7 @@ describe("ProviderSheet — SAML (#8363)", () => {
 			},
 		});
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={vi.fn()} provider={null} canManage origin={ORIGIN} />);
+		render(<ProviderDialog open onOpenChange={vi.fn()} provider={null} canManage origin={ORIGIN} slug="acme" />);
 		await startSaml(user);
 		await user.click(screen.getByRole("button", { name: /Your IdP's details/i }));
 		await user.type(await screen.findByLabelText("IdP metadata URL"), "https://acme.okta.com/md");
@@ -155,20 +157,51 @@ describe("ProviderSheet — SAML (#8363)", () => {
 
 	it("keeps a provider registered before the split on its stored SP entity id, and says who would be locked out", async () => {
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={vi.fn()} provider={SAML_PROVIDER} canManage origin={ORIGIN} />);
-		await user.click(screen.getByRole("button", { name: /Alethia's details for your IdP/i }));
-
-		expect(await screen.findByText(/SP entity ID is the same as your IdP's entity ID/)).toBeInTheDocument();
-		const useStandard = screen.getByRole("button", { name: "Use the standard SP entity ID" });
-		expect(useStandard).toBeDisabled();
+		render(<ProviderDialog open onOpenChange={vi.fn()} provider={SAML_PROVIDER} canManage origin={ORIGIN} slug="acme" />);
+		// A stored provider opens on Alethia's details for the IdP (org settings design 2026-12-31).
+		const notice = await screen.findByText(/SP entity ID is the same as your IdP's entity ID/);
+		expect(notice).toBeInTheDocument();
+		// Why it cannot move is written out, not left to a disabled button's tooltip.
+		expect(screen.queryByRole("button", { name: "Use the standard SP entity ID" })).toBeNull();
 		expect(screen.getByText(/3 people sign in through okta/)).toBeInTheDocument();
-		const panel = useStandard.closest("div")?.parentElement ?? document.body;
+		const panel = notice.closest("div")?.parentElement ?? document.body;
 		expect(within(panel).getAllByText("http://www.okta.com/exk1").length).toBeGreaterThan(0);
+		// The Start URL joins Alethia's details for a stored provider.
+		expect(screen.getByText("https://console.example/sso/acme")).toBeInTheDocument();
+	});
+
+	it("offers the standard SP entity ID when nobody signs in through the provider yet", async () => {
+		render(
+			<ProviderDialog
+				open
+				onOpenChange={vi.fn()}
+				provider={{ ...SAML_PROVIDER, linkedAccounts: 0 }}
+				canManage
+				origin={ORIGIN}
+				slug="acme"
+			/>,
+		);
+		expect(await screen.findByRole("button", { name: "Use the standard SP entity ID" })).toBeEnabled();
 	});
 
 	it("opens read-only for a member who cannot manage providers: nothing to save", () => {
-		render(<ProviderSheet open onOpenChange={vi.fn()} provider={SAML_PROVIDER} canManage={false} origin={ORIGIN} />);
+		render(<ProviderDialog open onOpenChange={vi.fn()} provider={SAML_PROVIDER} canManage={false} origin={ORIGIN} slug="acme" />);
+		expect(screen.getByRole("dialog", { name: "Identity provider" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+		expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+		// Nothing to fill in, so no step has a Continue.
+		expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+		// The legacy notice states the fact and offers no button the viewer could never press.
+		expect(screen.queryByRole("button", { name: "Use the standard SP entity ID" })).toBeNull();
+	});
+
+	it("draws the stored IdP details as text, not as disabled fields, for a read-only viewer", async () => {
+		const user = userEvent.setup();
+		render(<ProviderDialog open onOpenChange={vi.fn()} provider={SAML_PROVIDER} canManage={false} origin={ORIGIN} slug="acme" />);
+		await user.click(screen.getByRole("button", { name: /Your IdP's details/i }));
+		expect(await screen.findByText("https://acme.okta.com/sso")).toBeInTheDocument();
+		expect(screen.queryByDisplayValue("https://acme.okta.com/sso")).toBeNull();
+		expect(document.querySelector("input:disabled")).toBeNull();
 	});
 });

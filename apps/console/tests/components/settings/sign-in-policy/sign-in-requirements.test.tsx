@@ -195,7 +195,15 @@ describe("by plan", () => {
 		renderEditor(boot({ entitlements: { requireSecondFactor: false, sessionPolicy: false } }));
 		expect(within(row("Require a second factor")).getByText("Pro")).toBeInTheDocument();
 		expect(within(row("Require a second factor")).queryByRole("button")).not.toBeInTheDocument();
-		expect(screen.getByText(/Session limits are part of Enterprise./)).toBeInTheDocument();
+		// Δ4 (org settings design 2026-12-31): the lifetimes are text, with no plan badge and no sales
+		// link of their own — the page's one upsell below says session limits come with Enterprise.
+		const lifetimes = document.querySelector("[data-slot='sign-in-lifetimes-text']");
+		if (!(lifetimes instanceof HTMLElement)) throw new Error("no lifetimes");
+		expect(within(lifetimes).getByText("Instance default (7 days)")).toBeInTheDocument();
+		expect(within(lifetimes).getByText("None")).toBeInTheDocument();
+		expect(within(lifetimes).queryByText("Enterprise")).toBeNull();
+		expect(screen.queryByText(/Talk to sales/)).toBeNull();
+		expect(screen.queryByRole("combobox")).toBeNull();
 	});
 
 	it("a lapsed plan keeps what it set and offers only the relaxing move", async () => {
@@ -252,12 +260,17 @@ describe("the lifetimes form", () => {
 });
 
 describe("a member's view", () => {
-	it("reads values as text and badges, with no control and no list", () => {
+	it("reads the same rows with no control, and the lifetimes as text; no owner-only lead of its own", () => {
 		const member = boot({ canEdit: false, wouldStepUp: null });
 		member.policy.requireSecondFactor = true;
 		member.policy.sessionMaxAgeMinutes = 720;
 		render(<SignInRequirementsReadOnly boot={member} />, { wrapper });
-		expect(screen.getByText("Only an owner of this organization can change its sign-in policy.")).toBeInTheDocument();
+		// Who can change it is said once, in the page's notice (Δ3).
+		expect(screen.queryByText(/Only an owner/)).toBeNull();
+		expect(within(row("Require a second factor")).getByText("On")).toBeInTheDocument();
+		expect(
+			screen.getByText(/SAML providers do not report it, so their members confirm a factor in Alethia\./),
+		).toBeInTheDocument();
 		expect(screen.getByText("12 hours")).toBeInTheDocument();
 		expect(screen.getByText("None")).toBeInTheDocument();
 		expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -269,12 +282,13 @@ describe("the section's read", () => {
 		h.handlers["signInPolicy.policy"] = async () => {
 			throw new Error("boom");
 		};
-		const { unmount } = render(<SignInRequirementsSection orgId="o1" orgSlug="acme" />, { wrapper });
+		const { unmount } = render(<SignInRequirementsSection orgName="acme" orgSlug="acme" />, { wrapper });
 		expect(await screen.findByText("Couldn't load the sign-in policy")).toBeInTheDocument();
 		unmount();
 		h.handlers["signInPolicy.policy"] = async () => boot({ canEdit: false, wouldStepUp: null });
-		render(<SignInRequirementsSection orgId="o1" orgSlug="acme" />, { wrapper });
-		expect(await screen.findByText("Only an owner of this organization can change its sign-in policy.")).toBeInTheDocument();
+		render(<SignInRequirementsSection orgName="acme" orgSlug="acme" />, { wrapper });
+		expect(await screen.findByText("Require a second factor")).toBeInTheDocument();
+		expect(document.querySelector("[data-slot='sign-in-requirements-readonly']")).not.toBeNull();
 	});
 });
 

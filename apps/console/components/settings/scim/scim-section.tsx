@@ -44,7 +44,6 @@ import { hrefWithParamPatch, selectionFromUrl, selectionPatch } from "@/lib/quer
 import type { ScimBootstrap, ScimConnectionRow } from "@/lib/rpc/procedures/scim";
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
-import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 import { ConnectionSheet, type ScimPermissions } from "./connection-sheet";
 import { CreateScimSheet, verifiedDomainLine } from "./create-scim-sheet";
 import { IssueCredentialDialog, type IssueTarget } from "./issue-credential-dialog";
@@ -64,15 +63,12 @@ import { ScimSecretDialog } from "./scim-secret-dialog";
 
 /** The props of {@link ScimSection}. */
 export interface ScimSectionProps {
-	/** The addressed organization's id, to find its display name. */
-	orgId: string;
-	/** Its slug: the name until the workspace knows it. */
-	orgSlug: string;
+	/** The organization's display name, from the route (the same on the server and in the browser). */
+	orgName: string;
 }
 
 /** The section: its heading, and the body for the reads' answers. */
-export function ScimSection({ orgId, orgSlug }: ScimSectionProps) {
-	const orgName = useWorkspaceStore((s) => s.organizations.find((o) => o.id === orgId)?.name) ?? orgSlug;
+export function ScimSection({ orgName }: ScimSectionProps) {
 	const boot = useQuery(orpc.scim.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const list = useQuery(orpc.scim.connections.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const { data: providers = [] } = useSsoProvidersQuery();
@@ -179,7 +175,9 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 	const issueFor = (connection: ScimConnectionRow) =>
 		setIssueTarget({ connectionId: connection.connectionId, label: connectionLabel(connection) });
 
-	const setupButton = (
+	// A viewer without Manage members gets no Set up SCIM at all (org settings design 2026-12-31, Δ3):
+	// the page's notice names who holds it, so no disabled button explains itself in a tooltip.
+	const setupButton = !bootstrap.canManage ? null : (
 		<DisabledReason reason={setupReason}>
 			<Button size="sm" variant="outline" onClick={() => setSetupOpen(true)}>
 				<Plus aria-hidden />
@@ -308,11 +306,13 @@ export function ScimBody({ bootstrap, connections, orgName, verifiedDomains, des
 
 			{banners.map(({ connection, banner }) => (
 				<ScimNotice key={connection.connectionId} tone={banner.tone} title={banner.title} body={banner.body}>
-					<DisabledReason reason={setupReason}>
-						<Button size="sm" variant="outline" onClick={() => issueFor(connection)}>
-							{t("issueNew")}
-						</Button>
-					</DisabledReason>
+					{bootstrap.canManage ? (
+						<DisabledReason reason={setupReason}>
+							<Button size="sm" variant="outline" onClick={() => issueFor(connection)}>
+								{t("issueNew")}
+							</Button>
+						</DisabledReason>
+					) : null}
 					{banner.tone === "alert" ? (
 						<Button size="sm" variant="ghost" onClick={() => select(connection.connectionId)}>
 							{t("manage")}
