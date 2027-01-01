@@ -18,7 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { EXTERNAL_TOOLS } from "@/lib/ai/mcp/surface";
-import { createDesignHandlers, type DesignDeps, validateDesign } from "@/lib/ai/mcp/design";
+import { AGENTS_OFF_PRODUCTION_NOTICE, createDesignHandlers, type DesignDeps, validateDesign } from "@/lib/ai/mcp/design";
 import type { HandlerContext } from "@/lib/ai/mcp/served";
 import type { EnvironmentWire } from "@/lib/environments/add-environment";
 
@@ -77,6 +77,7 @@ function deps(over: Partial<DesignDeps> = {}): DesignDeps {
 		scansProposal: unexpected("scansProposal"),
 		attachScans: unexpected("attachScans"),
 		createdProject: vi.fn(async () => ({ slug: "billing", orgSlug: "acme", environmentIds: ["env-1"], proposalId: null })),
+		agentsKeptOffProduction: vi.fn(async () => false),
 		...over,
 	};
 }
@@ -137,6 +138,33 @@ describe("validate_design", () => {
 			CTX,
 		);
 		expect(result).toMatchObject({ errors: expect.not.arrayContaining([expect.objectContaining({ code: "unsupported_on_cloud" })]) });
+	});
+});
+
+describe("unknown keys are refused, never dropped (SL-D16)", () => {
+	it("validate_design names a misspelt key and the keys allowed where it stands", () => {
+		const result = validateDesign({ ...DESIGN, project: { ...DESIGN.project, regoin: "eu-west-1" } });
+		expect(result.ok).toBe(false);
+		if (result.ok) return;
+		const problem = result.errors.find((e) => e.code === "unknown_key");
+		expect(problem).toMatchObject({ path: "/project/regoin" });
+		expect(problem?.message).toContain("Allowed keys:");
+		expect(problem?.message).toContain("region");
+	});
+
+	it("refuses a key a patch adds, but not one the stored design already carried", async () => {
+		const writeDesign = vi.fn(async () => ({ ok: true as const, value: null }));
+		const added = deps({ writeDesign });
+		const refused = await createDesignHandlers(added).apply_design_patch.call(
+			{ ...PATCH, patch: [{ op: "add", path: "/project/regoin", value: "eu-central-1" }] },
+			CTX,
+		);
+		expect(refused).toMatchObject({ status: "invalid", errors: [expect.objectContaining({ code: "unknown_key", path: "/project/regoin" })] });
+		expect(writeDesign).not.toHaveBeenCalled();
+
+		const stored = { ...DESIGN, project: { ...DESIGN.project, legacy_flag: true } };
+		const carried = deps({ readDesign: vi.fn(async () => stored), writeDesign, findKeyedWrite: vi.fn<DesignDeps["findKeyedWrite"]>().mockResolvedValueOnce(null).mockResolvedValueOnce(9) });
+		expect(await createDesignHandlers(carried).apply_design_patch.call(PATCH, CTX)).toMatchObject({ status: "applied", errors: [] });
 	});
 });
 
@@ -249,6 +277,7 @@ describe("create_project", () => {
 			url: "https://console.example/acme/billing/architecture",
 			environment_ids: ["env-1"],
 			proposal_id: null,
+			notice: null,
 			errors: [],
 		});
 		expect(createProject).toHaveBeenCalledWith({
@@ -276,6 +305,7 @@ describe("create_project", () => {
 			url: "https://console.example/acme/billing/architecture",
 			environment_ids: ["env-1"],
 			proposal_id: null,
+			notice: null,
 			errors: [],
 		});
 		expect(findKeyedCreate).toHaveBeenCalledWith(CTX.actor, "hash:user-1:create-key-1");
@@ -311,6 +341,7 @@ describe("create_project", () => {
 			url: null,
 			environment_ids: [],
 			proposal_id: null,
+			notice: null,
 			errors: [
 				{
 					path: "/name",
@@ -393,6 +424,59 @@ describe("create_project", () => {
 			expect(createProject.mock.calls[0]?.[0].requestHash).toBe(
 				`req:${JSON.stringify({ name: "billing", cloud_account: ACCOUNT, region: "eu-west-1", template: "standard", from_scans: null })}`,
 			);
+		});
+
+		describe("the stage (A-19)", () => {
+			it("starts with production, the template's own, when the organization lets agents reach production", async () => {
+				const createProject = created();
+				const d = deps({ createProject, cloudAccountProvider: vi.fn(async () => "aws" as const) });
+				const result = await createDesignHandlers(d).create_project.call({ ...SHORT, template: "standard" }, CTX);
+				expect(result).toMatchObject({ status: "created", notice: null });
+				expect(createProject.mock.calls[0]?.[0].design.project).not.toMatchObject({ environment_stage: "development" });
+			});
+
+			it("starts with a development environment, and says so, when the organization keeps agents off production", async () => {
+				const createProject = created();
+				const d = deps({
+					createProject,
+					cloudAccountProvider: vi.fn(async () => "aws" as const),
+					agentsKeptOffProduction: vi.fn(async () => true),
+				});
+				const result = await createDesignHandlers(d).create_project.call({ ...SHORT, template: "standard" }, CTX);
+				expect(result).toMatchObject({ status: "created", notice: AGENTS_OFF_PRODUCTION_NOTICE });
+				expect(createProject.mock.calls[0]?.[0].design.project).toMatchObject({
+					environment_stage: "development",
+					environments: [{ name: "development", stage: "development", is_default: true }],
+				});
+			});
+
+			it("refuses production by name when the organization keeps agents off it, creating nothing", async () => {
+				const d = deps({
+					createProject: created(),
+					cloudAccountProvider: vi.fn(async () => "aws" as const),
+					agentsKeptOffProduction: vi.fn(async () => true),
+				});
+				const result = await createDesignHandlers(d).create_project.call({ ...SHORT, template: "standard", stage: "production" }, CTX);
+				expect(result).toMatchObject({ status: "invalid", errors: [expect.objectContaining({ path: "/stage", code: "agents_not_on_production" })] });
+				expect(d.createProject).not.toHaveBeenCalled();
+			});
+
+			it("takes the stage it is given, and binds the key to it", async () => {
+				const createProject = created();
+				const d = deps({ createProject, cloudAccountProvider: vi.fn(async () => "aws" as const) });
+				await createDesignHandlers(d).create_project.call({ ...SHORT, template: "standard", stage: "staging" }, CTX);
+				expect(createProject.mock.calls[0]?.[0].design.project).toMatchObject({ environment_stage: "staging" });
+				expect(createProject.mock.calls[0]?.[0].requestHash).toContain('"stage":"staging"');
+			});
+
+			it("is refused beside a full design, which carries its own environments", async () => {
+				const d = deps();
+				const result = await createDesignHandlers(d).create_project.call(
+					{ name: "billing", design: DESIGN, stage: "staging", idempotency_key: "create-key-5" },
+					CTX,
+				);
+				expect(result).toMatchObject({ status: "invalid", errors: [expect.objectContaining({ code: "design_with_shorthand" })] });
+			});
 		});
 
 		const JOB = "770e8400-e29b-41d4-a716-446655440001";

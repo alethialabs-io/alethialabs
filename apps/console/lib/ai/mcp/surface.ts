@@ -80,6 +80,26 @@ export const TOOL_GROUPS = [
 /** One `?features=` tool group. */
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
+/** The `?features=` word that names every group, so every tool the token's scopes allow is listed. */
+export const ALL_FEATURES = "all";
+
+/**
+ * When a tool is listed.
+ *
+ *   - `default`: on every connection whose scopes allow it. A connection that names no `?features=` is
+ *     listed only these, so a cold agent reads a short list (A-20: at most 30 for an organization with
+ *     no SSO or SCIM; `DEFAULT_LIST_LIMIT`).
+ *   - `on_request`: only when the MCP URL names the tool's group in `?features=` (or `all`). The tool is
+ *     not called on the golden path; the server instructions say how to list it.
+ *
+ * The `access` group is the one exception, decided per organization rather than per tool: it is
+ * listed by default to an organization that uses SSO or SCIM (`SurfaceQuery.identityGovernance`).
+ */
+export type ToolListing = "default" | "on_request";
+
+/** The most tools a connection that names no `?features=` may be listed (A-20, Z-11). */
+export const DEFAULT_LIST_LIMIT = 30;
+
 /**
  * What a tool does to the account. `write` tools are the ones `?readonly` removes. `meta` is a tool
  * that neither reads nor changes the account (feedback), so it needs no scope and survives
@@ -112,6 +132,9 @@ export interface ExternalToolContract {
 	/** The in-app tools (`lib/ai/tools/registry.ts` names) this tool stands for on the external
 	 *  surface. Empty for a tool with no in-app counterpart served over MCP today. */
 	replaces: readonly string[];
+	/** When the tool is listed (see {@link ToolListing}). Absent means `default`, so a new tool counts
+	 *  against {@link DEFAULT_LIST_LIMIT} until someone decides otherwise. */
+	listing?: ToolListing;
 }
 
 /** The slice of a tool the contract rules are checked against. Scope and annotations are optional
@@ -125,11 +148,13 @@ export interface ToolContractCandidate {
 // ── the composed surface ──────────────────────────────────────────────────────────────────────────
 
 /**
- * The external tool surface, in the order it is listed to a client: the core domain's tools (the 26
- * core tools, then the access group), then each other domain's, in the fixed order below.
+ * The external tool surface, in the order it is listed to a client: the core domain's tools (the 28
+ * core tools, then the 20 tools of the access group), then each other domain's, in the fixed order
+ * below.
  *
- * Of the 26 core tools, fourteen survive `?readonly` (the thirteen reads and `send_feedback`); twelve are
- * writes.
+ * Of the 29 core tools, sixteen survive `?readonly` (the fourteen reads, `send_feedback` and
+ * `list_more_tools`); thirteen are writes. Twenty-three are listed by default; the other six are
+ * `on_request` (core/tools.ts says which and why). Listed or not, each is callable by name.
  */
 export const EXTERNAL_TOOLS = {
 	...CORE_TOOLS,
@@ -235,8 +260,16 @@ export interface SurfaceQuery {
 	/** `?project=<id>`: pin every call to one project. It narrows the token's project list and
 	 *  never widens it. It does not change which tools are listed. */
 	projectId: string | null;
-	/** `?features=a,b`: list only these groups. `null` means every group. */
+	/** `?features=a,b`: list every tool of these groups, `on_request` ones included (`all` names every
+	 *  group). `null`, no parameter, means the default list: every `default` tool. */
 	features: ToolGroup[] | null;
+	/**
+	 * Not from the URL: whether the connection's organization uses SSO or SCIM. Only then does the
+	 * default list carry the `access` group (A-20). The route reads it for each request
+	 * (app/api/mcp/route.ts); `parseSurfaceQuery` leaves it out. Absent reads as false: a caller that
+	 * did not ask is given the shorter list, never the longer one.
+	 */
+	identityGovernance?: boolean;
 }
 
 /** A parsed query, or the reason it was refused. */
@@ -244,7 +277,7 @@ export type SurfaceQueryResult =
 	| { ok: true; query: SurfaceQuery }
 	| { ok: false; error: string };
 
-const featuresSchema = z.array(z.enum(TOOL_GROUPS)).min(1);
+const featuresSchema = z.array(z.enum([...TOOL_GROUPS, ALL_FEATURES])).min(1);
 
 /**
  * Reads the URL-scoping parameters off the MCP URL.
@@ -252,7 +285,7 @@ const featuresSchema = z.array(z.enum(TOOL_GROUPS)).min(1);
  * `readonly` is on when the parameter is present with any value other than `false` or `0`, so the
  * bare `?readonly` works. An unknown group in `features`, or an empty `features` or `project`, is
  * refused rather than ignored: a mistyped narrowing that silently listed everything would read as
- * a narrowing that worked.
+ * a narrowing that worked. `all` names every group.
  */
 export function parseSurfaceQuery(params: URLSearchParams): SurfaceQueryResult {
 	const readonlyParam = params.get("readonly");
@@ -276,19 +309,34 @@ export function parseSurfaceQuery(params: URLSearchParams): SurfaceQueryResult {
 	if (!parsed.success) {
 		return {
 			ok: false,
-			error: `features must be a comma-separated list of: ${TOOL_GROUPS.join(", ")}.`,
+			error: `features must be a comma-separated list of: ${[...TOOL_GROUPS, ALL_FEATURES].join(", ")}.`,
 		};
 	}
-	return { ok: true, query: { readonly, projectId, features: parsed.data } };
+	const features: ToolGroup[] = parsed.data.includes(ALL_FEATURES)
+		? [...TOOL_GROUPS]
+		: TOOL_GROUPS.filter((group) => parsed.data.includes(group));
+	return { ok: true, query: { readonly, projectId, features } };
 }
 
 /**
- * The tools to list for a request: the declared tools, minus writes under `readonly`, minus groups
- * `features` did not name, minus tools whose scope the token does not carry. A `meta` tool needs
- * no scope. Listing order is declaration order.
+ * Whether `tool` is on the list a connection that names no `?features=` reads: a `default` tool, except
+ * that the `access` group is listed only to an organization that uses SSO or SCIM.
+ */
+export function inDefaultList(tool: Pick<ExternalToolContract, "group" | "listing">, identityGovernance: boolean): boolean {
+	if (tool.group === ACCESS_GROUP) return identityGovernance;
+	return (tool.listing ?? "default") === "default";
+}
+
+/**
+ * The tools to list for a request: the declared tools, minus writes under `readonly`, minus what the
+ * URL did not ask for (with no `?features=`, every tool off the default list; with it, every group it
+ * did not name), minus tools whose scope the token does not carry. A `meta` tool needs no scope.
+ * Listing order is declaration order.
  *
- * This decides what is LISTED. A handler still checks the scope on every call; a tool missing from
- * the list is not thereby uncallable.
+ * This decides what is LISTED, nothing more. What a connection may CALL is
+ * {@link callableExternalTools}: with no `?features=` it is every declared tool the scopes allow
+ * (`?readonly` aside), listed or not, exactly as before the default list was shortened. A handler still
+ * checks the scope on every call.
  */
 export function selectExternalTools(selection: {
 	query: SurfaceQuery;
@@ -298,9 +346,35 @@ export function selectExternalTools(selection: {
 	return listExternalTools().filter(
 		(tool) =>
 			!(query.readonly && tool.kind === "write") &&
-			(query.features === null || query.features.includes(tool.group)) &&
+			(query.features === null ? inDefaultList(tool, query.identityGovernance === true) : query.features.includes(tool.group)) &&
 			(tool.scope === null || scopes.includes(tool.scope)),
 	);
+}
+
+/**
+ * The tools a connection's server registers: every declared tool except writes under `?readonly` and
+ * tools whose scope the token does not carry, whatever the URL's groups. A call to one outside
+ * {@link callableExternalTools} is answered with the `feature_not_selected` refusal, which tells the
+ * agent what a person changes; a tool not registered at all is answered "not found" by the SDK.
+ */
+export function registeredExternalTools(selection: {
+	query: SurfaceQuery;
+	scopes: readonly AgentScope[];
+}): NamedExternalTool[] {
+	return selectExternalTools({ query: { ...selection.query, features: [...TOOL_GROUPS] }, scopes: selection.scopes });
+}
+
+/**
+ * The tools a connection may call. With no `?features=`, every registered tool: the default list
+ * shortens what is LISTED, never what is callable, so a connector installed before the list was
+ * shortened (a cached list, saved instructions) keeps working. With `?features=`, only the named groups:
+ * that narrowing is the operator's own.
+ */
+export function callableExternalTools(selection: {
+	query: SurfaceQuery;
+	scopes: readonly AgentScope[];
+}): NamedExternalTool[] {
+	return selection.query.features === null ? registeredExternalTools(selection) : selectExternalTools(selection);
 }
 
 // ── the reference table in TOOLS.md ───────────────────────────────────────────────────────────────

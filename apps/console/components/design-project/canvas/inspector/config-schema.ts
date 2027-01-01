@@ -10,6 +10,11 @@
 import { z } from "zod";
 import { serviceBindingSchema } from "@/lib/validations/project-form.schema";
 import { serviceWorkloadTypeUnavailableReason } from "@/lib/validations/service-workload-types";
+import {
+	designFieldOffered,
+	designFieldUnavailableReason,
+	type DesignContractKind,
+} from "@/lib/validations/design-contract";
 import type { NodeSize } from "@/types/jsonb.types";
 import {
 	CACHE_NODE_TYPES,
@@ -408,6 +413,33 @@ const nameField = <C = AnyConfig>(
 	transform: transform ?? ((v) => v.toLowerCase()),
 });
 
+/**
+ * The gate and the per-cloud availability of a design-contract field (#10680,
+ * lib/validations/design-contract.ts), as the two FieldDef closures a Settings field spreads in.
+ *
+ * `visibleWhen` hides the field until the contract offers it — the lane that builds the field flips
+ * `offered` and the control appears, with no second switch to forget. `unavailableWhen` renders it
+ * disabled, with the contract's sentence, on a cloud that cannot honour it. A field that needs its
+ * own visibility rule as well combines the two itself.
+ */
+export function contractFieldGate<C = AnyConfig>(
+	kind: DesignContractKind,
+	key: string,
+): Pick<FieldDef<C>, "visibleWhen" | "unavailableWhen"> {
+	return {
+		visibleWhen: () => designFieldOffered(kind, key),
+		unavailableWhen: (_config, ctx) => designFieldUnavailableReason(kind, key, ctx.provider),
+	};
+}
+
+/**
+ * Whether a service of this type keeps running (a deployment, or no type yet). Replicas and the health
+ * check apply only then: a job or cron job renders neither (packages/core/manifests/workloads.go).
+ */
+function serviceKeepsRunning(type: string | null | undefined): boolean {
+	return type !== "job" && type !== "cronjob";
+}
+
 const CAPACITY_MODE_DESC: Record<string, string> = {
 	on_demand: "Pay per request; scales automatically to traffic.",
 	provisioned: "Fixed throughput; cheaper at steady, predictable load.",
@@ -536,9 +568,9 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						key: "type",
 						type: "radio-card",
 						label: "Type",
-						// Job, CronJob and StatefulSet stay listed so a design holding one shows it, but
-						// only a Deployment renders today (lib/validations/service-workload-types.ts),
-						// so they cannot be chosen and say why. The design validator refuses them too.
+						// Every type stays listed so a design holding one shows it. Deployment and Job can be
+						// chosen; CronJob (no stored schedule yet) and StatefulSet (no template) cannot, and
+						// say why (lib/validations/service-workload-types.ts). The validator refuses them too.
 						options: [
 							{
 								value: "deployment",
@@ -765,7 +797,15 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 				title: "Runtime",
 				defaultOpen: true,
 				fields: [
-					{ key: "replicas", type: "number", label: "Replicas", min: 1, max: 5 },
+					{
+						key: "replicas",
+						type: "number",
+						label: "Replicas",
+						min: 1,
+						max: 5,
+						// A job's pod count is not a replica count: the renderer ignores it (#10681).
+						visibleWhen: (c) => serviceKeepsRunning(c.type),
+					},
 					{
 						key: "requests_cpu",
 						type: "text",
@@ -845,6 +885,9 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						type: "switch",
 						label: "Health check",
 						description: "Gate rollout on a readiness probe.",
+						// A job's pod is never probed (manifests/workloads.go renders no probe on it), so the
+						// health check is not offered there. A stored probe is kept, not cleared.
+						visibleWhen: (c) => serviceKeepsRunning(c.type),
 						get: (c) => c.probe != null,
 						set: (v, c) => ({
 							probe: v ? (c.probe ?? { type: "http", port: 8080 }) : null,
@@ -854,7 +897,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						key: "probe_type",
 						type: "radio-card",
 						label: "Probe type",
-						visibleWhen: (c) => c.probe != null,
+						visibleWhen: (c) => serviceKeepsRunning(c.type) && c.probe != null,
 						get: (c) => c.probe?.type ?? "http",
 						set: (v, c) => ({
 							probe: {
@@ -874,7 +917,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						label: "Path",
 						mono: true,
 						placeholder: "/healthz",
-						visibleWhen: (c) => c.probe?.type === "http",
+						visibleWhen: (c) => serviceKeepsRunning(c.type) && c.probe?.type === "http",
 						get: (c) => c.probe?.path ?? "",
 						set: (v, c) => ({
 							probe: {
@@ -891,7 +934,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						min: 1,
 						max: 65535,
 						placeholder: "8080",
-						visibleWhen: (c) => c.probe != null,
+						visibleWhen: (c) => serviceKeepsRunning(c.type) && c.probe != null,
 						get: (c) => c.probe?.port ?? null,
 						set: (v, c) => ({
 							probe: {

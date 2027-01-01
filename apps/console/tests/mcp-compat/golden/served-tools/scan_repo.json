@@ -9,7 +9,7 @@
       "repo": {
         "type": "string",
         "minLength": 1,
-        "description": "Git repository URL."
+        "description": "The repository's https clone URL, as the user gives it or as `git remote get-url origin` prints it."
       },
       "idempotency_key": {
         "type": "string",
@@ -21,7 +21,8 @@
     "required": [
       "repo",
       "idempotency_key"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Scan a repository",

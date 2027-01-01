@@ -62,7 +62,8 @@
     "required": [
       "project_id",
       "name"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Add an environment",

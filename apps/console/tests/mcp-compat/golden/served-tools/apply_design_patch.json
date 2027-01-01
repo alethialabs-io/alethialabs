@@ -46,7 +46,8 @@
           "required": [
             "op",
             "path"
-          ]
+          ],
+          "additionalProperties": false
         },
         "description": "JSON Patch (RFC 6902) operations, applied in order, all or none."
       },
@@ -62,7 +63,8 @@
       "base_revision",
       "patch",
       "idempotency_key"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Change a design",
