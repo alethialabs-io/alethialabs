@@ -151,7 +151,7 @@
 		"rows": {
 			"logo": {
 				"label": "Logo",
-				"hint": "A square avatar, generated from the name until you upload one."
+				"hint": "Generated from the name until you upload one. A new image applies at once."
 			},
 			"name": {
 				"label": "Organization name",
@@ -159,75 +159,82 @@
 			},
 			"slug": {
 				"label": "Organization URL",
-				"hint": "The slug for your organization's URL."
+				"hint": "Part of every link to this organization."
 			},
 			"description": {
 				"label": "Description",
 				"hint": "Optional. A short line for teammates and audit context."
-			},
-			"address": {
-				"label": "Primary address",
-				"hint": "Set from billing checkout when you opt to reuse the billing address."
 			}
 		},
-		"slugNote": "Lowercase, numbers and hyphens.",
-		"saveNote": "Applies across the console",
+		"slugNote": "Lowercase letters, numbers and hyphens.",
 		"unsavedNote": "You have unsaved changes",
 		"danger": {
 			"transferTitle": "Transfer ownership",
-			"transferDescription": "Move this organization to another owner. They take over billing and the Owner role.",
+			"transferDescription": "Making another member the owner is not available yet.",
 			"leaveTitle": "Leave organization",
-			"leaveDescription": "Remove yourself from this organization. You lose access to its Projects until someone invites you again. Its only active owner cannot leave.",
+			"leaveDescription": "You lose access to <name></name> until someone invites you again.",
 			"deleteTitle": "Delete organization",
-			"deleteDescription": "Permanently delete <name></name> and all its Projects. Deleting destroys no cloud resources, so it is refused while any environment is live or in flight. Destroy those first. This can't be undone."
+			"deleteDescription": "Removes the organization, its projects, members and access grants. Resources in your cloud are not touched."
 		},
-		"editRefused": "Only the organization's owner can change these settings",
-		"deleteRefused": "Only the organization's owner can delete it",
-		"deleteRule": "An organization with a live or in-flight environment cannot be deleted: destroy those environments first. This can't be undone.",
 		"leaveSoleOwner": "You are this organization's only active owner. Make another active member an owner before you leave.",
 		"leaveChecking": "Checking whether another active owner remains",
 		"leaveUnknownOrg": "Reload the page to leave this organization",
 		"leaveRule": "You lose access to its Projects and settings right away. To come back, someone in the organization has to invite you again.",
-		"deleteConsequenceRemoved": "The organization, its Projects, its members and its access grants are removed.",
+		"deleteConsequenceRemoved": "The organization, its projects, its members and its access grants are removed.",
 		"deleteConsequenceCloud": "Nothing is destroyed in your cloud accounts.",
 		"loadFailed": "Couldn't load organization settings",
 		"personalTitle": "No organization settings here",
 		"personalDescription": "This is your personal organization. A shared organization's name and URL are set in that organization.",
-		"updatedToast": "Organization updated.",
 		"deletedToast": "Organization deleted.",
 		"leftToast": "You left {name}.",
 		"saving": "Saving…",
 		"save": "Save changes",
 		"formLabel": "Organization settings",
 		"descriptionPlaceholder": "What does this organization manage?",
-		"addressNotSet": "Not set — check “use as primary address” during checkout.",
-		"transferSoon": "Ownership transfer is coming soon",
 		"transfer": "Transfer",
 		"leaveLabel": "Leave organization",
 		"leaving": "Leaving…",
-		"leave": "Leave",
+		"leave": "Leave…",
 		"deleteLabel": "Delete organization",
 		"deleting": "Deleting…",
-		"delete": "Delete",
-		"deleteConfirmTitle": "Delete this organization?",
+		"delete": "Delete…",
+		"deleteConfirmTitle": "Delete {name}?",
 		"leaveConfirmTitle": "Leave {name}?",
 		"refusalSubject": "these settings",
 		"exceptionLimit": {
 			"title": "Verification exceptions",
 			"label": "Longest an exception may last",
-			"hint": "An exception lets a deploy past checks that failed. Every one ends within this, counted from when it is granted or renewed. Lowering it ends nothing already granted.",
+			"hint": "An exception lets a deploy go ahead although some of its checks failed. Each one ends within this time. The default is {limit}.",
 			"days": "{count, plural, one {# day} other {# days}}",
 			"hours": "{count, plural, one {# hour} other {# hours}}",
 			"custom": "Custom",
 			"customLabel": "Longest an exception may last, in hours",
 			"hoursUnit": "hours",
 			"hoursRange": "Choose a whole number of hours from {min} to {max}.",
-			"defaultNote": "The default: {limit}.",
-			"changedNote": "Last changed {when}.",
-			"save": "Save limit",
-			"refused": "Changing it needs the Manage exceptions permission, which owners have.",
-			"loadFailed": "Couldn't read the exception limit"
-		}
+			"save": "Save changes",
+			"loadFailed": "Couldn't read the exception limit",
+			"hintReadOnly": "An exception lets a deploy go ahead although some of its checks failed. Each one ends within this time.",
+			"loweredNote": "Exceptions already granted keep their end date."
+		},
+		"readOnly": {
+			"all": "<b>You can see these settings but not change them.</b> Only the owner can change the profile. The exception limit needs the Manage exceptions permission, which owners have.",
+			"profileOnly": "<b>You can see the profile but not change it.</b> Only the owner can change the profile."
+		},
+		"noDescription": "None",
+		"deleteDescription": "This can't be undone.",
+		"deleteBlocked": "{count, plural, one {# environment still runs} other {# environments still run}} in your cloud. Open each one to destroy it or stop managing it. Deleting the organization never touches cloud resources.",
+		"deleteBlockedReason": "{count, plural, one {# environment still runs} other {# environments still run}} in your cloud",
+		"deleteBlockedRunners": "{count, plural, one {# runner Alethia deployed still runs} other {# runners Alethia deployed still run}} in your cloud. Open Runners to release or destroy each one. Deleting the organization never touches cloud resources.",
+		"deleteBlockedRunnersReason": "{count, plural, one {# runner Alethia deployed still runs} other {# runners Alethia deployed still run}} in your cloud",
+		"urlConfirm": {
+			"title": "Change the organization's URL?",
+			"now": "Now",
+			"new": "New",
+			"body": "Links and bookmarks to the old URL stop working. Nothing redirects from it.",
+			"confirm": "Change URL",
+			"pending": "Changing…"
+		},
+		"urlChangedToast": "The organization's URL is now {url}."
 	},
 	"license": {
 		"today": "today",

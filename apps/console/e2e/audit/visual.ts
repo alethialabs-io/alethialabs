@@ -200,6 +200,14 @@ async function normalizeRunText(page: Page): Promise<void> {
 			for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) fix(node);
 		};
 		sweep(document.body);
+		// A form shows the run's names as the VALUE of an input or a textarea (the org's name and URL
+		// on Settings · General), which is no text node and no `getByText` match: rewritten the same
+		// way, to the same shape, so the field draws the same pixels on every run. Only what is on
+		// screen changes; React's state, and anything submitted, are not touched by a shot.
+		for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+			const next = field.value.replace(runKey, "e2e-0000000000000-00000").replace(millis, "0000000000000");
+			if (next !== field.value) field.value = next;
+		}
 		// React can re-render a row between this sweep and the shot (a refetch, a ticking time) and
 		// put the real name back, which is how one run passed and the next failed on the approvals
 		// inbox. A MutationObserver's callback runs before the next paint, so anything React writes
