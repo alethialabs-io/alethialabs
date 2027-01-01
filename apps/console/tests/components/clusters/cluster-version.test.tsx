@@ -112,6 +112,18 @@ describe("ClusterVersionFact", () => {
 		expect(screen.getByText("58 days left")).toBeInTheDocument();
 	});
 
+	it("links the schedule only when its address is https — the stored read-back is a runner's", () => {
+		render(
+			<ClusterVersionFact
+				view={read({
+					support: support({ source: "dated_table", sourceUrl: "javascript:alert(1)", asOf: "2026-12-31" }),
+				})}
+			/>,
+		);
+		expect(screen.queryByRole("link", { name: "published schedule" })).toBeNull();
+		expect(fact()).toHaveTextContent("published schedule");
+	});
+
 	it("an unknown end of support says so, never a guessed date", () => {
 		render(<ClusterVersionFact view={read({ support: null, supportUnknown: "AKS 1.38 has no date yet" })} />);
 		expect(screen.getByText("End of support unknown")).toBeInTheDocument();

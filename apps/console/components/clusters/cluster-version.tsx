@@ -29,6 +29,18 @@ function day(ymd: string): string {
 	return formatDate(`${ymd}T00:00:00Z`, "date", "UTC");
 }
 
+/**
+ * The schedule's address as a link target, only when it is an https URL. It arrives in the stored
+ * read-back, which a self-hosted runner writes, so anything else (a `javascript:` URL) is not linked.
+ */
+function httpsUrl(url: string): string | null {
+	try {
+		return new URL(url).protocol === "https:" ? url : null;
+	} catch {
+		return null;
+	}
+}
+
 /** The support line's badge: how close the end is, from 60 days out. Nothing before that. */
 function SupportBadge({ support }: { support: SupportView }) {
 	const t = useTranslations("environments.clusters.record.version");
@@ -110,11 +122,16 @@ export function ClusterVersionFact({ view }: { view: ClusterVersionView }) {
 							{support.source === "dated_table" && support.asOf
 								? t.rich("supportFromTable", {
 										asOf: day(support.asOf),
-										source: (chunks: ReactNode) => (
-											<a href={support.sourceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">
-												{chunks}
-											</a>
-										),
+										source: (chunks: ReactNode) => {
+											const href = httpsUrl(support.sourceUrl);
+											return href ? (
+												<a href={href} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+													{chunks}
+												</a>
+											) : (
+												<>{chunks}</>
+											);
+										},
 									})
 								: t("supportFromApi")}
 						</span>

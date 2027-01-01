@@ -23,6 +23,15 @@ export const SUPPORT_WARNING_DAYS = [60, 30] as const;
 
 const driftStatus = z.enum(["none", "ahead", "behind", "unpinned", "unknown"]);
 
+/**
+ * Bounds on what a stored read-back may carry. The runner's Go reader keeps far inside them (a
+ * 300-character message, at most 50 EKS node groups); they exist because `environment_probes.detail`
+ * is whatever a runner posted, and a self-hosted runner is not ours. A read-back past them is not a
+ * read-back, and reads as not read.
+ */
+const MAX_MESSAGE = 1000;
+const MAX_NODE_POOLS = 500;
+
 /** The wire shape of the Go `readback.Result` (packages/core/upgrade/readback/readback.go). */
 export const versionReadbackSchema = z.object({
 	state: z.enum(["read", "not_read"]),
@@ -32,9 +41,13 @@ export const versionReadbackSchema = z.object({
 	controlPlane: z
 		.object({ version: z.string(), platformVersion: z.string().optional() })
 		.optional(),
-	nodePools: z.array(z.object({ name: z.string(), version: z.string() })).nullish().transform((v) => v ?? []),
+	nodePools: z
+		.array(z.object({ name: z.string().max(MAX_MESSAGE), version: z.string().max(MAX_MESSAGE) }))
+		.max(MAX_NODE_POOLS)
+		.nullish()
+		.transform((v) => v ?? []),
 	nodePoolsRead: z.number().int().nonnegative().optional().default(0),
-	nodePoolsUnread: z.string().optional(),
+	nodePoolsUnread: z.string().max(MAX_MESSAGE).optional(),
 	designed: z.string().optional(),
 	drift: z.object({ status: driftStatus, level: z.enum(["minor", "patch"]).optional() }),
 	support: z
@@ -48,8 +61,8 @@ export const versionReadbackSchema = z.object({
 			asOf: z.string().optional(),
 		})
 		.optional(),
-	supportUnknown: z.string().optional(),
-	error: z.string().optional(),
+	supportUnknown: z.string().max(MAX_MESSAGE).optional(),
+	error: z.string().max(MAX_MESSAGE).optional(),
 });
 
 /** One parsed read-back. */
