@@ -61,11 +61,15 @@ vi.mock("@/lib/db", () => ({
 	getServiceDb: () => ({
 		select: () => ({
 			from: () => ({
-				// The member count awaits `where`; the Paddle mirror read goes on to order and limit.
+				// The member count awaits `where`; the Paddle mirror read goes on to order and limit; the
+				// viewer's own membership (`readCanRedeem`) limits with no order and finds no row.
 				where: () =>
 					Object.assign(Promise.resolve([{ n: 1 }]), {
 						orderBy: () => ({ limit: async () => state.transactions }),
+						limit: async () => [],
 					}),
+				// The seat holders (`readSeatHolders`) join the user table; none here.
+				innerJoin: () => ({ where: async () => [] }),
 			}),
 		}),
 	}),
@@ -143,7 +147,7 @@ describe("billing.summary's unit amount is the subscription's own currency", () 
 		state.row = row("stripe");
 		retrieve.mockResolvedValue(stripeSubscription("eur"));
 		expect((await getBillingSummary()).unitAmount).toEqual(money(1500, "eur"));
-		expect(retrieve).toHaveBeenCalledWith("sub_1", { expand: ["items.data.price.currency_options"] });
+		expect(retrieve).toHaveBeenCalledWith("sub_1", { expand: ["items.data.price.currency_options", "latest_invoice"] });
 	});
 
 	it("Stripe, USD: the price's own $20", async () => {

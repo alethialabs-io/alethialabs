@@ -182,13 +182,21 @@
 		"onPlanAlready": "On {plan} already",
 		"ownerOnly": "Ask an owner to buy a plan",
 		"ownerOnlyNamed": "Ask {owner}, an owner, to buy a plan",
+		"unpriced": "Pro can't be bought in {currency} yet: there is no price to charge in it.",
 		"continue": "Continue to checkout",
 		"payNow": "Pay now",
 		"startTrial": "Start {days}-day free trial",
 		"notNow": "Not now",
 		"opening": "Opening checkout",
 		"checkoutFailed": "Checkout didn't open. Nothing was charged. Try again.",
-		"trialFailed": "The trial didn't start. Nothing changed. Try again."
+		"trialFailed": "The trial didn't start. Nothing changed. Try again.",
+		"knownPrice": "{price} per seat a month excl. VAT; viewers are free. {minutes, number} runner minutes a month included, then {rate} a minute.",
+		"knownPriceInclVat": "{price} per seat a month incl. {vat}% VAT; viewers are free. {minutes, number} runner minutes a month included, then {rate} a minute.",
+		"howLegend": "How Pro starts on {org}",
+		"trialDetail": "Pro starts on {org} now and nothing is charged. When the {days} days end, Pro stops unless you add a card.",
+		"payDetail": "{seats, plural, one {# seat} other {# seats}}, {amount} a month excl. VAT. Checkout opens next.",
+		"payDetailInclVat": "{seats, plural, one {# seat} other {# seats}}, {amount} a month incl. {vat}% VAT. Checkout opens next.",
+		"startDaysFree": "Start {days} days free"
 	},
 	"outcome": {
 		"title": "Payment result",

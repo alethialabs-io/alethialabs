@@ -294,7 +294,7 @@ func TestFromServices_ResolvesBindings(t *testing.T) {
 				},
 			}},
 		},
-	}, Options{Provider: "aws", Outputs: map[string]string{"rds_cluster_endpoint": "orders.abc.rds.amazonaws.com"}})
+	}, Options{Provider: "aws", Outputs: map[string]string{"rds_cluster_endpoint": "orders.abc.rds.amazonaws.com", "rds_master_credentials_secret_name": "rds!cluster-orders"}})
 	if len(skipped) != 0 {
 		t.Fatalf("nothing should skip, got %v", skipped)
 	}

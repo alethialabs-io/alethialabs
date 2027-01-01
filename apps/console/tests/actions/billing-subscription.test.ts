@@ -2405,7 +2405,7 @@ describe("linkSubscriptionToNewOrg", () => {
 		expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
 			metadata: { created_by: "user-1", organization_id: "org-1" },
 		});
-		expect(syncSubscriptionToBilling).toHaveBeenCalledWith(linked);
+		expect(syncSubscriptionToBilling).toHaveBeenCalledWith(linked, { replaceCustomer: true });
 		expect(markPendingOrgSetupLinked).toHaveBeenCalledWith("user-1", "sub_1", "org-1");
 		// #4133: the permission is asked about the org this call NAMED, never about whichever one
 		// the session happens to be on. The sheet runs on the current org's page, so those differ by
@@ -2492,7 +2492,7 @@ describe("linkSubscriptionToNewOrg", () => {
 		expect(stripe.subscriptions.update).toHaveBeenCalledTimes(1);
 		expect(stripe.customers.update).toHaveBeenCalledTimes(1);
 		expect(syncSubscriptionToBilling).toHaveBeenCalledTimes(2);
-		expect(syncSubscriptionToBilling).toHaveBeenLastCalledWith(linked);
+		expect(syncSubscriptionToBilling).toHaveBeenLastCalledWith(linked, { replaceCustomer: true });
 		expect(db.update).toHaveBeenCalledTimes(1);
 	});
 
@@ -3769,6 +3769,7 @@ describe("listInvoices", () => {
 				periodEnd: periodEnd.toISOString(),
 				description: "Team plan",
 				facturaIssued: true,
+				document: "issued",
 			},
 		]);
 		// Stripe's hosted page is never handed to the UI, even beside an issued фактура (#7341).
@@ -3777,13 +3778,15 @@ describe("listInvoices", () => {
 
 	// EA-7c (#7341): only OUR issued фактура is a document. Each row below would have counted as
 	// "has a PDF" before — by its hosted URL, or by a pdf_key from before the фактура pipeline.
+	// Only a row whose фактура is actually on its way reads "being issued"; one with no фактура status
+	// (this deployment issues none, or it predates the pipeline) never gets one, so it reads `none`.
 	it.each([
-		["pending, with only Stripe's hosted URL", "pending", null, "https://hosted"],
-		["failed, awaiting an operator", "failed", null, null],
-		["mirrored before the фактура pipeline, with only a hosted URL", null, null, "https://hosted"],
-		["mirrored before the фактура pipeline, with a captured Stripe PDF", null, "org-1/in_9.pdf", "https://hosted"],
-		["marked issued but with no stored PDF", "issued", null, "https://hosted"],
-	])("reads a row %s as being issued, with no number", async (_label, facturaStatus, pdfKey, hostedInvoiceUrl) => {
+		["pending, with only Stripe's hosted URL", "pending", null, "https://hosted", "being_issued"],
+		["failed, awaiting an operator", "failed", null, null, "being_issued"],
+		["mirrored before the фактура pipeline, with only a hosted URL", null, null, "https://hosted", "none"],
+		["mirrored before the фактура pipeline, with a captured Stripe PDF", null, "org-1/in_9.pdf", "https://hosted", "none"],
+		["marked issued but with no stored PDF", "issued", null, "https://hosted", "being_issued"],
+	])("reads a row %s as not issued, with no number", async (_label, facturaStatus, pdfKey, hostedInvoiceUrl, document) => {
 		const paidAt = new Date("2026-07-01T00:00:00.000Z");
 		orgInvoicesList.mockResolvedValue([
 			{
@@ -3808,6 +3811,7 @@ describe("listInvoices", () => {
 		] as never);
 		const [row] = await listInvoices();
 		expect(row.facturaIssued).toBe(false);
+		expect(row.document).toBe(document);
 		expect(row.number).toBeNull();
 		expect(row).not.toHaveProperty("hostedInvoiceUrl");
 	});
@@ -3954,6 +3958,9 @@ describe("getPlanHistory", () => {
 		orgBilling.mockResolvedValue({
 			plan: "pro",
 			status: "active",
+			// A live SUBSCRIPTION: without one, a period end in the past is an expired grant (Hobby).
+			stripeSubscriptionId: "sub_1",
+			paddleSubscriptionId: null,
 			currentPeriodEnd: new Date("2026-07-01T00:00:00.000Z"),
 		} as never);
 
@@ -3963,6 +3970,26 @@ describe("getPlanHistory", () => {
 		expect(r[0].title).toMatch(/plan/i);
 		expect(r[1].title).toBe("Organization created");
 		expect(r[1].current).toBe(false);
+	});
+
+	// Page looks 31 Dec: the Pro entry vanished during past due, and a backdated period start listed
+	// "On the Pro plan" before "Organization created".
+	it("keeps the plan entry during past due, and never dates it before the organization existed", async () => {
+		db.queue.push([{ name: "Acme", createdAt: new Date("2026-12-31T00:00:00.000Z") }]);
+		orgBilling.mockResolvedValue({
+			plan: "pro",
+			status: "past_due",
+			stripeSubscriptionId: "sub_1",
+			paddleSubscriptionId: null,
+			currentPeriodStart: new Date("2026-12-13T00:00:00.000Z"),
+			currentPeriodEnd: null,
+		} as never);
+
+		const r = await getPlanHistory();
+		expect(r).toHaveLength(2);
+		const plan = r.find((e) => /plan/i.test(e.title) && e.title !== "Organization created");
+		expect(plan?.when).toBe("2026-12-31T00:00:00.000Z");
+		expect(r[0]).toBe(plan); // the plan entry is where the org stands now
 	});
 
 	it("marks the 'created' entry current when there's no live paid plan", async () => {
@@ -4701,7 +4728,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			db.queue.push([openRow({ linked_at: new Date() })]);
 			await expect(createCheckoutSession("pro")).resolves.toEqual({ url: "https://checkout.test/s" });
 			expect(syncSubscriptionToBilling).toHaveBeenCalledTimes(1);
-			expect(syncSubscriptionToBilling).toHaveBeenCalledWith(linkedX());
+			expect(syncSubscriptionToBilling).toHaveBeenCalledWith(linkedX(), { replaceCustomer: true });
 			expect(db.sets).toEqual([expect.objectContaining({ linked_at: expect.any(Date) })]);
 		});
 

@@ -389,12 +389,12 @@
 			"family": "F",
 			"instrument": "check-filter-standard",
 			"owner": null,
-			"pass": 24,
+			"pass": 23,
 			"fail": 0,
-			"na": 26,
+			"na": 27,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 26
+				"not-a-list-page": 27
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -403,12 +403,12 @@
 			"family": "F",
 			"instrument": "check-filter-standard",
 			"owner": null,
-			"pass": 24,
+			"pass": 23,
 			"fail": 0,
-			"na": 26,
+			"na": 27,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 26
+				"not-a-list-page": 27
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -417,12 +417,12 @@
 			"family": "F",
 			"instrument": "check-filter-standard",
 			"owner": null,
-			"pass": 24,
+			"pass": 23,
 			"fail": 0,
-			"na": 26,
+			"na": 27,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 26
+				"not-a-list-page": 27
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -431,12 +431,12 @@
 			"family": "F",
 			"instrument": "check-filter-standard",
 			"owner": null,
-			"pass": 24,
+			"pass": 23,
 			"fail": 0,
-			"na": 26,
+			"na": 27,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 26
+				"not-a-list-page": 27
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -445,12 +445,12 @@
 			"family": "F",
 			"instrument": "check-filter-standard",
 			"owner": null,
-			"pass": 24,
+			"pass": 23,
 			"fail": 0,
-			"na": 26,
+			"na": 27,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 26
+				"not-a-list-page": 27
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -459,12 +459,12 @@
 			"family": "F",
 			"instrument": "check-filter-standard",
 			"owner": null,
-			"pass": 24,
+			"pass": 23,
 			"fail": 0,
-			"na": 26,
+			"na": 27,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 26
+				"not-a-list-page": 27
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -473,12 +473,12 @@
 			"family": "F",
 			"instrument": "check-filter-standard",
 			"owner": null,
-			"pass": 24,
+			"pass": 23,
 			"fail": 0,
-			"na": 26,
+			"na": 27,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 26
+				"not-a-list-page": 27
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -3315,9 +3315,9 @@
 				"F": {
 					"instrumented": 10,
 					"of": 10,
-					"pass": 10,
+					"pass": 3,
 					"fail": 0,
-					"na": 0,
+					"na": 7,
 					"notMeasured": 0,
 					"score": 1
 				},
@@ -3341,9 +3341,9 @@
 				}
 			},
 			"overall": {
-				"pass": 37,
+				"pass": 30,
 				"fail": 0,
-				"na": 1,
+				"na": 8,
 				"notMeasured": 7,
 				"score": 1
 			}
@@ -13134,7 +13134,8 @@
 		{
 			"route": "/[org]/~/settings/sso",
 			"predicate": "F1",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
 		},
 		{
 			"route": "/[org]/~/settings/sso",
@@ -13144,33 +13145,38 @@
 		{
 			"route": "/[org]/~/settings/sso",
 			"predicate": "F2",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
 		},
 		{
 			"route": "/[org]/~/settings/sso",
 			"predicate": "F3",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
 		},
 		{
 			"route": "/[org]/~/settings/sso",
 			"predicate": "F4",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
 		},
 		{
 			"route": "/[org]/~/settings/sso",
 			"predicate": "F5",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
 		},
 		{
 			"route": "/[org]/~/settings/sso",
 			"predicate": "F6",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
 		},
 		{
 			"route": "/[org]/~/settings/sso",
 			"predicate": "F7",
-			"verdict": "PASS",
-			"detail": "queryAccessGrantsPage, queryActivityPage, queryAlertChannelsPage, queryAlertDeliveriesPage, queryAlertPoliciesPage, queryApprovalsPage, queryMembersPage, queryOpenAlertsPage, queryRolesPage, queryServiceTokensPage, queryTeamsPage — driven by apps/console/tests/lib/queries/filter-standard-facets.test.ts"
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
 		},
 		{
 			"route": "/[org]/~/settings/sso",

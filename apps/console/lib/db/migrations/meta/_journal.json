@@ -1681,6 +1681,20 @@
       "when": 1798782268210,
       "tag": "0239_premium_the_call",
       "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1798790423006,
+      "tag": "0240_clammy_cable",
+      "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1798798245839,
+      "tag": "0241_big_nitro",
+      "breakpoints": true
     }
   ]
 }

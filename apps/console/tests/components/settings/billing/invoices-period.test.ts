@@ -28,6 +28,7 @@ function invoice(periodStart: string | null, periodEnd: string | null): InvoiceI
 		periodEnd,
 		description: null,
 		facturaIssued: true,
+		document: "issued",
 	};
 }
 

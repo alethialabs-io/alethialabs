@@ -30,12 +30,13 @@ function invoice(overrides: Partial<InvoiceInfo> = {}): InvoiceInfo {
 		periodEnd: null,
 		description: "Team plan",
 		facturaIssued: true,
+		document: "issued",
 		...overrides,
 	};
 }
 
 /** A row whose фактура is not issued yet (the procedure nulls its number). */
-const BEING_ISSUED = invoice({ id: "inv_2", number: null, facturaIssued: false });
+const BEING_ISSUED = invoice({ id: "inv_2", number: null, facturaIssued: false, document: "being_issued" });
 
 /** Every href in the document, dialogs (portalled to body) included. */
 function hrefs(): string[] {

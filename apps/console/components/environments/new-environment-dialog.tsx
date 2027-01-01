@@ -47,7 +47,7 @@ import {
 	defaultAddedPlacement,
 	placementHost,
 } from "@/lib/validations/added-environment-placement";
-import { RadioCardGroup } from "@/components/design-project/canvas/inspector/radio-card-group";
+import { RadioCardGroup } from "@/components/forms/radio-card-group";
 import { type EnvironmentsT, envStageLabel } from "./environments-facets";
 import { settleFieldRefusal } from "./settle-action";
 

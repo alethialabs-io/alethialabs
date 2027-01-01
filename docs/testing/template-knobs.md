@@ -18,8 +18,8 @@ provisioned.
 | Cloud | knobs | reachable | settable (offered) | declared-and-dead |
 |---|---:|---:|---:|---:|
 | alibaba | 67 | 46 | 11 | 1 |
-| aws | 174 | 137 | 66 | 0 |
-| azure | 104 | 77 | 36 | 1 |
+| aws | 175 | 137 | 66 | 0 |
+| azure | 105 | 77 | 36 | 1 |
 | civo | 18 | 16 | 2 | 1 |
 | gcp | 114 | 94 | 42 | 0 |
 | hetzner | 40 | 30 | 8 | 1 |
@@ -35,7 +35,7 @@ by no resource or module argument — the shape a raw variable count cannot tell
 
 | Component | alibaba | aws | azure | civo | gcp | hetzner |
 |---|---:|---:|---:|---:|---:|---:|
-| bucket | 0 / 2 | 3 / 16 | 1 / 9 | 1 / 3 | 5 / 12 | 0 / 9 |
+| bucket | 0 / 2 | 3 / 17 | 1 / 10 | 1 / 3 | 5 / 12 | 0 / 9 |
 | cache | 0 / 6 | 5 / 18 | 3 / 6 | — | 3 / 11 | — |
 | cluster | 9 / 18 | 21 / 32 | 17 / 25 | 0 / 6 | 15 / 25 | 6 / 15 |
 | database | 0 / 8 | 6 / 13 | 8 / 16 | — | 12 / 19 | — |

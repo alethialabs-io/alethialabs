@@ -119,7 +119,10 @@ vi.mock("@/lib/billing/sync", async (importActual) => {
 	// `applySubscriptionToBilling` is this file's own import (below), read when a sync runs, not here.
 	return {
 		...actual,
-		syncSubscriptionToBilling: async (sub: { id: string; status: string; customer: string; metadata: Record<string, string> }) => {
+		syncSubscriptionToBilling: async (
+			sub: { id: string; status: string; customer: string; metadata: Record<string, string> },
+			opts?: { replaceCustomer?: boolean },
+		) => {
 			const race = linkWorld.onSync;
 			linkWorld.onSync = null;
 			await race?.();
@@ -135,6 +138,7 @@ vi.mock("@/lib/billing/sync", async (importActual) => {
 				seats: null,
 				currentPeriodEnd: null,
 				eventAt: null,
+				...(opts?.replaceCustomer ? { replaceCustomer: true } : {}),
 			});
 			return applied ? "applied" : "ignored";
 		},

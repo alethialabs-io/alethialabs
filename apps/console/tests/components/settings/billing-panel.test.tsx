@@ -88,6 +88,10 @@ const summary = (over: Partial<BillingSummary> = {}): BillingSummary => ({
 	unitAmount: money(2000, "usd"),
 	provider: "stripe",
 	pastDueGraceEndsAt: null,
+	subscribed: true,
+	canRedeem: true,
+	seatHolders: { names: [], total: 0 },
+	failedCharge: null,
 	...over,
 });
 
@@ -138,10 +142,15 @@ describe("BillingPanel", () => {
 		expect(await screen.findByText(/No saved cards/)).toBeInTheDocument();
 	});
 
+	// Δ8 (org-settings design 2026-12-31): the plan, and one sentence above it naming who can act.
 	it("a member without the billing permission gets one note, and the admin reads are never made", async () => {
 		reads.summary.mockResolvedValue(summary({ canManageBilling: false }));
 		renderWithReads(<BillingPanel />);
-		expect(await screen.findByText("Billing admins only")).toBeInTheDocument();
+		const note = await screen.findByTestId("billing-read-only");
+		expect(within(note).getByText("You can see the plan but not change it.")).toBeInTheDocument();
+		expect(within(note).getByText(/Manage billing permission, which owners have/)).toBeInTheDocument();
+		expect(screen.queryByText("Billing admins only")).toBeNull();
+		expect(screen.queryByText("Guest passes")).toBeNull();
 		expect(screen.queryByText("Payment methods")).toBeNull();
 		expect(screen.queryByText("Plan history")).toBeNull();
 		expect(reads.paymentMethods).not.toHaveBeenCalled();
@@ -219,44 +228,205 @@ describe("BillingPanel", () => {
 		await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No active subscription."));
 	});
 
-	// CON-L3, R6 F-03: changing the plan is the billing permission's. A viewer without it sees the
-	// control disabled WITH the reason, never an enabled button the server then refuses.
-	it("a viewer without the billing permission sees Cancel plan disabled with the reason", async () => {
+	// Δ8 replaces CON-L3 R6 F-03's disabled-with-reason controls: a viewer without the billing
+	// permission sees the plan card with no foot at all, and the notice above it says why. The write
+	// stays the permission's on the server either way.
+	it("a viewer without the billing permission sees the plan with no buttons", async () => {
 		reads.summary.mockResolvedValue(summary({ canManageBilling: false }));
 		renderWithReads(<BillingPanel />);
-		const cancel = await screen.findByRole("button", { name: /cancel plan/i });
-		expect(cancel).toBeDisabled();
-		expect(cancel).toHaveAccessibleDescription(/doesn't allow this/i);
-		fireEvent.click(cancel);
-		expect(screen.queryByRole("button", { name: /confirm cancellation/i })).toBeNull();
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(await within(card).findByText("Next charge")).toBeInTheDocument();
+		expect(within(card).queryByRole("button")).toBeNull();
 		expect(cancelPlan).not.toHaveBeenCalled();
 	});
 
-	it("a viewer without the billing permission sees Upgrade to Pro disabled with the reason", async () => {
+	it("a Hobby viewer without the billing permission is offered no purchase", async () => {
 		reads.summary.mockResolvedValue(
-			summary({ plan: "community", status: "none", state: "none", canManageBilling: false }),
+			summary({ plan: "community", status: "none", state: "none", canManageBilling: false, canRedeem: false, subscribed: false }),
 		);
 		renderWithReads(<BillingPanel />);
-		const upgrade = await screen.findByRole("button", { name: /upgrade to pro/i });
-		expect(upgrade).toBeDisabled();
-		expect(upgrade).toHaveAccessibleDescription(/doesn't allow this/i);
+		await screen.findByTestId("billing-read-only");
+		expect(screen.queryByRole("button", { name: /start pro/i })).toBeNull();
+		expect(screen.queryByRole("button", { name: /upgrade to pro/i })).toBeNull();
+		expect(reads.salesOpen).not.toHaveBeenCalled();
+		// She cannot redeem (owner or admin only), so the page does not offer it; nor Enterprise sales.
+		expect(screen.queryByRole("button", { name: "Redeem a code" })).toBeNull();
+		expect(screen.queryByText(/SSO, custom roles and a contract/)).toBeNull();
 	});
 
-	// #8278: a canceled org reads as Hobby. The plan card offers "Upgrade to Pro", and the Guest
-	// passes empty state under it used to offer the same button again — two buttons with one name,
-	// which failed the release gate's `getByRole` once the page streamed (#8225). One offer per page.
-	it("a canceled (Hobby) org is offered Upgrade to Pro once, on the plan card", async () => {
+	// #8278: a canceled org reads as Hobby, offered Pro ONCE. Δ10: an org that cannot give guest
+	// passes has no Guest passes section at all — the old empty state said "Guest passes come with Pro
+	// and Enterprise", which read as wrong to a granted Enterprise org and repeated the upsell.
+	it("a canceled (Hobby) org is offered Start Pro once, and has no Guest passes section", async () => {
 		openUpgrade.mockReset();
 		reads.summary.mockResolvedValue(
-			summary({ plan: "community", status: "canceled", state: "canceled", currentPeriodEnd: null, unitAmount: null }),
+			summary({ plan: "community", status: "canceled", state: "canceled", currentPeriodEnd: null, unitAmount: null, subscribed: false }),
 		);
 		renderWithReads(<BillingPanel />);
-		// The guest-pass reads have answered: the empty state is up, with its explanation.
-		expect(await screen.findByText("Guest passes come with Pro and Enterprise")).toBeInTheDocument();
-		const upgrades = screen.getAllByRole("button", { name: /upgrade to pro/i });
-		expect(upgrades).toHaveLength(1);
-		fireEvent.click(upgrades[0]);
-		expect(openUpgrade).toHaveBeenCalledTimes(1);
+		// Start Pro opens the plan hand-off's own "Start Pro" modal over this page (billing Δ2), so it
+		// is a link to `?start=pro`, which the route reads.
+		const start = await screen.findByRole("link", { name: "Start Pro" });
+		expect(start).toHaveAttribute("href", "/acme/~/settings/billing?start=pro");
+		expect(screen.queryAllByRole("button", { name: /start pro|upgrade to pro/i })).toHaveLength(0);
+		await waitFor(() => expect(reads.passAllowance).toHaveBeenCalled());
+		expect(screen.queryByText("Guest passes")).toBeNull();
+		expect(screen.queryByText(/Guest passes come with/)).toBeNull();
+	});
+
+	// Δ2: before Pro is on sale a Hobby card says so in one sentence, instead of a button that leads
+	// to "not on sale". The sentence is the launch state's: no date is announced in this repository.
+	it("a Hobby org while nothing is on sale sees one sentence and no button", async () => {
+		reads.salesOpen.mockResolvedValue({ open: false, currency: "eur", currencyLocked: false });
+		reads.summary.mockResolvedValue(
+			summary({ plan: "community", status: "none", state: "none", currentPeriodEnd: null, unitAmount: null, subscribed: false }),
+		);
+		renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(await within(card).findByText("Pro isn't on sale yet.")).toBeInTheDocument();
+		expect(within(card).queryByRole("button")).toBeNull();
+		// The paid launch is held with no date (31 Dec): no Start Pro link, and no day named anywhere.
+		expect(within(card).queryByRole("link", { name: "Start Pro" })).toBeNull();
+		expect(screen.queryByText(/2 Jan|available from/)).toBeNull();
+	});
+
+	// Δ1: granted Enterprise (no contract, no subscription) says what it has and offers the paid plans.
+	it("a granted Enterprise org reads as granted, and Change to a paid plan offers both plans", async () => {
+		reads.enterprise.mockResolvedValue({
+			hosted: true,
+			standing: { kind: "none" },
+			canManageBilling: true,
+			orgName: "Acme Cloud",
+			requester: { email: "dana@acme.test", name: "Dana", emailVerified: true },
+		});
+		reads.salesOpen.mockResolvedValue({ open: false, currency: "eur", currencyLocked: false });
+		reads.summary.mockResolvedValue(
+			summary({ plan: "enterprise", status: "active", state: "active", currentPeriodEnd: null, unitAmount: null, seats: null, subscribed: false }),
+		);
+		renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(await within(card).findByText("Granted · no contract")).toBeInTheDocument();
+		expect(within(card).getByText(/Every Enterprise feature is on/)).toBeInTheDocument();
+		expect(within(card).getByText("20,000 runner minutes a month")).toBeInTheDocument();
+		expect(within(card).queryByText("Let's talk")).toBeNull();
+		expect(within(card).queryByRole("button", { name: /upgrade to pro/i })).toBeNull();
+		fireEvent.click(within(card).getByRole("button", { name: "Change to a paid plan" }));
+		const dialog = await screen.findByRole("dialog", { name: "Change Acme Cloud to a paid plan" });
+		expect(within(dialog).getByRole("radio", { name: /Enterprise, under a contract/ })).toBeChecked();
+		// Nothing is on sale: Pro is there, disabled, saying when.
+		expect(within(dialog).getByRole("radio", { name: /Pro ·/ })).toBeDisabled();
+		expect(within(dialog).getByText("Pro isn't on sale yet.")).toBeInTheDocument();
+		expect(within(dialog).getByRole("button", { name: "Request the order form" })).toBeInTheDocument();
+	});
+
+	// Δ3: one figure, then one row per fact. The trial and the cancel each change the period row.
+	it("a paid card shows the figure once, the seats row, and the next charge with its date", async () => {
+		reads.summary.mockResolvedValue(summary({ provider: "paddle", seats: 2, unitAmount: money(1800, "eur") }));
+		const { container } = renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(container.textContent).toMatch(/€36\.00\/mo/);
+		expect(within(card).getByText("2 seats × €18.00 · excl. VAT")).toBeInTheDocument();
+		expect(within(card).getByText("2 paid seats. Viewers are free.")).toBeInTheDocument();
+		// The period's date is in UTC and is the sentence's own text: no gap before a full stop.
+		expect(within(card).getByTestId("billing-period-row").textContent).toMatch(/€36\.00 on 1 Jul 2026$/);
+		expect(within(card).getByRole("link", { name: /members/i })).toHaveAttribute("href", "/acme/~/settings/members");
+		expect(within(card).getByText(/500 runner minutes a month included, then €0\.011 a minute/)).toBeInTheDocument();
+		const period = within(card).getByTestId("billing-period-row");
+		expect(within(period).getByText("Next charge")).toBeInTheDocument();
+		expect(period.textContent).toMatch(/€36\.00 on /);
+		// Each fact once: no "Renews", no "Monthly", no second next-charge line.
+		expect(within(card).queryByText(/^Renews/)).toBeNull();
+		expect(within(card).queryByText("Monthly")).toBeNull();
+	});
+
+	it("a trialing card says Free until, and a canceling card says Ends", async () => {
+		reads.summary.mockResolvedValue(summary({ status: "trialing", state: "trialing" }));
+		const first = renderWithReads(<BillingPanel />);
+		const trial = await screen.findByTestId("billing-period-row");
+		expect(within(trial).getByText("Free until")).toBeInTheDocument();
+		expect(trial.textContent).toMatch(/1 Jul 2026\. Nothing is charged before then\./);
+		first.unmount();
+
+		reads.summary.mockResolvedValue(summary({ status: "active", state: "canceling", cancelAtPeriodEnd: true }));
+		renderWithReads(<BillingPanel />);
+		const ends = await screen.findByTestId("billing-period-row");
+		expect(within(ends).getByText("Ends")).toBeInTheDocument();
+		// "this organization" until the org's name is read; the page awaits it (see the hydration test).
+		expect(ends.textContent).toMatch(/1 Jul 2026\. Then this organization moves to Hobby\.$/);
+		expect(screen.getByRole("button", { name: "Resume plan" })).toBeInTheDocument();
+	});
+
+	it("the Ends row names the organization, and the badges are the mockup's tiers", async () => {
+		reads.enterprise.mockResolvedValue({
+			hosted: true,
+			standing: { kind: "none" },
+			canManageBilling: true,
+			orgName: "Acme Cloud",
+			requester: { email: "dana@acme.test", name: "Dana", emailVerified: true },
+		});
+		reads.summary.mockResolvedValue(summary({ status: "active", state: "canceling", cancelAtPeriodEnd: true }));
+		const first = renderWithReads(<BillingPanel />);
+		const ends = await screen.findByTestId("billing-period-row");
+		await waitFor(() => expect(ends.textContent).toMatch(/Then Acme Cloud moves to Hobby\.$/));
+		expect(first.container.querySelector(".vx-status--caution")).toHaveTextContent("Canceling");
+		first.unmount();
+
+		reads.summary.mockResolvedValue(summary({ status: "trialing", state: "trialing" }));
+		const second = renderWithReads(<BillingPanel />);
+		await screen.findByTestId("billing-period-row");
+		expect(second.container.querySelector(".vx-status--pending")).toHaveTextContent("Trialing");
+	});
+
+	it("the Seats row names who holds them, then how many more (Δ3)", async () => {
+		reads.summary.mockResolvedValue(
+			summary({ seats: 2, seatHolders: { names: ["Dana Okoye", "Rafael Costa"], total: 2 } }),
+		);
+		const first = renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(within(card).getByText("2: Dana Okoye and Rafael Costa. Viewers are free.")).toBeInTheDocument();
+		first.unmount();
+
+		reads.summary.mockResolvedValue(
+			summary({ seats: 7, seatHolders: { names: ["Dana Okoye", "Rafael Costa", "Mia Chen"], total: 7 } }),
+		);
+		renderWithReads(<BillingPanel />);
+		const card2 = await screen.findByTestId("billing-plan-card");
+		expect(
+			within(card2).getByText("7: Dana Okoye, Rafael Costa, Mia Chen and 4 more. Viewers are free."),
+		).toBeInTheDocument();
+	});
+
+	// Page look 31 Dec: "3: Dana Okoye and Rafael Costa" — the count was the subscription's billed
+	// quantity, the names the two holders. The count now comes from the holders' own set, and a
+	// billed quantity Stripe has not caught up with is said separately.
+	it("the Seats count is the holders' own; a different billed quantity is said, not mixed in", async () => {
+		reads.summary.mockResolvedValue(
+			summary({ seats: 3, seatHolders: { names: ["Dana Okoye", "Rafael Costa"], total: 2 } }),
+		);
+		renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(
+			within(card).getByText(
+				"2: Dana Okoye and Rafael Costa. Viewers are free. The subscription bills 3 seats until it is updated.",
+			),
+		).toBeInTheDocument();
+		expect(within(card).queryByText(/^3: /)).toBeNull();
+	});
+
+	it("a plan with no subscription behind it offers no Cancel plan (the seeded demo org)", async () => {
+		reads.summary.mockResolvedValue(summary({ plan: "pro", subscribed: false }));
+		renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		const period = within(card).getByTestId("billing-period-row");
+		expect(within(period).getByText("Ends")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Cancel plan" })).toBeNull();
+	});
+
+	it("a Pro trial with no card shows Payment methods with the date and one Add control (Δ5)", async () => {
+		reads.summary.mockResolvedValue(summary({ status: "trialing", state: "trialing", canManage: false }));
+		renderWithReads(<BillingPanel />);
+		expect(await screen.findByText("No card yet")).toBeInTheDocument();
+		expect(screen.getByText("Add one before 1 Jul 2026 to keep Pro.")).toBeInTheDocument();
+		expect(screen.getAllByRole("button", { name: "Add payment method" })).toHaveLength(1);
 	});
 
 	it("a billing admin's plan controls are live", async () => {
@@ -275,6 +445,41 @@ describe("BillingPanel", () => {
 		const link = within(notice).getByRole("link", { name: /update the payment method/i });
 		expect(link).toHaveAttribute("href", "#payment-methods");
 		expect(document.getElementById("payment-methods")).not.toBeNull();
+	});
+
+	// Page look 31 Dec (r3), mockup 15: the notice sits at the TOP of the page, above the plan card, in
+	// the problem tier (red); the card keeps its charge row, saying what failed and when Stripe retries.
+	it("past due: Payment failed is above the plan card, and the card says which charge failed", async () => {
+		reads.summary.mockResolvedValue(
+			summary({
+				status: "past_due",
+				state: "past_due",
+				seats: 2,
+				failedCharge: {
+					amount: money(3600, "eur"),
+					failedOn: "2028-04-01T10:00:00.000Z",
+					retryOn: "2028-04-04T10:00:00.000Z",
+				},
+			}),
+		);
+		renderWithReads(<BillingPanel />);
+		const notice = await screen.findByTestId("billing-past-due");
+		const card = screen.getByTestId("billing-plan-card");
+		// DOCUMENT_POSITION_FOLLOWING: the card comes after the notice.
+		expect(notice.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(within(card).getByText("Past due")).toBeInTheDocument();
+		const row = within(card).getByTestId("billing-failed-charge-row");
+		expect(within(row).getByText("Next charge")).toBeInTheDocument();
+		expect(within(row).getByText("€36.00 failed on 1 Apr 2028. Stripe tries again on 4 Apr 2028.")).toBeInTheDocument();
+		expect(within(card).queryByTestId("billing-period-row")).toBeNull();
+	});
+
+	// Mockups 05 (Hobby) and 15 (Pro, past due) draw no Enterprise upsell on Billing.
+	it("Hobby and Pro show no generic Enterprise upsell section", async () => {
+		reads.summary.mockResolvedValue(summary());
+		renderWithReads(<BillingPanel />);
+		await screen.findByTestId("billing-plan-card");
+		expect(screen.queryByText(/SSO, custom roles and a contract/)).toBeNull();
 	});
 
 	it("a past-due notice tells a viewer without the billing permission who can fix it", async () => {
@@ -328,28 +533,29 @@ describe("BillingPanel", () => {
 		reads.summary.mockResolvedValue(summary({ status: "past_due", state: "past_due" }));
 		const { container } = renderWithReads(<BillingPanel />);
 		await screen.findByTestId("billing-past-due");
-		const badge = container.querySelector(".vx-status--failed");
-		expect(badge).not.toBeNull();
-		expect(badge).toHaveTextContent("Past due");
+		// The Payment failed notice above the card carries its own aria-hidden `vx-status--failed`
+		// dot, so the badge is the one that is not aria-hidden — not merely the first match.
+		const badges = Array.from(container.querySelectorAll(".vx-status--failed:not([aria-hidden])"));
+		expect(badges).toHaveLength(1);
+		expect(badges[0]).toHaveTextContent("Past due");
 	});
 
 	// 2026-12-01: a Paddle Pro billed €15.00 net showed "$20.00/mo · $20.00/seat". The card renders
-	// the summary's Money as given — its currency, with the net-of-tax note.
-	it("a EUR subscription's card reads in euros, net of VAT", async () => {
+	// the summary's Money as given — its currency, with the net-of-tax note. The design's Δ4 would drop
+	// the consumer line here, but the Terms promise it next to each price
+	// (terms.consumer-vat-inclusive-price), so it stays until the Terms say otherwise.
+	it("a EUR subscription's card reads in euros, net of VAT, with the EU consumer price beside it", async () => {
 		reads.summary.mockResolvedValue(summary({ provider: "paddle", seats: 1, unitAmount: money(1500, "eur") }));
 		const { container } = renderWithReads(<BillingPanel />);
-		expect(await screen.findByText("excl. VAT")).toBeInTheDocument();
-		// Beside the net price, the price an EU consumer pays with Bulgarian VAT (explainer #15).
+		expect(await screen.findByText("1 seat × €15.00 · excl. VAT")).toBeInTheDocument();
 		expect(screen.getByText("€18.00 incl. 20% VAT for EU consumers")).toBeInTheDocument();
-		expect(container.textContent).toMatch(/€15\.00\/seat · 1 seat/);
-		expect(container.textContent).not.toMatch(/\$20\.00\/seat/);
+		expect(container.textContent).not.toMatch(/\$20\.00/);
 	});
 
 	it("a USD subscription's card reads in dollars, net of tax", async () => {
 		reads.summary.mockResolvedValue(summary({ seats: 1 }));
-		const { container } = renderWithReads(<BillingPanel />);
-		expect(await screen.findByText("excl. tax")).toBeInTheDocument();
-		expect(container.textContent).toMatch(/\$20\.00\/seat · 1 seat/);
+		renderWithReads(<BillingPanel />);
+		expect(await screen.findByText("1 seat × $20.00 · excl. tax")).toBeInTheDocument();
 	});
 
 	// CON-PB2, R6 F-38: "see the docs" with no link. Since #6939 the License page is that place.

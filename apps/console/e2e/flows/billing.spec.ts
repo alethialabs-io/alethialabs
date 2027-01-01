@@ -153,21 +153,11 @@ async function attachTestCard(
 }
 
 /**
- * The saved-card ROW for a given last four — the container that holds both the card's identity and
- * its row actions.
- *
- * Written as "the deepest `div` that contains BOTH the last four AND a Remove button" rather than
- * as a class selector: `payment-methods-card.tsx` splits each row into a left half (brand, last
- * four, badges) and a right half (the actions), so a locator anchored on the text alone lands in
- * the half that has no buttons in it. Every ancestor of the row satisfies both filters too, which
- * is what `.last()` is for — document order puts the innermost match last.
+ * The saved-card ROW for a given last four — the row that holds the card's identity, its label and
+ * its ⋯ menu (`data-testid="payment-method-row"`, payment-methods-card.tsx).
  */
 function cardRow(page: import("@playwright/test").Page, last4: string) {
-	return page
-		.locator("div")
-		.filter({ hasText: `•••• ${last4}` })
-		.filter({ has: page.getByRole("button", { name: "Remove", exact: true }) })
-		.last();
+	return page.getByTestId("payment-method-row").filter({ hasText: `•••• ${last4}` });
 }
 
 /**
@@ -340,26 +330,27 @@ test.describe("Billing settings — Pro trial (team)", () => {
 			timeout: 30_000,
 		});
 		// Trialing is already "live" → no upgrade affordance on the billing panel.
-		await expect(team.page.getByRole("button", { name: "Upgrade to Pro" })).toHaveCount(0);
+		await expect(team.page.getByRole("button", { name: /^(Upgrade to Pro|Start Pro)$/ })).toHaveCount(0);
 	});
 
 	test("plan card surfaces per-seat pricing (seats vs the $20 unit)", { tag: "@needs:stripe" }, async ({ team }) => {
 		await team.page.goto(billingPath(team.orgSlug));
 		await expect(team.page.getByRole("heading", { name: "Current plan" })).toBeVisible({ timeout: 30_000 });
-		// meta.perSeat → "$20/seat · 1 seat" line beneath the monthly total. The UNIT is
-		// Stripe-authoritative (summary.unitAmount is the subscription's real price, with its own
+		// meta.perSeat → "1 seat × $20.00 · excl. tax" beneath the monthly total (billing Δ3). The UNIT
+		// is Stripe-authoritative (summary.unitAmount is the subscription's real price, with its own
 		// currency), so this line existing at all means the trial's price came back from test-mode.
-		await expect(team.page.getByText(/\/seat ·/)).toBeVisible();
+		await expect(team.page.getByText(/^\d+ seats? × .+ · excl\. (VAT|tax)$/)).toBeVisible();
 	});
 
 	test("a trialing sub renews rather than cancels, with a dated period label", { tag: "@needs:stripe" }, async ({ team }) => {
 		await team.page.goto(billingPath(team.orgSlug));
 		await expect(team.page.getByText("Trialing")).toBeVisible({ timeout: 30_000 });
-		// `periodLabel` is "Renews <date>" for active/trialing and "Cancels <date>" only once the
-		// subscription is set to cancel — one label, never both, from `currentPeriodEnd`, which is
-		// populated from the live subscription.
-		await expect(team.page.getByText(/^Renews /)).toBeVisible();
-		await expect(team.page.getByText(/^Cancels /)).toHaveCount(0);
+		// The period row (billing Δ3) reads "Free until <date>" during the trial and "Ends <date>" only
+		// once the subscription is set to cancel — one row, never both, from `currentPeriodEnd`, which
+		// is populated from the live subscription.
+		const period = team.page.getByTestId("billing-period-row");
+		await expect(period).toContainText(/^Free until/);
+		await expect(period).not.toContainText(/^Ends/);
 	});
 
 	// #6133, design decision A: Usage owns all of AI (tier, meters, credits, spend limits). The plan
@@ -389,13 +380,20 @@ test.describe("Billing settings — Pro trial (team)", () => {
 		await expect(team.page.getByRole("button", { name: /add payment method/i })).toBeVisible();
 	});
 
+	// Billing Δ7: each charge is listed once. The Billing page keeps Plan history and the newest
+	// invoices; every charge (Transaction history) is the Invoices page's Payments tab.
 	test("plan history, transactions and invoices sections render for a customer", { tag: "@needs:stripe" }, async ({
 		team,
 	}) => {
 		await team.page.goto(billingPath(team.orgSlug));
 		await expect(team.page.getByRole("heading", { name: "Plan history" })).toBeVisible({ timeout: 30_000 });
-		await expect(team.page.getByRole("heading", { name: "Transaction history" })).toBeVisible();
 		await expect(team.page.getByRole("heading", { name: "Invoices" })).toBeVisible();
+		await expect(team.page.getByRole("heading", { name: "Transaction history" })).toHaveCount(0);
+		await team.page.getByRole("link", { name: /view all invoices/i }).click();
+		await team.page.getByRole("tab", { name: "Payments" }).click();
+		await expect(team.page).toHaveURL(/[?&]tab=payments/);
+		// The tab names the list, so the list is a region named "Transaction history", not a second heading.
+		await expect(team.page.getByRole("region", { name: "Transaction history" })).toBeVisible({ timeout: 30_000 });
 	});
 });
 
@@ -568,8 +566,10 @@ test.describe("Billing — Stripe test mode", () => {
 	test("the upgrade sheet mounts Stripe.js's own card fields, not a look-alike", { tag: "@needs:stripe" }, async ({
 		owner,
 	}) => {
-		await owner.page.goto(billingPath(owner.orgSlug));
-		await owner.page.getByRole("button", { name: "Upgrade to Pro" }).click();
+		// The in-app purchase sheet. Since billing Δ2 the Billing page's Start Pro opens the plan
+		// hand-off's modal instead, so the sheet is opened from the Usage page's upgrade CTA.
+		await owner.page.goto(usagePath(owner.orgSlug));
+		await owner.page.getByRole("button", { name: /Upgrade to Pro/ }).click();
 		await declareOrganizationPayer(owner.page);
 
 		const dialog = owner.page.getByRole("dialog", { name: "Upgrade to Pro" });
@@ -610,7 +610,7 @@ test.describe("Billing — Stripe test mode", () => {
 		// and not a local fixture the page could have drawn from anything else.
 		const row = cardRow(team.page, last4);
 		await expect(row).toBeVisible({ timeout: 30_000 });
-		await expect(row.getByText(brand, { exact: true })).toBeVisible();
+		await expect(row).toContainText(`${brand} •••• ${last4}`);
 	});
 });
 
@@ -639,9 +639,13 @@ test.describe("Billing — destructive controls ask first", () => {
 
 		// Nothing moved. A RELOAD is what makes this a measurement rather than a re-read of the
 		// same client state: `getBillingSummary` goes back to Stripe, and a subscription that had
-		// been cancelled would come back as "Canceling" with a "Cancels <date>" label.
+		// been cancelled would come back as "Canceling" with an "Ends <date>" period row (billing Δ3;
+		// it read "Cancels <date>" before). The team persona is trialing, so a renewing trial reads
+		// "Free until <date>".
 		await team.page.reload();
-		await expect(team.page.getByText(/^Renews /)).toBeVisible({ timeout: 30_000 });
+		const period = team.page.getByTestId("billing-period-row");
+		await expect(period).toContainText(/^Free until/, { timeout: 30_000 });
+		await expect(period).not.toContainText(/^Ends/);
 		await expect(team.page.getByRole("button", { name: "Cancel plan" })).toBeVisible();
 	});
 
@@ -655,10 +659,10 @@ test.describe("Billing — destructive controls ask first", () => {
 		await team.page.goto(billingPath(team.orgSlug));
 		const row = cardRow(team.page, last4);
 		await expect(row).toBeVisible({ timeout: 30_000 });
-		// `RowAction destructive` is labelled "Remove"; "Remove card" is the DIALOG's action. The
-		// registry records the second as `confirm_action`, and reading it as the trigger is how an
-		// entry ends up matching no control the page has ever had.
-		await row.getByRole("button", { name: "Remove", exact: true }).click();
+		// The row's ⋯ menu (org-settings design 2026-12-31), then its "Remove card" item; the DIALOG's
+		// confirm button carries the same words, which the registry records as `confirm_action`.
+		await row.getByRole("button", { name: /^Card actions: / }).click();
+		await team.page.getByRole("menuitem", { name: "Remove card" }).click();
 
 		const dialog = team.page.locator('[data-slot="alert-dialog-content"]');
 		await expect(dialog).toBeVisible({ timeout: 10_000 });
@@ -693,8 +697,8 @@ test.describe("Billing — mirrored invoices (team)", () => {
 
 		await team.page.goto(billingPath(team.orgSlug));
 		await expect(team.page.getByText(number)).toBeVisible({ timeout: 30_000 });
-		// The "View all invoices →" link renders only when the section has rows, so it is a second
-		// consequence of the seed rather than a restatement of the first.
+		// The "View all invoices →" link is always there since billing Δ7 (it is also the way to every
+		// payment), so the seeded row above is this test's measurement.
 		await expect(team.page.getByRole("link", { name: /view all invoices/i })).toBeVisible();
 	});
 
@@ -767,15 +771,26 @@ test.describe("Billing settings — Hobby → Pro upgrade (owner)", () => {
 		// the free baseline shows a name, a tagline and one CTA. The old assertion here looked for
 		// the "No subscription" badge, which this branch has never rendered.
 		await expect(owner.page.getByText("Hobby", { exact: true }).first()).toBeVisible();
-		await expect(owner.page.getByRole("button", { name: "Upgrade to Pro" })).toBeVisible();
+		// "Start Pro" (billing Δ2): the release gate's test-mode waiver puts Pro on sale here. It opens the
+		// plan hand-off's own "Start Pro" modal over this page (`?start=pro`).
+		const startPro = owner.page.getByRole("link", { name: "Start Pro" });
+		await expect(startPro).toBeVisible();
+		await startPro.click();
+		await expect(owner.page).toHaveURL(/[?&]start=pro/);
+		const dialog = owner.page.getByRole("dialog", { name: "Start Pro" });
+		await expect(dialog).toBeVisible({ timeout: 30_000 });
+		// On Billing the organization is known (mockup 06): no chooser listing the person's organizations.
+		await expect(dialog.getByText("Which organization")).toHaveCount(0);
 		await expect(owner.page.getByRole("button", { name: "Cancel plan" })).toHaveCount(0);
 	});
 
 	test("Upgrade to Pro opens the shared upgrade sheet with the checkout form", { tag: "@needs:stripe" }, async ({
 		owner,
 	}) => {
-		await owner.page.goto(billingPath(owner.orgSlug));
-		await owner.page.getByRole("button", { name: "Upgrade to Pro" }).click();
+		// The in-app purchase sheet. Since billing Δ2 the Billing page's Start Pro opens the plan
+		// hand-off's modal instead, so the sheet is opened from the Usage page's upgrade CTA.
+		await owner.page.goto(usagePath(owner.orgSlug));
+		await owner.page.getByRole("button", { name: /Upgrade to Pro/ }).click();
 
 		// The sheet names itself twice: an sr-only `SheetTitle` (the dialog's accessible name) and
 		// `PurchaseLayout`'s visible <h1>, a recorded decision in shared-surface-allowlist.yaml
@@ -795,8 +810,10 @@ test.describe("Billing settings — Hobby → Pro upgrade (owner)", () => {
 	test("the upgrade sheet's order summary reflects the Pro total (no charge)", { tag: "@needs:stripe" }, async ({
 		owner,
 	}) => {
-		await owner.page.goto(billingPath(owner.orgSlug));
-		await owner.page.getByRole("button", { name: "Upgrade to Pro" }).click();
+		// The in-app purchase sheet. Since billing Δ2 the Billing page's Start Pro opens the plan
+		// hand-off's modal instead, so the sheet is opened from the Usage page's upgrade CTA.
+		await owner.page.goto(usagePath(owner.orgSlug));
+		await owner.page.getByRole("button", { name: /Upgrade to Pro/ }).click();
 
 		await declareOrganizationPayer(owner.page);
 
@@ -823,8 +840,10 @@ test.describe("Billing settings — Hobby → Pro upgrade (owner)", () => {
 	test("the purchase sheet presents the plan's inclusions", { tag: "@needs:stripe" }, async ({
 		owner,
 	}) => {
-		await owner.page.goto(billingPath(owner.orgSlug));
-		await owner.page.getByRole("button", { name: "Upgrade to Pro" }).click();
+		// The in-app purchase sheet. Since billing Δ2 the Billing page's Start Pro opens the plan
+		// hand-off's modal instead, so the sheet is opened from the Usage page's upgrade CTA.
+		await owner.page.goto(usagePath(owner.orgSlug));
+		await owner.page.getByRole("button", { name: /Upgrade to Pro/ }).click();
 
 		const dialog = owner.page.getByRole("dialog");
 		await expect(dialog.getByText("What's included")).toBeVisible({ timeout: 30_000 });
@@ -837,8 +856,10 @@ test.describe("Billing settings — Hobby → Pro upgrade (owner)", () => {
 	test("the purchase sheet prices a German organization in euros, with no currency choice", { tag: "@needs:stripe" }, async ({
 		owner,
 	}) => {
-		await owner.page.goto(billingPath(owner.orgSlug));
-		await owner.page.getByRole("button", { name: "Upgrade to Pro" }).click();
+		// The in-app purchase sheet. Since billing Δ2 the Billing page's Start Pro opens the plan
+		// hand-off's modal instead, so the sheet is opened from the Usage page's upgrade CTA.
+		await owner.page.goto(usagePath(owner.orgSlug));
+		await owner.page.getByRole("button", { name: /Upgrade to Pro/ }).click();
 		await declareOrganizationPayer(owner.page);
 
 		const dialog = owner.page.getByRole("dialog", { name: "Upgrade to Pro" });
@@ -850,8 +871,10 @@ test.describe("Billing settings — Hobby → Pro upgrade (owner)", () => {
 	test("the upgrade sheet can be dismissed via its Close control", { tag: "@needs:stripe" }, async ({
 		owner,
 	}) => {
-		await owner.page.goto(billingPath(owner.orgSlug));
-		await owner.page.getByRole("button", { name: "Upgrade to Pro" }).click();
+		// The in-app purchase sheet. Since billing Δ2 the Billing page's Start Pro opens the plan
+		// hand-off's modal instead, so the sheet is opened from the Usage page's upgrade CTA.
+		await owner.page.goto(usagePath(owner.orgSlug));
+		await owner.page.getByRole("button", { name: /Upgrade to Pro/ }).click();
 
 		const dialog = owner.page.getByRole("dialog", { name: "Upgrade to Pro" });
 		// Level 1: the visible `PurchaseLayout` heading, not the sr-only `SheetTitle` of the same name.
