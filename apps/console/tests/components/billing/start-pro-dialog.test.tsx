@@ -57,6 +57,7 @@ function org(slug: string, blocked: StartProOrg["blocked"] = null, extra: Partia
 		priceCents: 1800,
 		consumerPrice: false,
 		priceQuote: "price_pro_now+price_meter_now",
+		seats: 1,
 		payer: null,
 		...extra,
 	};
@@ -115,7 +116,7 @@ describe("StartProDialog — the choice", () => {
 		expect(screen.getByText(/30 days free, no card/)).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: "Pay now" }));
-		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: "price_pro_now+price_meter_now" });
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: "price_pro_now+price_meter_now", seats: 1 });
 	});
 
 	it("Not now closes the modal", async () => {
@@ -137,7 +138,7 @@ describe("StartProDialog — what the purchase answered", () => {
 
 		await user.click(screen.getByRole("button", { name: "Continue to checkout" }));
 		expect(await screen.findByRole("alert")).toHaveTextContent("Pro isn't on sale in Germany yet.");
-		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: "price_pro_now+price_meter_now" });
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: "price_pro_now+price_meter_now", seats: 1 });
 	});
 
 	it("asks for the payer facts when they are missing", async () => {
@@ -199,7 +200,7 @@ describe("StartProDialog — a first-time buyer declares the payer", () => {
 			.mockResolvedValueOnce({ ok: true, data: { kind: "needs-address" } });
 		declareStartProPayer.mockResolvedValue({
 			ok: true,
-			data: { kind: "declared", price: { currency: "eur", priceCents: 1800, consumerPrice: true, priceQuote: "price_pro_now+price_meter_now" } },
+			data: { kind: "declared", price: { currency: "eur", priceCents: 1800, consumerPrice: true, priceQuote: "price_pro_now+price_meter_now", seats: 1 } },
 		});
 		const user = userEvent.setup();
 		renderIt([org("acme")]);
@@ -221,7 +222,7 @@ describe("StartProDialog — a first-time buyer declares the payer", () => {
 			data: {
 				kind: "price-changed",
 				message: "The price changed.",
-				price: { currency: "usd", priceCents: 2500, consumerPrice: false, priceQuote: "price_pro_v2+price_meter_v2" },
+				price: { currency: "usd", priceCents: 2500, consumerPrice: false, priceQuote: "price_pro_v2+price_meter_v2", seats: 1 },
 			},
 		});
 		startProFor.mockReturnValueOnce(new Promise(() => undefined));
@@ -238,6 +239,7 @@ describe("StartProDialog — a first-time buyer declares the payer", () => {
 			orgId: "id-acme",
 			via: "checkout",
 			priceQuote: "price_pro_v2+price_meter_v2",
+			seats: 1,
 		});
 	});
 
@@ -247,7 +249,7 @@ describe("StartProDialog — a first-time buyer declares the payer", () => {
 		startProFor.mockReturnValueOnce(new Promise(() => undefined));
 		declareStartProPayer.mockResolvedValue({
 			ok: true,
-			data: { kind: "declared", price: { currency: "eur", priceCents: 1800, consumerPrice: true, priceQuote: "price_pro_now+price_meter_now" } },
+			data: { kind: "declared", price: { currency: "eur", priceCents: 1800, consumerPrice: true, priceQuote: "price_pro_now+price_meter_now", seats: 1 } },
 		});
 		const user = userEvent.setup();
 		renderIt([org("acme", null, { currency: "usd", priceCents: 2000 })]);
@@ -287,14 +289,20 @@ describe("StartProDialog — on Billing, where the organization is known", () =>
 		trialDays: number | null = 30,
 		cardCheckoutRefusal: string | null = null,
 	) {
-		const view: StartProView = { orgs, includedMinutes: 500, trialDays, cardCheckoutRefusal };
+		// Two paid seats today: the server's order (`StartProOrg.seats`), which Pay now quotes.
+		const view: StartProView = {
+			orgs: orgs.map((o) => ({ ...o, seats: 2 })),
+			includedMinutes: 500,
+			trialDays,
+			cardCheckoutRefusal,
+		};
 		return render(
 			<StartProDialog
 				view={view}
 				orgSlug="acme"
 				shownCurrency={null}
 				closeHref="/acme/~/settings/billing"
-				knownOrg={{ seats: 2 }}
+				knownOrg
 			/>,
 		);
 	}
@@ -343,7 +351,32 @@ describe("StartProDialog — on Billing, where the organization is known", () =>
 		renderKnown([org("acme")]);
 		await user.click(screen.getByRole("radio", { name: /Pay now/ }));
 		await user.click(screen.getByRole("button", { name: "Continue to checkout" }));
-		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: "price_pro_now+price_meter_now" });
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: "price_pro_now+price_meter_now", seats: 2 });
+	});
+
+	// Page look r5 §6: Pay now quoted "2 seats, $40.00" and the checkout sold one seat on a trial. The
+	// quote and the purchase now read one order, and the order stays in view through the payer step.
+	it("Pay now in dollars: quotes the order it sends, and keeps it on screen at the payer step", async () => {
+		startProFor.mockResolvedValue({ ok: true, data: { kind: "needs-payer", message: "Tell us who is buying." } });
+		const user = userEvent.setup();
+		renderKnown([org("acme", null, { currency: "usd", priceCents: 2000 })]);
+		await user.click(screen.getByRole("radio", { name: /Pay now/ }));
+		expect(screen.getByRole("radio", { name: /Pay now/ })).toHaveTextContent(
+			"2 seats, $40.00 a month excl. VAT. Checkout opens next.",
+		);
+		await user.click(screen.getByRole("button", { name: "Continue to checkout" }));
+		expect(startProFor).toHaveBeenCalledWith(expect.objectContaining({ via: "checkout", seats: 2 }));
+		expect(await screen.findByTestId("start-pro-pay-order")).toHaveTextContent(
+			"2 seats, $40.00 a month excl. VAT. Checkout opens next.",
+		);
+	});
+
+	it("the trial sends no seat count: it bills nothing", async () => {
+		startProFor.mockReturnValue(new Promise(() => undefined));
+		const user = userEvent.setup();
+		renderKnown([org("acme")]);
+		await user.click(screen.getByRole("button", { name: "Start 30 days free" }));
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "trial", priceQuote: "price_pro_now+price_meter_now" });
 	});
 
 	it("an account past its trial sees the pay sentence alone and Continue to checkout", () => {

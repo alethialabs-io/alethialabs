@@ -196,6 +196,7 @@
 	"renewalRaced": "Someone renewed this exception at the same time. Open it again to see theirs.",
 	"startProNotMember": "You're not a member of that organization.",
 	"startProWrongOrg": "Open the organization you chose, then start Pro again.",
+	"startProSeatsChanged": "The number of seats changed since this was shown. Nothing was charged. Check the new total, then continue.",
 	"trialAlreadyUsed": "Your account has already used its free Pro trial.",
 	"createOrgBeforeTrial": "Create an organization before starting a trial.",
 	"vatNumberNotListed": "The EU VAT register (VIES) does not list that VAT number. Check it, or answer that the organization has no VAT number only if that is true.",

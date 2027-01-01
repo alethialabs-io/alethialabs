@@ -27,7 +27,7 @@ import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 
 /** An organization the person can buy for. */
 function org(slug: string, blocked: StartProOrg["blocked"] = null): StartProOrg {
-	return { id: `id-${slug}`, slug, name: slug, blocked, currency: "eur", priceCents: 1800, consumerPrice: false, priceQuote: null, payer: null };
+	return { id: `id-${slug}`, slug, name: slug, blocked, currency: "eur", priceCents: 1800, consumerPrice: false, priceQuote: null, seats: 1, payer: null };
 }
 
 /** The modal's view, with no trial left on the account unless asked. */
