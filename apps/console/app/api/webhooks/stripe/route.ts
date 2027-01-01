@@ -12,8 +12,9 @@
 // already-`done` event is acknowledged (200) without re-running, so no double-sends.
 //
 // The org an event belongs to is carried as subscription.metadata.organization_id
-// (set by the checkout server action). Events without it are ignored (logged), so a
-// stray Stripe object can never mutate the wrong tenant.
+// (set by the checkout server action). Events without it are ignored (logged). An event that
+// names an org is acted on only for that org's own stored Stripe customer
+// (lib/billing/customer-binding.ts); any other is acknowledged, recorded and not applied.
 //
 // Payment holds (ADR 0002 §5.3): the handler only reads holds and nudges them (a hint write). When it
 // nudged any, the in-process sweeper is woken AFTER the response has been sent (`after`), never awaited,

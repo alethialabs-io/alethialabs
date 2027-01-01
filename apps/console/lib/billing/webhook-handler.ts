@@ -65,6 +65,13 @@ import {
 	liveCheckoutCountryDeps,
 	refuseMismatchedCheckout,
 } from "@/lib/billing/checkout-country";
+import {
+	bindEventToOrg,
+	type CustomerBindingPort,
+	isBound,
+	liveCustomerBinding,
+	recordNotApplied,
+} from "@/lib/billing/customer-binding";
 import { attemptBackupPayment } from "@/lib/billing/payment-methods";
 import { HOLD_REFUND_METADATA_KEY } from "@/lib/billing/payment-holds/observe";
 import { nudgeHold } from "@/lib/billing/payment-holds/store";
@@ -107,6 +114,11 @@ export interface HandleEventOptions {
 	setupHint?: (subscriptionId: string) => void;
 	/** The checkout-country check's reads and writes; the live ones unless a test injects them. */
 	checkoutCountry?: CheckoutCountryDeps;
+	/**
+	 * The reads that bind an event to the org it names through the org's own stored customer
+	 * (lib/billing/customer-binding.ts); the live ones unless a test injects its own.
+	 */
+	customers?: CustomerBindingPort;
 }
 
 /** What a dispatch did that its caller acts on after responding. */
@@ -243,6 +255,12 @@ async function isAlethiaCancel(sub: Stripe.Subscription, holds: WebhookHoldPort)
 	return holds.holdNamesSubscription(stamp.slice(CHECKOUT_CLOSED_STAMP_PREFIX.length), sub.id);
 }
 
+/** The id of the customer an invoice or checkout session belongs to, or null. */
+function customerRefId(ref: string | { id: string } | null | undefined): string | null {
+	if (!ref) return null;
+	return typeof ref === "string" ? ref : ref.id;
+}
+
 /** The default payment method id on an invoice (the card that was charged), or null. */
 function paymentMethodIdOf(invoice: Stripe.Invoice): string | null {
 	const ref = invoice.default_payment_method;
@@ -310,7 +328,39 @@ export async function handleStripeEvent(
 	opts: HandleEventOptions = {},
 ): Promise<HandleEventResult> {
 	const holds = opts.holds ?? liveWebhookHolds;
+	const customers = opts.customers ?? liveCustomerBinding;
 	let nudged = 0;
+	// THE ORG BINDING (lib/billing/customer-binding.ts). Every branch below that acts for the org an
+	// object's metadata names asks this first, before any write, email, revenue event or payment: the
+	// event acts on the org only when its customer is the org's own stored one (or the server's own
+	// create-a-team record links it for the first time). Otherwise nothing is done for the org, the
+	// refusal is recorded, and the event is still acknowledged like any other it does not apply.
+	const actsFor = async (
+		orgId: string,
+		customerId: string | null,
+		subscriptionId: string | null,
+		objectId: string,
+	): Promise<boolean> => {
+		const binding = await bindEventToOrg(customers, { orgId, customerId, subscriptionId });
+		if (isBound(binding)) return true;
+		await recordNotApplied({
+			eventId: event.id,
+			eventType: event.type,
+			livemode: event.livemode === true,
+			orgId,
+			customerId,
+			objectId,
+			binding,
+		});
+		return false;
+	};
+	// A subscription naming no org is not bound here: every write for it is already ignored by the sync,
+	// which resolves no org for it (lib/billing/sync.ts), so its handling is unchanged.
+	const actsForSubscription = async (sub: Stripe.Subscription): Promise<boolean> => {
+		const orgId = sub.metadata?.organization_id;
+		if (!orgId) return true;
+		return actsFor(orgId, customerIdOf(sub), sub.id, sub.id);
+	};
 	// The hint write (§5.3 (3)): logged, never thrown — no event is ever failed because of a hold.
 	const nudge = async (fn: () => Promise<number>): Promise<void> => {
 		try {
@@ -393,21 +443,24 @@ export async function handleStripeEvent(
 
 	switch (event.type) {
 		case "customer.subscription.created":
-		case "customer.subscription.updated":
+		case "customer.subscription.updated": {
 			// Synced from a FRESH retrieve, not the event's snapshot. The row guard can only refuse a
 			// stale snapshot of the subscription it already names; a redelivered `active` snapshot of a
 			// DIFFERENT, since-cancelled subscription would otherwise claim a row holding nothing live,
 			// and stick — every later event for the org's real subscription is then refused. Retrieved,
 			// a dead subscription reads `canceled` and claims nothing (#5518 review).
-			await syncFresh(await getStripe().subscriptions.retrieve(event.data.object.id));
+			const fresh = await getStripe().subscriptions.retrieve(event.data.object.id);
+			if (await actsForSubscription(fresh)) await syncFresh(fresh);
 			if (event.type === "customer.subscription.updated") {
 				const snapshot = event.data.object;
 				await nudge(() => holds.nudgeSubscription(snapshot.id, customerIdOf(snapshot)));
 			}
 			break;
+		}
 		case "customer.subscription.deleted": {
 			const sub = event.data.object;
 			await nudge(() => holds.nudgeSubscription(sub.id, customerIdOf(sub)));
+			if (!(await actsForSubscription(sub))) break;
 			// A deletion the row refused is a subscription the org is NOT on (an `incomplete` attempt
 			// the purchase sweep cancelled, or a second subscription beside the live one). Telling the
 			// customer "your subscription was canceled" then would be false, so only the applied
@@ -423,6 +476,7 @@ export async function handleStripeEvent(
 			break;
 		}
 		case "customer.subscription.trial_will_end":
+			if (!(await actsForSubscription(event.data.object))) break;
 			await safeEmail("trial will end", () =>
 				sendTrialEndingEmail(event.data.object),
 			);
@@ -434,13 +488,20 @@ export async function handleStripeEvent(
 			const session = event.data.object;
 			if (typeof session.subscription === "string") {
 				const orgId = session.metadata?.organization_id;
+				// Bound before the country check, which may cancel the subscription.
+				if (orgId && !(await actsFor(orgId, customerRefId(session.customer), session.subscription, session.id))) {
+					break;
+				}
 				const refused =
 					Boolean(orgId) &&
 					(await refuseMismatchedCheckout(
 						{ session, orgId: orgId ?? "", subscriptionId: session.subscription },
 						opts.checkoutCountry ?? liveCheckoutCountryDeps(getStripe()),
 					));
-				if (!refused) await syncFresh(await getStripe().subscriptions.retrieve(session.subscription));
+				if (!refused) {
+					const started = await getStripe().subscriptions.retrieve(session.subscription);
+					if (await actsForSubscription(started)) await syncFresh(started);
+				}
 			}
 			break;
 		}
@@ -453,6 +514,7 @@ export async function handleStripeEvent(
 				const userId = invoice.metadata.user_id;
 				const credits = Number(invoice.metadata.credits ?? 0);
 				if (orgId && userId && credits > 0) {
+					if (!(await actsFor(orgId, customerRefId(invoice.customer), null, invoice.id))) break;
 					await grantAiCredits({ orgId, userId, credits, stripeRef: invoice.id });
 					await safeMirror(invoice, orgId);
 					await safeEmail("credit pack receipt", () =>
@@ -463,7 +525,7 @@ export async function handleStripeEvent(
 			}
 			// Subscription renewal / first payment: re-sync (status active) + receipt w/ PDF.
 			const sub = await subForInvoice(invoice);
-			if (sub) {
+			if (sub && (await actsForSubscription(sub))) {
 				// A held invoice paid on a subscription that reads ended landed after our cancel, and its
 				// hold refunds it (T5): the refund is what the customer is told about, so no receipt and no
 				// revenue event. Every other invoice keeps its receipt whatever the status (§5.3 (2)).
@@ -494,7 +556,7 @@ export async function handleStripeEvent(
 			// only if no backup pays do we email the "update your card" prompt.
 			const invoice = event.data.object;
 			const sub = await subForInvoice(invoice);
-			if (sub) {
+			if (sub && (await actsForSubscription(sub))) {
 				// Read BEFORE any write (§5.3 (1)). A held invoice is one a hold is closing or has closed, so
 				// paying it with a backup card is us charging a checkout we are cancelling. A create-a-team
 				// subscription that is not live is either ended (we or Stripe cancelled it; its invoice may

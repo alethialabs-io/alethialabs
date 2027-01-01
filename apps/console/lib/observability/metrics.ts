@@ -65,6 +65,11 @@ function buildInstruments() {
 			description: "Provisioning jobs reaching a terminal status",
 			unit: "{job}",
 		}),
+		/** Billing provider events acknowledged but not applied, per provider + reason + livemode. */
+		billingEventsNotApplied: meter.createCounter("alethia.billing.events_not_applied", {
+			description: "Billing provider events acknowledged but not applied to an organization",
+			unit: "{event}",
+		}),
 	};
 }
 
@@ -128,6 +133,18 @@ export function recordClaimLatency(
 ): void {
 	if (!(seconds >= 0)) return; // guard against clock skew / bad timestamps
 	inst().claimLatency.record(seconds, { provider: providerLabel(provider) });
+}
+
+/**
+ * Counts a billing provider event that was acknowledged and not applied. `reason` is a fixed,
+ * low-cardinality word (e.g. `other_customer`, `no_link`); never an org or customer id.
+ */
+export function recordBillingEventNotApplied(args: { provider: string; reason: string; livemode: boolean }): void {
+	inst().billingEventsNotApplied.add(1, {
+		provider: providerLabel(args.provider),
+		reason: args.reason,
+		livemode: args.livemode,
+	});
 }
 
 /**

@@ -75,7 +75,7 @@ import { alertPaymentNeedsSupport } from "@/lib/billing/payment-alert";
 import { LINK_REFUSED_NOTE } from "@/lib/billing/payment-holds/machine";
 import type { withPurchaseLock } from "@/lib/billing/purchase-lock";
 import { getPurchaseStripe } from "@/lib/billing/stripe";
-import { isOrgPlanSubscription } from "@/lib/billing/sync";
+import { isOrgPlanSubscription, type SyncOptions } from "@/lib/billing/sync";
 import { getServiceDb } from "@/lib/db";
 import { log as logger } from "@/lib/observability/log";
 import type { BillingStatus } from "@/lib/db/schema/enums";
@@ -1318,7 +1318,7 @@ function movedDepsOf(c: MovedCase) {
 	}
 	const lock: { withPurchaseLock: typeof withPurchaseLock } = { withPurchaseLock: locked };
 	const sync = {
-		syncSubscriptionToBilling: vi.fn(async (_sub: Stripe.Subscription): Promise<"applied"> => {
+		syncSubscriptionToBilling: vi.fn(async (_sub: Stripe.Subscription, _opts?: SyncOptions): Promise<"applied"> => {
 			order.push("sync");
 			return "applied";
 		}),
@@ -1622,7 +1622,8 @@ describe("release --moved-to: sync once, the pre-sync row, N1 and N2 (C100)", ()
 		expect(out.result).toMatchObject({ kind: "released" });
 		expect(out.sync.syncSubscriptionToBilling).toHaveBeenCalledTimes(1);
 		expect(out.sync.syncSubscriptionToBilling.mock.calls[0]?.[0]).toBe(c.world.x);
-		expect(out.sync.syncSubscriptionToBilling.mock.calls[0]).toHaveLength(1);
+		// No event time: the operator's one sync may replace T's stored customer, and nothing else.
+		expect(out.sync.syncSubscriptionToBilling.mock.calls[0]?.[1]).toEqual({ replaceCustomer: true });
 		expect(order.indexOf("lease:renew")).toBeLessThan(order.indexOf("sync"));
 		expectLockAround();
 	});
