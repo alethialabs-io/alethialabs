@@ -22,6 +22,12 @@ import { BellPanel } from "@/components/notifications/bell-panel";
 const PANEL_INSET = 8;
 
 /**
+ * How far above the bell the panel ends, in px. The bell sits 4 px below the profile bar's top
+ * border, and the design leaves 7 px between that border and the panel: 4 + 7.
+ */
+const PANEL_GAP = 11;
+
+/**
  * Notifications bell + popover for the sidebar profile bar. Composes four live feeds — jobs
  * (`useJobNotifications`), support cases (`useSupportNotifications`), open alerts
  * (`useAlertNotifications`) and approvals (`useApprovalNotifications`) — into the bell's model
@@ -92,6 +98,7 @@ export function NotificationsPopover() {
 				align="start"
 				alignOffset={alignOffset}
 				side="top"
+				sideOffset={PANEL_GAP}
 			>
 				<BellPanel
 					model={model}

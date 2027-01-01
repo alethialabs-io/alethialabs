@@ -70,6 +70,12 @@ export interface BellModel {
 	waitingMore: boolean;
 	recent: RecentItem[];
 	trouble: Record<BellGroupId, GroupTrouble>;
+	/**
+	 * A group whose own read is still out, once the panel is past its first skeleton: the group draws
+	 * its heading and a skeleton row until that read answers, so a read that is late never reads as
+	 * "nothing waiting on you".
+	 */
+	loading: Record<BellGroupId, boolean>;
 	/** No source has answered with a row yet and one is still reading: the skeleton, nothing else. */
 	pending: boolean;
 	/** Every source that could answer did, none has a row, and none failed: "Nothing new". */
@@ -87,7 +93,7 @@ export function groupShows(model: BellModel, group: BellGroupId): boolean {
 	const rows =
 		group === "alerts" ? model.alerts.length : group === "waiting" ? model.waiting.length : model.recent.length;
 	const t = model.trouble[group];
-	return rows > 0 || t.failed.length > 0 || t.refused.length > 0;
+	return rows > 0 || model.loading[group] || t.failed.length > 0 || t.refused.length > 0;
 }
 
 /** Milliseconds of an ISO instant, or 0 when it is not one (it then sorts last). */
@@ -134,7 +140,9 @@ export function buildBell(input: BellInputs): BellModel {
 		waiting: { failed: [], refused: [] },
 		recent: { failed: [], refused: [] },
 	};
+	const loading: Record<BellGroupId, boolean> = { alerts: false, waiting: false, recent: false };
 	for (const s of sources) {
+		if (s.feed.status === "pending") loading[GROUP_OF_SOURCE[s.id]] = true;
 		if (s.feed.status === "error") trouble[GROUP_OF_SOURCE[s.id]].failed.push(s);
 		if (s.feed.status === "forbidden") trouble[GROUP_OF_SOURCE[s.id]].refused.push(s.id);
 	}
@@ -151,6 +159,7 @@ export function buildBell(input: BellInputs): BellModel {
 		waitingMore: input.approvals.waitingMore,
 		recent,
 		trouble,
+		loading,
 		pending: rowCount === 0 && anyPending,
 		empty: rowCount === 0 && anyReady && !anyPending && !anyFailed,
 		unreadCount: input.jobs.unreadCount + input.support.unreadCount + input.approvals.unreadCount,

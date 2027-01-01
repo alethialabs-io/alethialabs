@@ -162,3 +162,17 @@ describe("each row's one status mark (Δ3)", () => {
 		expect(decidedTier("approved")).toBe("active");
 	});
 });
+
+describe("buildBell — a read still out", () => {
+	it("marks the group of each pending source as loading, and that group draws", () => {
+		const input = quiet();
+		input.alerts.feed = feed("pending");
+		input.approvals.feed = feed("pending");
+		const m = buildBell(input);
+		expect(m.loading).toEqual({ alerts: true, waiting: true, recent: false });
+		expect(groupShows(m, "alerts")).toBe(true);
+		expect(groupShows(m, "waiting")).toBe(true);
+		expect(groupShows(m, "recent")).toBe(false);
+		expect(m.empty).toBe(false);
+	});
+});

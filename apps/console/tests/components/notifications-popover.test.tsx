@@ -81,8 +81,7 @@ const EMPTY_APPROVALS = {
 };
 
 /** The bell under a fresh query cache, as the shell mounts it. */
-function renderBell() {
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderBell(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
 	return render(
 		<QueryClientProvider client={client}>
 			<NotificationsPopover />
@@ -429,6 +428,67 @@ describe("NotificationsPopover — your jobs only, finished only", () => {
 
 // Pending, empty, error and forbidden are four different renders (#6114): a failed or refused read is
 // never "Nothing new".
+describe("NotificationsPopover — a read that is still out (looker round 4)", () => {
+	it("while the alerts and approvals reads are held, their groups show a heading and a skeleton, never an all-clear; released, the rows replace them", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "FAILED" })] });
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, feed: { status: "pending", retry: vi.fn() } });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, feed: { status: "pending", retry: vi.fn() } });
+		const view = renderBell();
+		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+		expect(groupOrder()).toEqual(["alerts", "waiting", "recent"]);
+		for (const name of ["Open alerts", "Waiting on you"]) {
+			const region = screen.getByRole("region", { name });
+			expect(within(region).getByRole("status", { name: "Loading notifications" })).toBeInTheDocument();
+			expect(within(region).queryByRole("link")).not.toBeInTheDocument();
+		}
+		// Recent answered: its row is listed, with no skeleton of its own.
+		const recent = screen.getByRole("region", { name: "Recent" });
+		expect(within(recent).getByRole("link", { name: /Deploy failed/ })).toBeInTheDocument();
+		expect(within(recent).queryByRole("status")).not.toBeInTheDocument();
+		expect(screen.queryByText("Nothing new")).not.toBeInTheDocument();
+
+		// The two reads answer.
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 1 });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, notifications: [approvalEntry()], unreadCount: 1 });
+		view.rerender(
+			<QueryClientProvider client={new QueryClient()}>
+				<NotificationsPopover />
+			</QueryClientProvider>,
+		);
+		await waitFor(() => expect(screen.queryByRole("status", { name: "Loading notifications" })).not.toBeInTheDocument());
+		expect(within(screen.getByRole("region", { name: "Open alerts" })).getAllByRole("link").length).toBeGreaterThan(0);
+		expect(within(screen.getByRole("region", { name: "Waiting on you" })).getByRole("link", { name: /^Destroy shop \/ staging/ })).toBeInTheDocument();
+	});
+
+	it("a held read that then fails shows its refusal in its own section, not a skeleton", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "FAILED" })] });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, feed: { status: "error", retry: vi.fn() } });
+		await open();
+		const waiting = screen.getByRole("region", { name: "Waiting on you" });
+		expect(within(waiting).getByRole("alert")).toHaveTextContent("Your approvals didn't load.");
+		expect(within(waiting).queryByRole("status")).not.toBeInTheDocument();
+	});
+});
+
+describe("NotificationsPopover — Mark all read seen from a second tab", () => {
+	it("after another tab marks everything read, this tab's rows read as read once its mark is read again", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "FAILED", completed_at: new Date(Date.now() - 60_000) })] });
+		const tabA = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const tabB = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const a = renderBell(tabA);
+		const b = renderBell(tabB);
+		const bellOf = (root: HTMLElement) => within(root).getByRole("button", { name: /^Notifications/ });
+		await waitFor(() => expect(bellOf(b.container)).toHaveAccessibleName("Notifications, 1 unread"));
+		await userEvent.click(bellOf(a.container));
+		await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+		await waitFor(() => expect(markAllNotificationsRead).toHaveBeenCalledTimes(1));
+		// Tab B still holds the old mark until it reads it again (focus, or any refetch of the key).
+		expect(bellOf(b.container)).toHaveAccessibleName("Notifications, 1 unread");
+		await tabB.invalidateQueries();
+		await waitFor(() => expect(bellOf(b.container)).toHaveAccessibleName("Notifications"));
+	});
+});
+
 describe("NotificationsPopover — loading, failed, refused", () => {
 	it("an unanswered feed renders the skeleton and no footer, never the empty state", async () => {
 		useRecentJobsQuery.mockReturnValue({ data: undefined, isError: false });

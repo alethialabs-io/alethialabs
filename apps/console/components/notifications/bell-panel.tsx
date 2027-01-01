@@ -109,6 +109,19 @@ export function BellPanel({ model, org, viewerId, handlers }: BellPanelProps) {
 		);
 	}
 
+	/** One skeleton row in the shape of a bell row. */
+	function skeletonRow(key: number): ReactNode {
+		return (
+			<div key={key} className="flex items-center gap-3 border-b border-border/50 px-4 py-2.5">
+				<Skeleton className="h-3.5 w-3.5 shrink-0 rounded-full" />
+				<div className="min-w-0 flex-1 space-y-1.5">
+					<Skeleton className="h-3 w-2/3" />
+					<Skeleton className="h-2.5 w-1/2" />
+				</div>
+			</div>
+		);
+	}
+
 	/** One headed group: a region named by its heading. */
 	function group(id: BellGroupId, heading: string, children: ReactNode): ReactNode {
 		if (!groupShows(model, id)) return null;
@@ -122,6 +135,11 @@ export function BellPanel({ model, org, viewerId, handlers }: BellPanelProps) {
 					{heading}
 				</p>
 				{children}
+				{model.loading[id] && (
+					<div role="status" aria-label={t("loadingLabel")} data-state="pending">
+						{skeletonRow(0)}
+					</div>
+				)}
 				{troubleOf(id)}
 			</section>
 		);
@@ -155,15 +173,7 @@ export function BellPanel({ model, org, viewerId, handlers }: BellPanelProps) {
 			>
 				{model.pending ? (
 					<div role="status" aria-label={t("loadingLabel")} data-state="pending">
-						{[0, 1, 2, 3].map((i) => (
-							<div key={i} className="flex items-center gap-3 border-b border-border/50 px-4 py-2.5">
-								<Skeleton className="h-3.5 w-3.5 shrink-0 rounded-full" />
-								<div className="min-w-0 flex-1 space-y-1.5">
-									<Skeleton className="h-3 w-2/3" />
-									<Skeleton className="h-2.5 w-1/2" />
-								</div>
-							</div>
-						))}
+						{[0, 1, 2, 3].map((i) => skeletonRow(i))}
 					</div>
 				) : (
 					<>
