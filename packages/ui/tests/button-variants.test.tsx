@@ -34,7 +34,7 @@ import {
 	AlertDialogDescription,
 	AlertDialogTitle,
 } from "../src/alert-dialog";
-import { buttonVariants } from "../src/button";
+import { Button } from "../src/button";
 
 const TOKENS = join(dirname(fileURLToPath(import.meta.url)), "../../brand/src/tokens.css");
 const CSS = readFileSync(TOKENS, "utf8");
@@ -190,18 +190,26 @@ function borderColour(classes: string, theme: "light" | "dark"): string | null {
 	return resolveVars(token, THEMES[theme]);
 }
 
+/** Render one Button of `variant` and return its class list (the real render, not the cva table). */
+function variantClasses(variant: "destructive" | "outline"): string {
+	const { container } = render(<Button variant={variant}>{variant}</Button>);
+	const el = container.querySelector("button");
+	if (!el) throw new Error(`the ${variant} button did not render`);
+	return el.className;
+}
+
 // An armed destructive action must never look like the Cancel beside it (2027-01-01: the variant
 // was `border-border bg-transparent text-foreground`, which computed to outline's exact paint).
 describe("the destructive variant is not the outline variant", () => {
 	it("has a different class list from outline", () => {
-		expect(buttonVariants({ variant: "destructive" })).not.toBe(buttonVariants({ variant: "outline" }));
+		expect(variantClasses("destructive")).not.toBe(variantClasses("outline"));
 	});
 
 	it.each(["light", "dark"] as const)(
 		"draws a resolved border different from outline's, at ≥ 3:1 against the page, in the %s theme",
 		(theme) => {
-			const destructive = borderColour(buttonVariants({ variant: "destructive" }), theme);
-			const outline = borderColour(buttonVariants({ variant: "outline" }), theme);
+			const destructive = borderColour(variantClasses("destructive"), theme);
+			const outline = borderColour(variantClasses("outline"), theme);
 			expect(destructive).toBe(resolveVars("var(--signal-critical)", THEMES[theme]));
 			expect(destructive).not.toBe(outline);
 			const page = resolveVars("var(--background)", THEMES[theme]);
@@ -211,6 +219,6 @@ describe("the destructive variant is not the outline variant", () => {
 
 	it("fails when the destructive class list paints outline's border (the instrument can go red)", () => {
 		const regressed = "border border-input bg-transparent text-foreground";
-		expect(borderColour(regressed, "light")).toBe(borderColour(buttonVariants({ variant: "outline" }), "light"));
+		expect(borderColour(regressed, "light")).toBe(borderColour(variantClasses("outline"), "light"));
 	});
 });
