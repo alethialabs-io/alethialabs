@@ -163,7 +163,13 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 			</Button>
 		) : viewer === "owner" ? (
 			<DisabledReason reason={reason}>
-				<Button size="sm" variant="outline" onClick={() => setConfirming(state.enforced ? "off" : "on")}>
+				<Button
+					size="sm"
+					// Turning enforcement OFF removes a protection and opens the confirm that says so: the
+					// destructive variant (#10852). Turning it on stays outline.
+					variant={state.enforced ? "destructive" : "outline"}
+					onClick={() => setConfirming(state.enforced ? "off" : "on")}
+				>
 					{state.enforced ? t("turnOff") : t("turnOn")}
 				</Button>
 			</DisabledReason>

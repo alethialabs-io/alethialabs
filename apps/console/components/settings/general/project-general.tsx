@@ -241,7 +241,7 @@ function ProjectGeneralForm({
                 trigger announced only as "Delete" disagreed with it (#4462). */}
             <DisabledReason reason={deleteReason}>
               <Button
-                variant="outline"
+                variant="destructive"
                 size="sm"
                 aria-label={t("deleteLabel")}
                 pending={remove.isPending}

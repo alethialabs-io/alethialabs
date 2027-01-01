@@ -346,9 +346,9 @@ function LoadedPane({
 				return (
 					<DisabledReason reason={job.can.cancel ? null : MANAGE_DENIED_REASON}>
 						<Button
-							variant="outline"
+							variant="destructive"
 							size="sm"
-							className="h-8 text-destructive hover:text-destructive"
+							className="h-8"
 							onClick={() => onConfirm("cancel")}
 							disabled={actionLoading}
 							pending={cancel.isPending}

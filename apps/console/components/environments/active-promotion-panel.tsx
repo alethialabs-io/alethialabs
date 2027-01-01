@@ -87,7 +87,7 @@ export function ActivePromotionPanel({
 				</div>
 				<div className="flex items-center gap-2">
 					{canCancel && (
-						<Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
+						<Button variant="destructive" size="sm" onClick={onCancel} disabled={busy}>
 							{t("promotion.cancel")}
 						</Button>
 					)}
