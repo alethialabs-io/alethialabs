@@ -36,7 +36,7 @@ BEGIN
     'project_nosql_tables', 'project_container_registries', 'project_helm_registries', 'project_secrets',
     'project_storage_buckets', 'project_chart_workloads', 'jobs',
     'environment_protection_rules', 'environment_promotions',
-    'support_cases'
+    'support_cases', 'deployments'
   ]) LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %1$s_updated_at ON public.%1$I', tbl);
     EXECUTE format(
@@ -4407,6 +4407,148 @@ END $$;
 -- harmless.
 ALTER TABLE public.authz_activity_log
   ALTER COLUMN xact_id SET DEFAULT (pg_current_xact_id()::text)::bigint;
+
+-- ── The deployment tables (DD-D4, #10690; lib/db/schema/deployments.ts) ──────────────────────────────
+--
+-- THE ORG IS THE DATABASE'S COPY. deployments take org_id from their project (derive_component_org_id,
+-- the component family's trigger, which reads NEW.project_id); deployment_revisions and
+-- deployment_events take it from their deployment (derive_org_id_from_parent). Both OVERWRITE whatever
+-- the writer supplied and raise when the parent yields none; the `<table>_org_id_present` CHECKs make
+-- NULL unstorable on a path that skips them. The trigger and CHECK are NOT named `<table>_set_org_id` /
+-- `<table>_org_id_nn`: tests/integration/component-org-id.test.ts holds those names to the component
+-- family exactly. deployments are not in project_component_tables() (that list
+-- is compared against project-components.ts), so the propagation below is their own: a project that
+-- changes org takes its deployments along, and a deployment that changes org takes its revisions and
+-- events. Each child UPDATE re-fires the child's derive trigger, which reads the row just updated and
+-- so agrees. Definer rights for the reason derive_component_org_id states.
+DROP TRIGGER IF EXISTS deployments_derive_org_id ON public.deployments;
+CREATE TRIGGER deployments_derive_org_id
+  BEFORE INSERT OR UPDATE OF project_id, org_id ON public.deployments
+  FOR EACH ROW EXECUTE FUNCTION public.derive_component_org_id();
+
+DROP TRIGGER IF EXISTS deployment_revisions_derive_org_id ON public.deployment_revisions;
+CREATE TRIGGER deployment_revisions_derive_org_id
+  BEFORE INSERT OR UPDATE OF deployment_id, org_id ON public.deployment_revisions
+  FOR EACH ROW EXECUTE FUNCTION public.derive_org_id_from_parent('deployments', 'deployment_id');
+
+DROP TRIGGER IF EXISTS deployment_events_derive_org_id ON public.deployment_events;
+CREATE TRIGGER deployment_events_derive_org_id
+  BEFORE INSERT OR UPDATE OF deployment_id, org_id ON public.deployment_events
+  FOR EACH ROW EXECUTE FUNCTION public.derive_org_id_from_parent('deployments', 'deployment_id');
+
+CREATE OR REPLACE FUNCTION public.propagate_project_org_id_to_deployments()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  UPDATE public.deployments SET org_id = NEW.org_id
+   WHERE project_id = NEW.id AND org_id IS DISTINCT FROM NEW.org_id;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS projects_propagate_org_id_to_deployments ON public.projects;
+CREATE TRIGGER projects_propagate_org_id_to_deployments
+  AFTER UPDATE OF org_id ON public.projects
+  FOR EACH ROW WHEN (OLD.org_id IS DISTINCT FROM NEW.org_id)
+  EXECUTE FUNCTION public.propagate_project_org_id_to_deployments();
+
+CREATE OR REPLACE FUNCTION public.propagate_deployment_org_id()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  UPDATE public.deployment_revisions SET org_id = NEW.org_id
+   WHERE deployment_id = NEW.id AND org_id IS DISTINCT FROM NEW.org_id;
+  UPDATE public.deployment_events SET org_id = NEW.org_id
+   WHERE deployment_id = NEW.id AND org_id IS DISTINCT FROM NEW.org_id;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS deployments_propagate_org_id ON public.deployments;
+CREATE TRIGGER deployments_propagate_org_id
+  AFTER UPDATE OF org_id ON public.deployments
+  FOR EACH ROW WHEN (OLD.org_id IS DISTINCT FROM NEW.org_id)
+  EXECUTE FUNCTION public.propagate_deployment_org_id();
+
+-- A deployment's environment must be one of its project's, and its service (when set) one of that
+-- environment's. RLS checks org_id only; nothing there ties environment_id or service_id to the
+-- project, so an ingest that resolved a unit wrongly could file it under another project's
+-- environment, and that environment's list would show it. Invoker rights, as git_pr_plans_bind_target.
+-- An update that only clears service_id (the ON DELETE SET NULL of a deleted service) is let through
+-- unchecked: during a project's cascade delete it can run after the environment row is already gone,
+-- and checking it then would refuse the project's deletion.
+CREATE OR REPLACE FUNCTION public.deployments_bind_target()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.service_id IS NULL
+     AND NEW.project_id = OLD.project_id AND NEW.environment_id = OLD.environment_id THEN
+    RETURN NEW;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.project_environments e
+                  WHERE e.id = NEW.environment_id AND e.project_id = NEW.project_id) THEN
+    RAISE EXCEPTION 'deployments: environment % is not an environment of project %', NEW.environment_id, NEW.project_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.service_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.project_services s
+                  WHERE s.id = NEW.service_id AND s.project_id = NEW.project_id
+                    AND s.environment_id = NEW.environment_id) THEN
+    RAISE EXCEPTION 'deployments: service % is not a service of environment %', NEW.service_id, NEW.environment_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS deployments_bind_target ON public.deployments;
+CREATE TRIGGER deployments_bind_target
+  BEFORE INSERT OR UPDATE OF project_id, environment_id, service_id ON public.deployments
+  FOR EACH ROW EXECUTE FUNCTION public.deployments_bind_target();
+
+-- ROW SECURITY. ORG-BOUNDED READS, the projects/jobs arm: visible in the org they belong to and in the
+-- caller's personal org; NULL GUCs deny. WRITES:
+--   * deployments and deployment_revisions are written by the delivery ingest on the service role
+--     (the cluster agent's deltas arrive with no user scope). The app role gets SELECT only: no write
+--     policy, and the write grants revoked so an attempt fails loudly instead of touching no row.
+--   * deployment_events also take the receipts of actions a person or agent asks for, written in the
+--     caller's scope: SELECT and INSERT, never UPDATE or DELETE (append-only for the app; the
+--     retention pass runs on the service role). The derive trigger runs BEFORE the INSERT policy's
+--     WITH CHECK, so an event naming another org's deployment arrives carrying that org and is refused.
+-- ENABLE first — without it the policies are inert. Not FORCEd, as no table here is.
+DO $$
+DECLARE tbl TEXT;
+BEGIN
+  FOR tbl IN SELECT unnest(ARRAY['deployments', 'deployment_revisions', 'deployment_events']) LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS owner_all ON public.%I', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS org_read ON public.%I', tbl);
+    EXECUTE format(
+      'CREATE POLICY org_read ON public.%I FOR SELECT
+         USING (org_id = current_setting(''app.current_org'', true)::uuid
+                OR org_id = current_setting(''app.current_owner'', true)::uuid)', tbl);
+  END LOOP;
+END $$;
+
+DROP POLICY IF EXISTS org_insert ON public.deployment_events;
+CREATE POLICY org_insert ON public.deployment_events FOR INSERT
+  WITH CHECK (org_id = current_setting('app.current_org', true)::uuid
+              OR org_id = current_setting('app.current_owner', true)::uuid);
+
+-- The top-of-file GRANT re-runs on every migrate, so these REVOKEs must stay below it.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.deployments FROM alethia_app';
+    EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.deployment_revisions FROM alethia_app';
+    EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.deployment_events FROM alethia_app';
+  END IF;
+END $$;
 
 -- ── activity_last_seen: a person's own "seen up to here" mark (#10665, DECISIONS A-36) ──────────────
 -- USER **AND** ORG, like elench_drafts: a mark is the person's own, so an owner or admin of the org does
