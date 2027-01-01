@@ -71,6 +71,12 @@ vi.mock("@/lib/approvals/plan-binding", async (importOriginal) => {
 		}),
 	};
 });
+// The queue gate stays REAL (every test here runs it), but is overridable per test: #10688 drives an
+// approval refusal through the real action to prove a refused deploy records no "asked to deploy" row.
+vi.mock("@/lib/approvals/gate", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/approvals/gate")>();
+	return { ...actual, authorizeApply: vi.fn(actual.authorizeApply) };
+});
 // The live-tenant READ is mocked (its SQL is exercised against real Postgres in
 // tests/integration/destroy-fabric-tenants.test.ts); the tree ordering and the refusal error stay
 // REAL. Default: no tenants — every pre-#5249 destroy test is about an environment nobody shares.
@@ -139,6 +145,8 @@ import { requireOwner } from "@/lib/auth/owner";
 import { ForbiddenError } from "@/lib/authz/types";
 import { authorize, authorizeDeferred, authorizeRead, currentActor } from "@/lib/authz/guard";
 import { recordAllowed } from "@/lib/authz/activity";
+import { authorizeApply } from "@/lib/approvals/gate";
+import { ApplyAuthorizationError } from "@/lib/approvals/refusal";
 import { assertProjectInActorOrg } from "@/lib/promotions/org-binding";
 import { mirrorHierarchyEdge } from "@/lib/authz/tuple-sync";
 import { assertUsageAllowed, UsageLimitError } from "@/lib/billing/usage-guard";
@@ -5002,5 +5010,125 @@ describe("a project on a cloud this deployment does not offer (#6964)", () => {
 		const { valuesSpy } = setupDb({ select: onAlibaba(), insert: new Map([[jobs, [{ id: "job-1" }]]]) });
 		await expect(withHiddenClouds(["alibaba"], () => planProject("p1"))).resolves.toEqual({ jobId: "job-1" });
 		expect(valuesFor(valuesSpy, jobs)).toMatchObject({ job_type: "PLAN" });
+	});
+});
+
+// ── #10688 (GP-X-11, DECISIONS A-33/A-34): recorded once, after it happens ─────────────────────────
+// The deploy, plan, destroy and drift actions used to record "deployed" / "planned" in `authorize()`,
+// before any gate ran. They now authorize deferred and record the catalogued event only once the job
+// exists and its apply authorization passed. These drive the REAL actions.
+describe("a job action records its event after the job exists (#10688)", () => {
+	/** Every recordAllowed call's recorded action (`recordAs`, else the PDP verb). */
+	const recordedEvents = () =>
+		vi.mocked(recordAllowed).mock.calls.map(([, action, , opts]) => opts?.recordAs ?? action);
+	/** The deploy was authorized WITHOUT a record (the PDP's `authorize()` writes its row on allow, before
+	 *  any refusal below it), and nothing was recorded after: the refused deploy left no row at all. */
+	const noDeployRow = () => {
+		expect(authorizeDeferred).toHaveBeenCalledWith("deploy", { type: "project", id: "p1" });
+		expect(recordedEvents()).toEqual([]);
+	};
+
+	it("a refused deploy writes no deploy row — no reviewed plan (validation)", async () => {
+		setupDb({ select: snapshotSelect(), insert: new Map([[jobs, [{ id: "job-r1" }]]]) });
+		await expect(tryProvisionProject("p1")).resolves.toMatchObject({ ok: false });
+		noDeployRow();
+	});
+
+	it("a refused deploy writes no deploy row — the plan limit", async () => {
+		vi.mocked(assertUsageAllowed).mockRejectedValueOnce(new UsageLimitError("Free plan limit reached — upgrade to keep deploying.", true));
+		setupDb({ select: snapshotSelect(), insert: new Map([[jobs, [{ id: "job-r2" }]]]) });
+		await expect(tryProvisionProject("p1", "plan-3")).resolves.toMatchObject({ ok: false });
+		noDeployRow();
+	});
+
+	it("a refused deploy writes no deploy row — a deploy-time gate (no cloud account)", async () => {
+		setupDb({ select: snapshotSelect(new Map([[projects, [{ id: "p1", org_id: "org-1", cloud_identity_id: null, region: "x" }]]])) });
+		await expect(tryProvisionProject("p1", "plan-3")).resolves.toMatchObject({ ok: false });
+		noDeployRow();
+	});
+
+	it("a refused deploy writes no deploy row — the approval it needed was refused", async () => {
+		vi.mocked(authorizeApply).mockRejectedValueOnce(new ApplyAuthorizationError("approval_invalid", "That approval was denied."));
+		setupDb({ select: snapshotSelect(), insert: new Map([[jobs, [{ id: "job-r4" }]]]) });
+		await expect(tryProvisionProject("p1", "plan-3", null, null, null, "appr-denied")).resolves.toEqual({
+			ok: false,
+			error: "That approval was denied.",
+		});
+		noDeployRow();
+		expect(notifyScaler).not.toHaveBeenCalled();
+	});
+
+	it("a queued deploy records deploy.requested once, after the job insert, with its job, environment and approval", async () => {
+		vi.mocked(authorizeApply).mockResolvedValueOnce({ approvalId: "appr-1" });
+		const { valuesSpy } = setupDb({ select: snapshotSelect(), insert: new Map([[jobs, [{ id: "job-ok" }]]]) });
+		await expect(provisionProject("p1", "plan-3")).resolves.toEqual({ jobId: "job-ok" });
+		expect(recordedEvents()).toEqual(["deploy.requested"]);
+		expect(recordAllowed).toHaveBeenCalledWith(
+			expect.anything(),
+			"deploy",
+			{ type: "project", id: "p1" },
+			expect.objectContaining({
+				recordAs: "deploy.requested",
+				place: { projectId: "p1", environmentId: "env-1", jobId: "job-ok", approvalId: "appr-1" },
+				details: { kind: "plan", plan_sha256: "a".repeat(64), cost_delta_monthly: null },
+			}),
+		);
+		// After the job row was written, never before it.
+		const insertedAt = Math.min(...valuesSpy.mock.invocationCallOrder);
+		expect(vi.mocked(recordAllowed).mock.invocationCallOrder[0]).toBeGreaterThan(insertedAt);
+	});
+
+	it("a queued plan records plan.queued with its job and environment", async () => {
+		setupDb({ select: snapshotSelect(), insert: new Map([[jobs, [{ id: "job-p" }]]]) });
+		await planProject("p1");
+		expect(recordedEvents()).toEqual(["plan.queued"]);
+		expect(recordAllowed).toHaveBeenCalledWith(
+			expect.anything(),
+			"plan",
+			{ type: "project", id: "p1" },
+			expect.objectContaining({ place: { projectId: "p1", environmentId: "env-1", jobId: "job-p" } }),
+		);
+	});
+
+	it("a refused plan records nothing", async () => {
+		setupDb({ select: snapshotSelect(), insert: new Map([[jobs, [{ id: "job-p2" }]]]), envCasUpdated: false });
+		await expect(tryPlanProject("p1")).resolves.toMatchObject({ ok: false });
+		expect(recordedEvents()).toEqual([]);
+	});
+
+	it("a drift check records no deploy row when queued: its row is its outcome, from the runner's report", async () => {
+		const select = snapshotSelect();
+		select.set(projectEnvironments, [{ ...DEPLOYED_ENV }]);
+		setupDb({ select, insert: new Map([[jobs, [{ id: "job-d" }]]]) });
+		await expect(queueDriftDetection("p1")).resolves.toEqual({ jobId: "job-d" });
+		expect(authorizeDeferred).toHaveBeenCalledWith("deploy", { type: "project", id: "p1" });
+		expect(recordedEvents()).toEqual([]);
+	});
+
+	it("a queued destroy records environment.destroy_requested with its job and approval", async () => {
+		vi.mocked(authorizeApply).mockResolvedValueOnce({ approvalId: "appr-d" });
+		setupDb({ select: snapshotSelect(), insert: new Map([[jobs, [{ id: "job-x" }]]]) });
+		await destroyProject("p1");
+		expect(recordedEvents()).toEqual(["environment.destroy_requested"]);
+		expect(recordAllowed).toHaveBeenCalledWith(
+			expect.anything(),
+			"destroy",
+			{ type: "project", id: "p1" },
+			expect.objectContaining({ place: { projectId: "p1", environmentId: "env-1", jobId: "job-x", approvalId: "appr-d" } }),
+		);
+	});
+
+	it("adding an environment records environment.created with the environment's name, not 'updated project'", async () => {
+		setupDb({
+			select: new Map([[projects, [{ org_id: "org-1" }]]]),
+			insert: new Map([[projectEnvironments, [{ id: "env-2", name: "staging" }]]]),
+		});
+		await addEnvironment("p1", { name: "staging", stage: "staging", region: null, placement: "dedicated" });
+		expect(authorizeDeferred).toHaveBeenCalledWith("edit", { type: "project", id: "p1" });
+		expect(recordAllowed).toHaveBeenCalledWith(expect.anything(), "edit", { type: "project", id: "p1" }, {
+			recordAs: "environment.created",
+			resourceName: "staging",
+			place: { projectId: "p1", environmentId: "env-2" },
+		});
 	});
 });

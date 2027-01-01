@@ -8,7 +8,13 @@
 // here, with no rename said, a new name is a new service.
 
 import { describe, expect, it } from "vitest";
-import { carriedServiceExposure, exposureByName } from "@/lib/projects/service-exposure";
+import {
+	carriedServiceExposure,
+	designServiceExposure,
+	exposureByName,
+	snapshotServiceExposure,
+	withDesignServiceExposure,
+} from "@/lib/projects/service-exposure";
 
 const prior = exposureByName([
 	{ name: "web", public: true, hostname: null },
@@ -55,5 +61,26 @@ describe("carriedServiceExposure", () => {
 	it("a service renamed explicitly keeps its exposure once the stored rows are indexed under the new name", () => {
 		const renamed = exposureByName([{ name: "storefront", public: true, hostname: "store" }]);
 		expect(carriedServiceExposure({ name: "storefront" }, renamed)).toEqual({ public: true, hostname: "store" });
+	});
+});
+
+describe("the design read and the snapshot (#10685)", () => {
+	it("reads `public` always and `hostname` only when set", () => {
+		expect(designServiceExposure({ public: true, hostname: null })).toEqual({ public: true });
+		expect(designServiceExposure({ public: false, hostname: null })).toEqual({ public: false });
+		expect(designServiceExposure({ public: true, hostname: "shop" })).toEqual({ public: true, hostname: "shop" });
+		expect(withDesignServiceExposure({ name: "web", public: true, hostname: null })).toEqual({ name: "web", public: true });
+	});
+
+	it("freezes no key where the service matches the legacy rule — public iff the environment has a domain", () => {
+		expect(snapshotServiceExposure({ public: true, hostname: null }, "acme.com")).toEqual({});
+		expect(snapshotServiceExposure({ public: false, hostname: null }, null)).toEqual({});
+		expect(snapshotServiceExposure({ public: false, hostname: null }, "")).toEqual({});
+	});
+
+	it("freezes `public` where it differs from the legacy rule, and `hostname` whenever set", () => {
+		expect(snapshotServiceExposure({ public: false, hostname: null }, "acme.com")).toEqual({ public: false });
+		expect(snapshotServiceExposure({ public: true, hostname: null }, undefined)).toEqual({ public: true });
+		expect(snapshotServiceExposure({ public: true, hostname: "shop" }, "acme.com")).toEqual({ hostname: "shop" });
 	});
 });

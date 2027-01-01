@@ -27,6 +27,7 @@ import {
 	jobs,
 	projectAddons,
 	projectCluster,
+	projectDns,
 	projectEnvironments,
 	projectRepositories,
 	projectServices,
@@ -43,6 +44,7 @@ import type {
 import { configuredGitProviderHosts } from "@/lib/git/configured-hosts";
 import { resolveGitProvider } from "@/lib/git/provider-host";
 import { addonStatusSchema, argocdHealth, argocdSync } from "./argocd-status";
+import { type DnsDelegationStatus, checkDnsDelegation } from "./dns-delegation";
 
 // Our own GitOps wiring steps (set by the runner — a controlled domain, so it parses strict),
 // kept in lockstep with the jsonb.types union via `satisfies`.
@@ -104,6 +106,17 @@ export const gitopsStatusReportSchema = z.object({
 	manifest_warnings: z.array(z.string()).optional(),
 	byo_admission: z.array(byoAdmissionNamespaceSchema).optional(),
 	addon_drift: z.array(addonDriftSchema).optional(),
+	// Why each public service's cert-manager certificate is not Ready (Go `Certificates`, #10685).
+	certificates: z
+		.record(
+			z.string(),
+			z.object({
+				reason: z.string().optional(),
+				message: z.string().optional(),
+				challenge: z.string().optional(),
+			}),
+		)
+		.optional(),
 });
 
 /** One component row on the Deploy tab: ArgoCD health + sync + optional message. */
@@ -114,6 +127,19 @@ export interface GitopsComponentRow {
 	/** Synced | OutOfSync | Unknown. */
 	sync: string;
 	message: string | null;
+	/** Why the service's certificate is not issued; null when nothing says it is failing. */
+	certificate?: ServiceCertificateReason | null;
+}
+
+/**
+ * Why a public service's certificate is not issued (#10685): the upstream words, which the Deploy tab
+ * wraps in a catalogue sentence. `acme` is cert-manager's Ready condition (azure, hetzner), with the
+ * failing ACME challenge's reason when there is one; `acm` is AWS Certificate Manager's failure as the
+ * deploy reported it.
+ */
+export interface ServiceCertificateReason {
+	source: "acme" | "acm";
+	reason: string;
 }
 
 /** The assembled Deploy-tab read model for one environment. */
@@ -163,6 +189,11 @@ export interface GitopsDeployStatus {
 	/** Whether ArgoCD's git credential for the apps repo is kept fresh in-cluster (#9423); null when
 	 *  there is nothing to say (direct mode, or a GitHub repo no refresher was wired for). */
 	credential: GitopsCredentialStatus | null;
+	/**
+	 * Whether the registrar delegates the environment's domain to the zone the deploy created, checked
+	 * when this model is read (#10685). Null when there is no domain or no created zone to compare with.
+	 */
+	delegation?: DnsDelegationStatus | null;
 }
 
 /**
@@ -279,6 +310,7 @@ export const EMPTY_GITOPS_DEPLOY_STATUS: GitopsDeployStatus = {
 	byoAdmission: [],
 	byoAdmissionReportAt: null,
 	credential: null,
+	delegation: null,
 };
 
 /** One GitOps add-on drift row on the Deploy tab (#6549). */
@@ -374,9 +406,33 @@ export interface GitopsAssemblyInputs {
 	appsRepoProvider?: string | null;
 	/** The environment's GitOps credential binding (#9423); absent = none. */
 	credentialBinding?: GitopsCredentialBindingFacts | null;
+	/** The designed services that are public (#10685); absent = none known. */
+	publicServices?: string[];
+	/** The domain's delegation, checked by the caller (#10685); absent = not checked. */
+	delegation?: DnsDelegationStatus | null;
 }
 
 const UNKNOWN = "Unknown";
+
+/** The longest upstream reason kept, so one runaway error cannot fill the Deploy tab. */
+const CERTIFICATE_REASON_MAX = 500;
+
+/**
+ * AWS Certificate Manager's failure, when a deploy's error names one: the aws provider reports a
+ * certificate that never validated as "waiting for ACM Certificate (…) to be issued: …", and one ACM
+ * refused as "requesting ACM Certificate …". Returns that diagnostic, or null when the error is about
+ * something else. Matches the text both as plain lines and inside JSON diagnostics.
+ */
+export function acmFailureReason(errorMessage: string | null | undefined): string | null {
+	const hit = errorMessage?.match(/[^\n"]*ACM Certificate[^\n"]*/);
+	return hit ? hit[0].trim().slice(0, CERTIFICATE_REASON_MAX) : null;
+}
+
+/** cert-manager's Ready message, with the failing challenge's reason after it when there is one. */
+function acmeReason(entry: { reason?: string; message?: string; challenge?: string }): string | null {
+	const parts = [entry.message || entry.reason, entry.challenge].filter((p): p is string => !!p);
+	return parts.length > 0 ? parts.join(" — ").slice(0, CERTIFICATE_REASON_MAX) : null;
+}
 
 /** In-cluster data services ride addon_status under these key prefixes (Go AllAddOnNames). */
 const DATA_SERVICE_PREFIXES = ["addon-db-", "addon-cache-", "addon-queue-"] as const;
@@ -414,6 +470,18 @@ export function assembleGitopsDeployStatus(inputs: GitopsAssemblyInputs): Gitops
 	// Services: union of the designed set and the snapshot's workloads, so a designed
 	// service that never reached the repo still gets an honest Unknown row.
 	const services: GitopsComponentRow[] = [];
+	// A certificate reason is read from the same snapshot as health (cert-manager) or from the latest
+	// deploy's failure (ACM). A reason from the ACM failure goes on every public service: the
+	// environment's one certificate covers them all.
+	const certificates = statusAvailable ? (snapshot?.certificates ?? {}) : {};
+	const acm = lastDeployFailed ? acmFailureReason(deployJob?.errorMessage) : null;
+	const publicServices = new Set(inputs.publicServices ?? []);
+	const certificateFor = (name: string): ServiceCertificateReason | null => {
+		const entry = certificates[name];
+		const acme = entry ? acmeReason(entry) : null;
+		if (acme) return { source: "acme", reason: acme };
+		return acm && publicServices.has(name) ? { source: "acm", reason: acm } : null;
+	};
 	if (mode === "gitops") {
 		const snapshotServices = statusAvailable ? (snapshot?.services ?? {}) : {};
 		const names = new Set<string>([
@@ -427,6 +495,7 @@ export function assembleGitopsDeployStatus(inputs: GitopsAssemblyInputs): Gitops
 				health: entry?.health ?? UNKNOWN,
 				sync: entry?.sync ?? UNKNOWN,
 				message: entry?.message || null,
+				certificate: certificateFor(name),
 			});
 		}
 	}
@@ -478,8 +547,12 @@ export function assembleGitopsDeployStatus(inputs: GitopsAssemblyInputs): Gitops
 		byoAdmission: deployJob?.gitops?.byo_admission ?? [],
 		byoAdmissionReportAt: deployJob?.gitops?.byo_admission ? deployJob.createdAt.toISOString() : null,
 		credential: gitopsCredentialStatus(mode, inputs.appsRepoProvider ?? null, inputs.credentialBinding ?? null),
+		delegation: inputs.delegation ?? null,
 	};
 }
+
+/** The tofu outputs a successful deploy's execution_metadata carries; anything else reads as none. */
+const deployOutputsSchema = z.object({ outputs: z.record(z.string(), z.unknown()).optional() });
 
 /** Parse a job row's metadata into GitopsJobFacts; malformed payloads degrade to null. */
 function jobFacts(row: {
@@ -511,7 +584,7 @@ export async function readGitopsDeployStatus(
 ): Promise<GitopsDeployStatus> {
 	const db = getServiceDb();
 
-	const [repoRow, clusterRow, envRow, deployRow, driftRow, serviceRows, addonRows, bindingRow] =
+	const [repoRow, clusterRow, envRow, deployRow, driftRow, serviceRows, addonRows, bindingRow, dnsRow, outputsRow] =
 		await Promise.all([
 			db
 				.select({ apps_destination_repo: projectRepositories.apps_destination_repo })
@@ -580,7 +653,7 @@ export async function readGitopsDeployStatus(
 				.limit(1)
 				.then((r) => r[0]),
 			db
-				.select({ name: projectServices.name })
+				.select({ name: projectServices.name, public: projectServices.public })
 				.from(projectServices)
 				.where(
 					and(
@@ -616,9 +689,34 @@ export async function readGitopsDeployStatus(
 				.where(eq(gitopsCredentialBindings.environment_id, environmentId))
 				.limit(1)
 				.then((r) => r[0]),
+			db
+				.select({ domain_name: projectDns.domain_name })
+				.from(projectDns)
+				.where(and(eq(projectDns.project_id, projectId), eq(projectDns.environment_id, environmentId)))
+				.limit(1)
+				.then((r) => r[0]),
+			// The zone's name servers come from the latest SUCCESSFUL deploy: a failed one carries no
+			// tofu outputs, and it is exactly when a certificate waits on delegation that it fails.
+			db
+				.select({ execution_metadata: jobs.execution_metadata })
+				.from(jobs)
+				.where(
+					and(
+						eq(jobs.project_id, projectId),
+						eq(jobs.environment_id, environmentId),
+						eq(jobs.job_type, "DEPLOY"),
+						eq(jobs.status, "SUCCESS"),
+					),
+				)
+				.orderBy(desc(jobs.created_at))
+				.limit(1)
+				.then((r) => r[0]),
 		]);
 
 	const appsRepo = repoRow?.apps_destination_repo ?? null;
+	// Re-checked on every read of this model and never on a timer of our own (#10685).
+	const outputs = deployOutputsSchema.safeParse(outputsRow?.execution_metadata);
+	const delegation = await checkDnsDelegation(dnsRow?.domain_name, outputs.success ? outputs.data.outputs : null);
 	const provider = appsRepo ? resolveGitProvider(appsRepo, configuredGitProviderHosts()) : null;
 
 	return assembleGitopsDeployStatus({
@@ -638,6 +736,8 @@ export async function readGitopsDeployStatus(
 		deployJob: deployRow ? jobFacts(deployRow) : null,
 		driftJob: driftRow ? jobFacts(driftRow) : null,
 		designedServices: serviceRows.map((r) => r.name),
+		publicServices: serviceRows.filter((r) => r.public).map((r) => r.name),
+		delegation,
 		addonRows: addonRows.map((r) => ({
 			addonId: r.addon_id,
 			health: r.health,

@@ -73,6 +73,7 @@ import {
 	topicSubscriptions,
 } from "@/lib/db/schema";
 import { readDesignHistoryPage } from "@/lib/design-history/read";
+import { activityReadScopeOf } from "@/lib/queries/activity";
 import { writeComponents } from "@/lib/projects/write-components";
 
 const ORG = randomUUID();
@@ -409,6 +410,16 @@ describeIfDb("the design write path — stable component ids and the Design hist
 		expect((await readDesignHistoryPage(samePersonElsewhere, { projectId: PROJ, environmentId: ENV_HISTORY, limit: 10 })).rows).toEqual([]);
 		// The positive control: the owning organization does read them.
 		expect((await readDesignHistoryPage(actorOf("session"), { projectId: PROJ, environmentId: ENV_HISTORY, limit: 10 })).rows.length).toBe(3);
+	});
+
+	it("(6b) the history read is clamped to the plan's Activity retention, whatever the caller asks", async () => {
+		const actor = actorOf("session");
+		const days = (await activityReadScopeOf(actor)).retentionDays;
+		// As of now the three entries are inside the window.
+		expect((await readDesignHistoryPage(actor, { projectId: PROJ, environmentId: ENV_HISTORY, limit: 10 }, new Date())).rows.length).toBe(3);
+		// As of one day past the window, they are older than the plan may read: nothing comes back.
+		const later = new Date(Date.now() + (days + 1) * 86_400_000);
+		expect((await readDesignHistoryPage(actor, { projectId: PROJ, environmentId: ENV_HISTORY, limit: 10 }, later)).rows).toEqual([]);
 	});
 
 	it("(8) CONCURRENCY: two saves of one environment at once serialize — no duplicate, no lost component, no deadlock", async () => {

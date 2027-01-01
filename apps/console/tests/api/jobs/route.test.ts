@@ -19,6 +19,7 @@ const realGuard = vi.hoisted(() => ({
 vi.mock("@/lib/authz/guard", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/authz/guard")>();
 	realGuard.withServiceTokenCeiling = actual.withServiceTokenCeiling;
+	const authorize = vi.fn();
 	return {
 		// Real: the pure credential → "is userId the caller" mapping the DESTROY_RUNNER branch reads.
 		userIdIsTheCaller: actual.userIdIsTheCaller,
@@ -27,7 +28,9 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => {
 		// Passes the actor through by default (the token payloads below carry no scope list); the scope
 		// ceiling tests switch it to the real one.
 		withServiceTokenCeiling: vi.fn((actor: unknown) => actor),
-		authorize: vi.fn(),
+		authorize,
+		// #10688: the job actions authorize deferred (no row on allow); it answers what `authorize` answers.
+		authorizeDeferred: vi.fn((...args: Parameters<typeof authorize>) => authorize(...args)),
 		ensureCliOrgAccess: vi.fn(),
 		// The service-token arm asks this one instead (#4298) — "is the MINTER still a member".
 		// Stubbed here rather than left off the factory: without it the token tests below would
@@ -37,6 +40,13 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => {
 });
 // The reviewed-plan read is unit-tested in tests/lib/approvals/plan-binding.test.ts; here a named plan
 // resolves and an unnamed one is refused with the real error type, so the route's 409 is exercised.
+// #10688: the job actions record their catalogued event AFTER the job exists; the row writer is not
+// this file's subject (tests/lib/events/record.test.ts), so the two recorders are spies.
+vi.mock("@/lib/authz/activity", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/authz/activity")>()),
+	recordAllowed: vi.fn(),
+	recordActivity: vi.fn(),
+}));
 vi.mock("@/lib/approvals/plan-binding", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/approvals/plan-binding")>();
 	return {

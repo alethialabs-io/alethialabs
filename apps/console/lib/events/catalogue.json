@@ -441,6 +441,18 @@
 			"environment": "none",
 			"fold": false
 		},
+		"deploy.cancelled": {
+			"sentence": "stopped deploying {environment}: cancelled",
+			"example": "Alethia stopped deploying production: cancelled",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"runner"
+			],
+			"environment": "required",
+			"fold": false
+		},
 		"deploy.failed": {
 			"sentence": "failed to deploy {environment}",
 			"example": "Alethia failed to deploy production",
@@ -517,10 +529,23 @@
 				"console",
 				"cli",
 				"mcp",
-				"schedule"
+				"schedule",
+				"runner"
 			],
 			"environment": "required",
 			"fold": true
+		},
+		"drift.failed": {
+			"sentence": "could not check drift on {environment}",
+			"example": "Alethia could not check drift on production",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"runner"
+			],
+			"environment": "required",
+			"fold": false
 		},
 		"drift.found": {
 			"sentence": "found drift on {environment}",
@@ -534,7 +559,8 @@
 				"console",
 				"cli",
 				"mcp",
-				"schedule"
+				"schedule",
+				"runner"
 			],
 			"environment": "required",
 			"fold": false
@@ -581,6 +607,30 @@
 			"environment": "required",
 			"fold": false,
 			"replaced_by": "deploy.requested"
+		},
+		"environment.destroy_cancelled": {
+			"sentence": "stopped destroying environment {environment}: cancelled",
+			"example": "Alethia stopped destroying environment staging: cancelled",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"runner"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"environment.destroy_failed": {
+			"sentence": "failed to destroy environment {environment}",
+			"example": "Alethia failed to destroy environment staging",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"runner"
+			],
+			"environment": "required",
+			"fold": false
 		},
 		"environment.destroy_requested": {
 			"sentence": "asked to destroy environment {environment}",
@@ -1192,6 +1242,18 @@
 				"console"
 			],
 			"environment": "none",
+			"fold": false
+		},
+		"plan.cancelled": {
+			"sentence": "stopped the plan of {environment}: cancelled",
+			"example": "Alethia stopped the plan of production: cancelled",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"runner"
+			],
+			"environment": "required",
 			"fold": false
 		},
 		"plan.failed": {

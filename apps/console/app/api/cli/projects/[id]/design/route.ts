@@ -30,6 +30,7 @@ import { updateProjectDesign } from "@/app/server/actions/projects";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
 import { DataServiceLimitRefusedError } from "@/lib/cloud-providers/data-service-limits-store";
+import { ServiceHostnameClaimedError } from "@/lib/projects/service-exposure";
 import { getProjectAsFormData } from "@/app/server/actions/projects";
 import { runWithActor } from "@/lib/authz/actor-context";
 import { authorizeCli } from "@/lib/authz/guard";
@@ -139,6 +140,11 @@ async function handlePost(
 		// design, refused before anything was written.
 		if (err instanceof DataServiceLimitRefusedError) {
 			return NextResponse.json({ error: err.message }, { status: 400 });
+		}
+		// A public address another environment of this organization already serves (#10685): a
+		// conflict with stored state, with the sentence that says what to change.
+		if (err instanceof ServiceHostnameClaimedError) {
+			return NextResponse.json({ error: err.message }, { status: 409 });
 		}
 		// A cloud identity this credential may not use: a 404 like the component routes answer for
 		// the same case, with the sentence that says where in the document and what to use instead.

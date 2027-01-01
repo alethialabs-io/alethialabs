@@ -73,10 +73,11 @@ vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 import { resolveMcpActor } from "@/lib/ai/mcp/actor";
 import { decideApproval } from "@/lib/approvals/decide";
 import type { Actor } from "@/lib/authz/types";
-import { getServiceDb, withActorScope } from "@/lib/db";
+import { getServiceDb } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
 import { describeIfDb } from "../integration/db";
 import { type AgentOptions, runAgent } from "./agent";
+import { withApprovalRecord } from "@/lib/approvals/events";
 import {
 	CLOUD_CHANGING_JOB_TYPES,
 	countOf,
@@ -125,11 +126,14 @@ function connectAs(actor: Actor): void {
 
 /** Approves or rejects `approvalId` as the person at the console, in a session started just now. */
 async function personDecides(approvalId: string, decision: "approve" | "reject"): Promise<void> {
-	const result = await withActorScope(org.person, (tx) =>
-		decideApproval(tx, { actor: org.person, sessionId: randomUUID(), sessionCreatedAt: new Date() }, approvalId, {
-			decision,
-			reason: decision === "reject" ? "Not now." : null,
-		}),
+	const result = await withApprovalRecord(org.person, (tx, outbox) =>
+		decideApproval(
+			tx,
+			{ actor: org.person, sessionId: randomUUID(), sessionCreatedAt: new Date() },
+			approvalId,
+			{ decision, reason: decision === "reject" ? "Not now." : null },
+			outbox,
+		),
 	);
 	if (!result.ok) throw result.error;
 }
