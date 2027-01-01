@@ -109,6 +109,7 @@ export function clusterItem(over: ClusterOverrides = {}): ClusterListItem {
 			observation: REPORTED,
 			kubeconfig: { command: null, alternative: null, note: null },
 			version: NOT_READ,
+			control_plane_nodes: null,
 			...project_cluster,
 		},
 	};

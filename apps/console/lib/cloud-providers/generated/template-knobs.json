@@ -40,8 +40,8 @@
 			"dead": 0
 		},
 		"hetzner": {
-			"declared": 40,
-			"reachable": 30,
+			"declared": 41,
+			"reachable": 32,
 			"settable": 8,
 			"dead": 1
 		}
@@ -10228,6 +10228,26 @@
 		{
 			"cloud": "hetzner",
 			"component": "cluster",
+			"name": "control_plane_count",
+			"kind": "number",
+			"typeExpr": "number",
+			"required": false,
+			"description": "Number of control-plane nodes: 1, or 3 behind an API load balancer. An existing cluster keeps the size it was built with.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
+			"readBy": [
+				"hetzner"
+			],
+			"reportedByOutput": true,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": 1
+		},
+		{
+			"cloud": "hetzner",
+			"component": "cluster",
 			"name": "control_plane_server_type",
 			"kind": "string",
 			"typeExpr": "string",
@@ -10586,6 +10606,26 @@
 		{
 			"cloud": "hetzner",
 			"component": "network",
+			"name": "control_plane_count_explicit",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "True when a person chose control_plane_count in the design; false when it is the environment's default.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
+			"readBy": [
+				"hetzner"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": false
+		},
+		{
+			"cloud": "hetzner",
+			"component": "network",
 			"name": "network_allowed_cidr_blocks",
 			"kind": "list",
 			"typeExpr": "list(string)",
@@ -10722,26 +10762,6 @@
 			"ownedByProvider": true,
 			"typed": true,
 			"default": {}
-		},
-		{
-			"cloud": "hetzner",
-			"component": "platform",
-			"name": "control_plane_count",
-			"kind": "number",
-			"typeExpr": "number",
-			"required": false,
-			"description": "Number of control-plane nodes.",
-			"sensitive": false,
-			"declaredIn": "infra/templates/project/hetzner/variables.tf",
-			"readBy": [
-				"hetzner"
-			],
-			"reportedByOutput": false,
-			"ceiling": false,
-			"reachable": false,
-			"ownedByProvider": true,
-			"typed": true,
-			"default": 1
 		},
 		{
 			"cloud": "hetzner",

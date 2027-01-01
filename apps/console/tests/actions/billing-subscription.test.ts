@@ -543,6 +543,8 @@ beforeEach(() => {
 	purchaseLease.renewLease.mockResolvedValue(true);
 	stripe = makeStripe();
 	db = makeDb();
+	// Default: the buyer is the org's one billable seat. `clearAllMocks` keeps a value a test set.
+	vi.mocked(countBillableSeats).mockResolvedValue(1);
 	vi.mocked(getStripe).mockReturnValue(stripe as never);
 	vi.mocked(getPurchaseStripe).mockReturnValue(stripe as never);
 	vi.mocked(getServiceDb).mockReturnValue(db.db as never);
@@ -617,6 +619,37 @@ describe("createCheckoutSession", () => {
 		});
 		// Tax disabled by default → no automatic_tax block.
 		expect(args.automatic_tax).toBeUndefined();
+	});
+
+	// Pay now (the Start Pro modal's second card) is charged today, for the org's billable seats: the
+	// order lib/billing/pro-order.ts computes and the modal quotes (page look r5 §6, finding 1).
+	it.each([
+		{ seats: 1, quantity: 1 },
+		{ seats: 3, quantity: 3 },
+		{ seats: 0, quantity: 1 },
+	])("Pay now with $seats billable seat(s) sells quantity $quantity and no trial", async ({ seats, quantity }) => {
+		vi.mocked(countBillableSeats).mockResolvedValue(seats);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+
+		await createCheckoutSession("pro", { priceQuote: "price_pro", start: "pay-now" });
+
+		const args = stripe.checkout.sessions.create.mock.calls[0][0];
+		expect(args.line_items).toEqual([{ price: "price_pro", quantity }]);
+		expect(args.subscription_data).toEqual({ metadata: { organization_id: "org-1" } });
+		expect(args.subscription_data.trial_period_days).toBeUndefined();
+	});
+
+	it("a free-first-month Checkout bills the org's billable seats too", async () => {
+		vi.mocked(countBillableSeats).mockResolvedValue(3);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+
+		await createCheckoutSession("pro", { priceQuote: "price_pro", start: "first-month-free" });
+
+		const args = stripe.checkout.sessions.create.mock.calls[0][0];
+		expect(args.line_items).toEqual([{ price: "price_pro", quantity: 3 }]);
+		expect(args.subscription_data.trial_period_days).toBe(30);
 	});
 
 	it("omits the trial for a flat (enterprise) plan", async () => {

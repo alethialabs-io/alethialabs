@@ -465,11 +465,12 @@ describe("service config (W1)", () => {
 		return !f?.visibleWhen || f.visibleWhen(config, ctx);
 	};
 
-	it("summarizes from type · replicas · source basename (repo and image)", () => {
+	it("summarizes from type · replicas · source basename (repo and image); a job has no replicas (#10855)", () => {
 		const summary = (config: object) =>
 			getKindConfig("service")?.summary(config as Record<string, unknown>, null);
-		expect(summary(repoCfg)).toBe("deployment · 2 replicas · api");
-		expect(summary(imageCfg)).toBe("job · 1 replica · api:1.4.0");
+		expect(summary(repoCfg)).toBe("Deployment · 2 replicas · api");
+		expect(summary({ ...repoCfg, replicas: 1 })).toBe("Deployment · 1 replica · api");
+		expect(summary(imageCfg)).toBe("Job · api:1.4.0");
 	});
 
 	it("swaps the source discriminated union when the kind radio changes", () => {

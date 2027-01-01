@@ -60,6 +60,7 @@
 			"observedByProbe": "Control plane-ът е наблюдаван последно <when></when>, от проверка за жизненост",
 			"observedByDeploy": "Control plane-ът е наблюдаван последно <when></when>, от последния успешен deploy",
 			"neverObserved": "Control plane-ът никога не е наблюдаван",
+			"controlPlaneNodes": "{healthy} от {count} control-plane възела са здрави",
 			"openProject": "Отворете проекта",
 			"openArchitecture": "Отворете Архитектура",
 			"viewLastRun": "Вижте последното изпълнение",

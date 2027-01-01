@@ -58,6 +58,7 @@ import type {
 } from "@/lib/connectors/registry.generated";
 import { isPluggable } from "@/lib/canvas/environment-connector";
 import { carriesOrderedDelivery, variantOptionsFor } from "../graph/node-registry";
+import { serviceKeepsRunning, serviceTypeLabel } from "../graph/service-type";
 import type { NodeConfigMap, NodeKind } from "../graph/types";
 import { templateKnobFields } from "./template-knobs-section";
 
@@ -432,13 +433,6 @@ export function contractFieldGate<C = AnyConfig>(
 	};
 }
 
-/**
- * Whether a service of this type keeps running (a deployment, or no type yet). Replicas and the health
- * check apply only then: a job or cron job renders neither (packages/core/manifests/workloads.go).
- */
-function serviceKeepsRunning(type: string | null | undefined): boolean {
-	return type !== "job" && type !== "cronjob";
-}
 
 const CAPACITY_MODE_DESC: Record<string, string> = {
 	on_demand: "Pay per request; scales automatically to traffic.",
@@ -575,24 +569,24 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						options: [
 							{
 								value: "deployment",
-								label: "Deployment",
+								label: serviceTypeLabel("deployment"),
 								description: "Long-running, load-balanced.",
 							},
 							{
 								value: "job",
-								label: "Job",
+								label: serviceTypeLabel("job"),
 								description: "Runs once to completion.",
 								unavailable: serviceWorkloadTypeBoardReason("job") ?? undefined,
 							},
 							{
 								value: "cronjob",
-								label: "CronJob",
+								label: serviceTypeLabel("cronjob"),
 								description: "Runs on a schedule.",
 								unavailable: serviceWorkloadTypeBoardReason("cronjob") ?? undefined,
 							},
 							{
 								value: "statefulset",
-								label: "StatefulSet",
+								label: serviceTypeLabel("statefulset"),
 								description: "Stable identity and storage.",
 								unavailable: serviceWorkloadTypeBoardReason("statefulset") ?? undefined,
 							},
@@ -951,9 +945,11 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 		summary: (c) => {
 			const src = c.source.kind === "image" ? c.source.image : c.source.repo_url;
 			const base = src ? src.replace(/\.git$/, "").split("/").filter(Boolean).pop() : "";
-			return `${c.type} · ${c.replicas} replica${c.replicas === 1 ? "" : "s"}${
-				base ? ` · ${base}` : ""
-			}`;
+			// A job or cron job runs no replicas, so none is claimed (#10855).
+			const replicas = serviceKeepsRunning(c.type)
+				? ` · ${c.replicas} replica${c.replicas === 1 ? "" : "s"}`
+				: "";
+			return `${serviceTypeLabel(c.type)}${replicas}${base ? ` · ${base}` : ""}`;
 		},
 	},
 
@@ -968,7 +964,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						key: "provision_network",
 						type: "switch",
 						label: "Deploy a new network",
-						description: "Create a fresh VPC/VNet, or attach to an existing one.",
+						description: "Create a fresh network, or attach to an existing one.",
 					},
 					{
 						key: "cidr_block",
@@ -1004,7 +1000,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						key: "allowed_cidr_blocks",
 						type: "list",
 						label: "Allowed CIDR blocks",
-						description: "Extra networks permitted to reach resources in this VPC.",
+						description: "Extra networks permitted to reach resources in this network.",
 						item: { mono: true, placeholder: "10.1.0.0/16" },
 					},
 				],

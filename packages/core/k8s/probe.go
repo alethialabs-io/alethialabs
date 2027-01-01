@@ -482,6 +482,44 @@ func CountReadyNodes(raw []byte) (ready, total int, err error) {
 	return ready, total, nil
 }
 
+// ControlPlaneNodeRoleLabel marks a control-plane node. Talos sets it on every control-plane node, as
+// kubeadm does (the well-known label node-role.kubernetes.io/control-plane).
+const ControlPlaneNodeRoleLabel = "node-role.kubernetes.io/control-plane"
+
+// CountReadyControlPlaneNodes counts the control-plane nodes (ControlPlaneNodeRoleLabel) in a
+// `kubectl get nodes -o json` list, and how many of them are Ready. Pure (unit-testable).
+func CountReadyControlPlaneNodes(raw []byte) (ready, total int, err error) {
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Labels map[string]string `json:"labels"`
+			} `json:"metadata"`
+			Status struct {
+				Conditions []struct {
+					Type   string `json:"type"`
+					Status string `json:"status"`
+				} `json:"conditions"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return 0, 0, fmt.Errorf("parse nodes json: %w", err)
+	}
+	for _, item := range list.Items {
+		if _, ok := item.Metadata.Labels[ControlPlaneNodeRoleLabel]; !ok {
+			continue
+		}
+		total++
+		for _, c := range item.Status.Conditions {
+			if c.Type == "Ready" && c.Status == "True" {
+				ready++
+				break
+			}
+		}
+	}
+	return ready, total, nil
+}
+
 // NotReadyReasons extracts the distinct Ready-condition "reason: message" of every node whose Ready
 // condition is not "True" — the common ones being KubeletNotReady and "container runtime network not
 // ready" (a missing/failed CNI). Surfaced on the WaitClusterReady node timeout so a node-datapath

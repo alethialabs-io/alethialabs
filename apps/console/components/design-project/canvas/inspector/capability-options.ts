@@ -252,7 +252,7 @@ export function dbVersionOptions(ctx: FieldCtx): FieldOption[] {
  * database that carries only `engine` ("aurora-postgresql") used to get NO versions while its header
  * said "PostgreSQL" (#10761 look). With neither set nothing is guessed.
  */
-export function nodeDbFamily(ctx: FieldCtx): string | null {
+function nodeDbFamily(ctx: FieldCtx): string | null {
 	const { engine_family: family, engine } = ctx.config;
 	if (typeof family === "string" && family) return family;
 	if (typeof engine !== "string" || !engine) return null;

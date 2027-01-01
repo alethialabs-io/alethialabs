@@ -16,6 +16,7 @@ import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import { environmentDrift, environmentProbes, projectEnvironments, projects } from "@/lib/db/schema";
 import type { DriftEvidence, ProbeEvidence } from "@/lib/clusters/observed-state";
+import { controlPlaneNodeCounts } from "@/lib/clusters/control-plane-nodes";
 import { type ReadbackPair, parseVersionReadback } from "@/lib/clusters/version-readback";
 
 /** Each environment's latest drift scan, latest probe and version read-backs, keyed by environment id. */
@@ -130,6 +131,7 @@ export async function readClusterEvidence(
 			probedAt: r.probed_at.toISOString(),
 			message: r.message,
 			gone: r.detail?.gone === true,
+			controlPlaneNodes: controlPlaneNodeCounts(r.detail),
 		});
 	}
 	for (const r of latestReadbacks) {

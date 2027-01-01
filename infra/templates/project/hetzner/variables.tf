@@ -91,9 +91,27 @@ variable "kubernetes_version" {
 }
 
 variable "control_plane_count" {
-  description = "Number of control-plane nodes."
+  # 1, or 3 behind an API load balancer (api_lb.tf). The provider sends 3 for a production environment
+  # whose design says nothing and 1 for every other (types.DefaultControlPlaneNodes). A cluster that
+  # already exists keeps the size it was built with (api_lb.tf, THE EXISTING-CLUSTER RULE).
+  description = "Number of control-plane nodes: 1, or 3 behind an API load balancer. An existing cluster keeps the size it was built with."
   type        = number
   default     = 1
+
+  validation {
+    # The sentence is ControlPlaneQuorumReason (packages/core/types/project_config.go), word for word.
+    condition     = contains([1, 3], var.control_plane_count)
+    error_message = "Choose 1 or 3 control-plane nodes. etcd needs a majority of nodes to agree, so 2 nodes survive no failure that 1 node does not — and add a second node that can fail."
+  }
+}
+
+variable "control_plane_count_explicit" {
+  # Set by the provider when the design names control_plane_nodes, rather than taking the stage
+  # default. It decides what happens when the request differs from what a running cluster has: a
+  # default is kept quietly (checks.tf warns), a person's request is refused with a sentence.
+  description = "True when a person chose control_plane_count in the design; false when it is the environment's default."
+  type        = bool
+  default     = false
 }
 
 variable "control_plane_server_type" {
