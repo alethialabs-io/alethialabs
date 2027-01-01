@@ -44,6 +44,12 @@ type ProbeDetail struct {
 	// it did not list nodes, e.g. the API server was unreachable).
 	NodeCount      int `json:"nodeCount,omitempty"`
 	ReadyNodeCount int `json:"readyNodeCount,omitempty"`
+	// ControlPlaneNodeCount / ReadyControlPlaneNodeCount are the control-plane nodes among them
+	// (node-role.kubernetes.io/control-plane) and how many are Ready (#10725: "2 of 3 healthy").
+	// Pointers, because 0 Ready is an answer and must not be dropped; nil when the node list could
+	// not be read.
+	ControlPlaneNodeCount      *int `json:"controlPlaneNodeCount,omitempty"`
+	ReadyControlPlaneNodeCount *int `json:"readyControlPlaneNodeCount,omitempty"`
 	// LatencyMs is the round-trip latency of the liveness check, in milliseconds.
 	LatencyMs int64 `json:"latencyMs,omitempty"`
 	// Error is the failure reason when unreachable (dial error / TLS / timeout) — a
@@ -431,9 +437,13 @@ func probeAPIServer(ctx context.Context, timeout time.Duration, endpoint string,
 	if v := probeServerVersion(ctx, timeout); v != "" {
 		detail.ServerVersion = v
 	}
-	if total, ready, ok := probeNodeReadiness(ctx, timeout); ok {
-		detail.NodeCount = total
-		detail.ReadyNodeCount = ready
+	if n, ok := probeNodeReadiness(ctx, timeout); ok {
+		detail.NodeCount = n.total
+		detail.ReadyNodeCount = n.ready
+		if n.cpOK {
+			detail.ControlPlaneNodeCount = &n.cpTotal
+			detail.ReadyControlPlaneNodeCount = &n.cpReady
+		}
 	}
 
 	return &ProbeResult{
@@ -467,18 +477,36 @@ func parseServerVersion(raw []byte) string {
 	return v.ServerVersion.GitVersion
 }
 
-// probeNodeReadiness best-effort counts total/Ready nodes on a reachable cluster. The bool
-// is false (and counts ignored) when the node list could not be read.
-func probeNodeReadiness(ctx context.Context, timeout time.Duration) (total, ready int, ok bool) {
+// nodeReadiness is what one node list says: all nodes and the control-plane nodes, with how many of
+// each are Ready. cpOK is false when the control-plane count could not be parsed.
+type nodeReadiness struct {
+	total, ready     int
+	cpTotal, cpReady int
+	cpOK             bool
+}
+
+// probeNodeReadiness best-effort counts total/Ready nodes, and the control-plane nodes among them,
+// on a reachable cluster from ONE node list. The bool is false (and counts ignored) when the node
+// list could not be read.
+func probeNodeReadiness(ctx context.Context, timeout time.Duration) (nodeReadiness, bool) {
 	out, err := runKubectlBounded(ctx, timeout, "get", "nodes", "-o", "json")
 	if err != nil {
-		return 0, 0, false
+		return nodeReadiness{}, false
 	}
-	r, t, perr := k8s.CountReadyNodes([]byte(out))
+	return parseNodeReadiness([]byte(out))
+}
+
+// parseNodeReadiness reads a `kubectl get nodes -o json` list into a nodeReadiness. Pure.
+func parseNodeReadiness(raw []byte) (nodeReadiness, bool) {
+	r, t, perr := k8s.CountReadyNodes(raw)
 	if perr != nil {
-		return 0, 0, false
+		return nodeReadiness{}, false
 	}
-	return t, r, true
+	n := nodeReadiness{total: t, ready: r}
+	if cr, ct, cerr := k8s.CountReadyControlPlaneNodes(raw); cerr == nil {
+		n.cpTotal, n.cpReady, n.cpOK = ct, cr, true
+	}
+	return n, true
 }
 
 // runKubectlBounded runs `kubectl <args...>` against the configured KUBECONFIG, bounded by

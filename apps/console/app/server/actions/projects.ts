@@ -1818,6 +1818,13 @@ async function buildConfigSnapshot(
 			// by the runner as the `alethia:environment-id` tag so a guarded sweeper can scope
 			// destroys to exactly one environment's cloud resources.
 			environment_id: environment.id,
+			// The environment's TIER, which `environment_stage` above is not (it carries the name). Go
+			// `ProjectConfig.EnvironmentTier`: Hetzner defaults a production environment to three
+			// control-plane nodes (#10725). Emitted ONLY for a Hetzner production environment, the one
+			// case it changes anything, so every other job freezes the same snapshot bytes as before.
+			// A runner that predates the key decodes strictly and refuses such a job; it is never
+			// served a snapshot that would silently build one node where three were meant.
+			...(identity.provider === "hetzner" && environment.stage === "production" ? { environment_tier: environment.stage } : {}),
 			// #837 (decoupled env-model): the Fabric (infra unit) this env is PLACED onto, and how.
 			// The per-Fabric tofu state is keyed on `fabric_id` — a UUID, regex-validated before it
 			// reaches an object key — and it is keyed HERE, in TypeScript: `stateKeyForJob`

@@ -124,6 +124,29 @@ describe("control-plane pricing per cloud, at the tier the template deploys (#53
 		expect(pinned?.cost).toBeGreaterThan(line?.cost ?? Number.POSITIVE_INFINITY);
 	});
 
+	it("hetzner: three control-plane nodes are three servers plus the API load balancer (#10725)", () => {
+		const items = computeCostItems(input({ controlPlaneNodes: 3 }), null, META.hetzner).items;
+		const cp = items.find((i) => i.label === "Talos Kubernetes Control Plane");
+		expect(cp?.detail).toBe("3x cpx22 · Talos on Hetzner servers, no managed fee");
+		expect(cp?.cost).toBeCloseTo(3 * (19 / 730) * HOURS, 5);
+		const lb = items.find((i) => i.label === "Talos Kubernetes API Load Balancer");
+		// lb11's monthly cap on hetzner.com/cloud/load-balancer, read 2027-01-01, written out by decision.
+		expect(lb?.cost).toBe(7.49);
+		expect(lb?.detail).toMatch(/^Load balancer for the Kubernetes API \(lb11\)/);
+	});
+
+	it("hetzner: one control-plane node has no API load balancer line", () => {
+		const items = computeCostItems(input({ controlPlaneNodes: 1 }), null, META.hetzner).items;
+		expect(items.some((i) => i.label.endsWith("API Load Balancer"))).toBe(false);
+		expect(items.find((i) => i.label === "Talos Kubernetes Control Plane")?.detail).toMatch(/^1x /);
+	});
+
+	it("a managed control plane ignores controlPlaneNodes", () => {
+		const items = computeCostItems(input({ controlPlaneNodes: 3 }), null, META.aws).items;
+		expect(items.filter((i) => i.label.startsWith("EKS Control Plane"))).toHaveLength(1);
+		expect(items.some((i) => i.label.endsWith("API Load Balancer"))).toBe(false);
+	});
+
 	it("an unknown tier falls back to the tier the template deploys", () => {
 		expect(controlPlaneLines("aws", { controlPlaneTier: "platinum" })[0]?.detail).toBe("Standard support");
 	});

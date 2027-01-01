@@ -74,6 +74,17 @@ check "control_plane_present" {
   }
 }
 
+# A production environment whose design says nothing now defaults to three control-plane nodes, but a
+# cluster keeps the size it was built with (api_lb.tf, THE EXISTING-CLUSTER RULE). Say so on every plan
+# of such a cluster instead of leaving the difference silent. A warning, not a refusal: the deploy is
+# safe and changes nothing on the control plane. (A person's explicit request is refused in network.tf.)
+check "control_plane_size_kept" {
+  assert {
+    condition     = !local.control_plane_count_kept || var.control_plane_count_explicit
+    error_message = "This cluster keeps its ${coalesce(local.control_plane_established, 0)} control-plane node(s); the environment's default is now ${var.control_plane_count}. Moving a running cluster to a different control-plane size is a separate operation, not a deploy."
+  }
+}
+
 check "arch_matches_server_type" {
   # cax* server types are arm64; cx*/ccx* are amd64. Catch obvious mismatches.
   assert {
