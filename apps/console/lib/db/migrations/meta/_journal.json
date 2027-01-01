@@ -1709,6 +1709,13 @@
       "when": 1798810619913,
       "tag": "0243_exotic_rictor",
       "breakpoints": true
+    },
+    {
+      "idx": 244,
+      "version": "7",
+      "when": 1798817683460,
+      "tag": "0244_service_binding_kind_bucket",
+      "breakpoints": true
     }
   ]
 }
