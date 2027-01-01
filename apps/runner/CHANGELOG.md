@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.26.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.25.0...runner-v0.26.0) (2027-01-01)
+
+
+### Features
+
+* **clusters:** the version shown is the version running ([#10792](https://github.com/alethialabs-io/alethialabs/issues/10792)) ([4686955](https://github.com/alethialabs-io/alethialabs/commit/46869556128d6c6ab11d8641fd2a090ef6b25b46))
+* **hetzner:** production gets three control-plane nodes behind an API load balancer ([#10851](https://github.com/alethialabs-io/alethialabs/issues/10851)) ([3eccf65](https://github.com/alethialabs-io/alethialabs/commit/3eccf6531acb8d77acfe31e82d2257e76a01e0c9))
+
 ## [0.25.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.24.0...runner-v0.25.0) (2026-12-30)
 
 
