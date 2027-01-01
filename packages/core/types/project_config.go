@@ -828,11 +828,12 @@ var DesignContractFields = []DesignContractField{
 	}},
 }
 
-// DesignContractBindingTargets are the binding-target kinds the contract declares beyond the four
-// offered ones. ServiceBindingKindBucket is in the service_binding_kind enum (migration 0238, #10798)
-// so a binding can be stored; it stays un-offered until #10683 builds it.
+// DesignContractBindingTargets are the binding-target kinds the contract adds to the four the
+// service_binding_kind enum holds. "bucket" is a literal, not a generated constant: the enum value
+// (and its migration) arrive with the lane that builds it, and gen:go-enums then emits
+// ServiceBindingKindBucket with the same value.
 var DesignContractBindingTargets = []DesignContractBindingTarget{
-	{Kind: ServiceBindingKindBucket, Facets: []ServiceBindingFacet{ServiceBindingFacetEndpoint}, Offered: false, Owner: 10683, Unavailable: map[CloudProvider]string{
+	{Kind: ServiceBindingKind("bucket"), Facets: []ServiceBindingFacet{ServiceBindingFacetEndpoint}, Offered: false, Owner: 10683, Unavailable: map[CloudProvider]string{
 		CloudProviderGcp:     "Binding a bucket is built for AWS, Azure and Hetzner, not for GCP yet.",
 		CloudProviderAlibaba: "Binding a bucket is built for AWS, Azure and Hetzner, not for Alibaba Cloud yet.",
 	}},

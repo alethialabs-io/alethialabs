@@ -276,7 +276,6 @@ const (
 	ServiceBindingKindCache    ServiceBindingKind = "cache"
 	ServiceBindingKindQueue    ServiceBindingKind = "queue"
 	ServiceBindingKindSecret   ServiceBindingKind = "secret"
-	ServiceBindingKindBucket   ServiceBindingKind = "bucket"
 )
 
 // AllServiceBindingKinds is every service_binding_kind value, in schema order.
@@ -285,7 +284,6 @@ var AllServiceBindingKinds = []ServiceBindingKind{
 	ServiceBindingKindCache,
 	ServiceBindingKindQueue,
 	ServiceBindingKindSecret,
-	ServiceBindingKindBucket,
 }
 
 // ServiceBindingFacet mirrors the service_binding_facet enum (lib/db/schema/enums.ts).

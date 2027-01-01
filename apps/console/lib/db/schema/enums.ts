@@ -103,15 +103,11 @@ export const serviceWorkloadType = pgEnum("service_workload_type", [
 // connection facet an env var receives (endpoint/port are non-secret templated values; the rest
 // inject keylessly via ESO). SSOT for both the TS interfaces (types/jsonb.types.ts) and the Go
 // runner's ServiceBindingTarget.Kind / ServiceBindingInjection.From (enums_gen.go).
-// `bucket` (#10683) is stored-but-not-offered until the bindings lane lands: the design contract
-// keeps it `offered: false` and the design validator refuses it with its sentence, so a value in
-// this enum is not an offer.
 export const serviceBindingKind = pgEnum("service_binding_kind", [
 	"database",
 	"cache",
 	"queue",
 	"secret",
-	"bucket",
 ]);
 export const serviceBindingFacet = pgEnum("service_binding_facet", [
 	"endpoint",
