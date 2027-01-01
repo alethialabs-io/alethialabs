@@ -34,6 +34,12 @@
 # otherwise — an existing project plans with no change at all.
 
 locals {
+  # The namespace every bound service's pod runs in: the app namespace the provisioner renders into
+  # (manifests.BucketIdentityNamespace, which must equal it). A literal here, not a variable, so no
+  # tfvar can point a trust at another namespace, and so the BYO reserved-namespace scan
+  # (packages/core/argocd/byo_reserved_derived_test.go) can read it.
+  bucket_identity_namespace = "default"
+
   bucket_identity_pairs = {
     for p in flatten([
       for svc, b in var.bucket_bindings : [for c, access in b.buckets : { service = svc, container = c, access = access }]
@@ -86,7 +92,7 @@ resource "azurerm_federated_identity_credential" "bucket_identity" {
   user_assigned_identity_id = azurerm_user_assigned_identity.bucket_identity[each.key].id
   audience                  = ["api://AzureADTokenExchange"]
   issuer                    = local.bucket_identity_issuer
-  subject                   = "system:serviceaccount:${each.value.namespace}:${each.value.service_account}"
+  subject                   = "system:serviceaccount:${local.bucket_identity_namespace}:${each.value.service_account}"
 }
 
 resource "azurerm_role_assignment" "bucket_identity" {

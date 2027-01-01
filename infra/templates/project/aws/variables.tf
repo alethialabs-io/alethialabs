@@ -1086,7 +1086,6 @@ variable "bucket_configuration" {
 
 variable "bucket_bindings" {
   type = map(object({
-    namespace       = string
     service_account = string
     buckets         = map(string)
   }))
@@ -1094,7 +1093,7 @@ variable "bucket_bindings" {
   nullable    = false
   description = <<-EOT
     Services bound to a bucket, keyed by the service's Kubernetes name. Each gets its own IAM role
-    (bucket_identity.tf) trusted only by `namespace`/`service_account`, with access to the listed
+    (bucket_identity.tf) trusted only by `service_account` in the app namespace (`default`, fixed in bucket_identity.tf), with access to the listed
     buckets and no other. `buckets` maps a bucket_name_suffix from bucket_configuration to the access
     level: `read` (get objects) or `read-write` (get, put and delete objects). Empty: nothing is built.
   EOT
@@ -1107,9 +1106,9 @@ variable "bucket_bindings" {
   validation {
     condition = alltrue([
       for _, b in var.bucket_bindings :
-      can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", b.namespace)) && can(regex("^[a-z0-9]([-.a-z0-9]{0,251}[a-z0-9])?$", b.service_account))
+      can(regex("^[a-z0-9]([-.a-z0-9]{0,251}[a-z0-9])?$", b.service_account))
     ])
-    error_message = "bucket_bindings[*].namespace and service_account must each be one literal Kubernetes name, never a pattern: the role trusts exactly that ServiceAccount."
+    error_message = "bucket_bindings[*].service_account must be one literal Kubernetes name, never a pattern: the role trusts exactly that ServiceAccount."
   }
 
   validation {

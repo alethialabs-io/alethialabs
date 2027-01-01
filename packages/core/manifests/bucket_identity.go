@@ -35,7 +35,9 @@ import (
 const (
 	// BucketIdentityNamespace is the namespace a bucket-bound service runs in, and so the namespace of
 	// the subject its identity trusts. It is the provisioner's app namespace; a render into any other
-	// namespace is refused (the identity would trust a ServiceAccount the pod is not).
+	// namespace is refused (the identity would trust a ServiceAccount the pod is not). The AWS and
+	// Azure templates fix the same value as `local.bucket_identity_namespace`;
+	// TestBucketIdentityNamespaceMatchesTheTemplates holds the two together.
 	BucketIdentityNamespace = "default"
 
 	// BucketIdentityOutput is the tofu output carrying every bucket identity of the environment.

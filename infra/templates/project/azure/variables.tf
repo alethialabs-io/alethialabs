@@ -837,7 +837,6 @@ variable "storage_containers" {
 
 variable "bucket_bindings" {
   type = map(object({
-    namespace       = string
     service_account = string
     buckets         = map(string)
   }))
@@ -845,7 +844,7 @@ variable "bucket_bindings" {
   nullable    = false
   description = <<-EOT
     Services bound to a bucket, keyed by the service's Kubernetes name. Each gets its own managed
-    identity (bucket_identity.tf) federated only to `namespace`/`service_account`, with a data role on
+    identity (bucket_identity.tf) federated only to `service_account` in the app namespace (`default`, fixed in bucket_identity.tf), with a data role on
     the listed containers and no other scope. `buckets` maps a container name from storage_containers
     to the access level: `read` (Storage Blob Data Reader) or `read-write` (Storage Blob Data
     Contributor). Empty: nothing is built.
@@ -859,9 +858,9 @@ variable "bucket_bindings" {
   validation {
     condition = alltrue([
       for _, b in var.bucket_bindings :
-      can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", b.namespace)) && can(regex("^[a-z0-9]([-.a-z0-9]{0,251}[a-z0-9])?$", b.service_account))
+      can(regex("^[a-z0-9]([-.a-z0-9]{0,251}[a-z0-9])?$", b.service_account))
     ])
-    error_message = "bucket_bindings[*].namespace and service_account must each be one literal Kubernetes name, never a pattern: the federated credential trusts exactly that ServiceAccount."
+    error_message = "bucket_bindings[*].service_account must be one literal Kubernetes name, never a pattern: the federated credential trusts exactly that ServiceAccount."
   }
 
   validation {

@@ -32,6 +32,12 @@
 # otherwise — so an existing project plans with no change at all.
 
 locals {
+  # The namespace every bound service's pod runs in: the app namespace the provisioner renders into
+  # (manifests.BucketIdentityNamespace, which must equal it). A literal here, not a variable, so no
+  # tfvar can point a trust at another namespace, and so the BYO reserved-namespace scan
+  # (packages/core/argocd/byo_reserved_derived_test.go) can read it.
+  bucket_identity_namespace = "default"
+
   # The cluster's OIDC issuer without its scheme, as IAM spells it in a condition key. Derived from the
   # provider ARN (`arn:aws:iam::<account>:oidc-provider/<issuer>`), the same derivation the upstream
   # IRSA module uses. Empty when there is no cluster; the guard below refuses that shape at plan.
@@ -86,7 +92,7 @@ resource "aws_iam_role" "bucket_identity" {
   for_each = var.bucket_bindings
 
   name        = local.bucket_identity_role_names[each.key]
-  description = "Bucket access for service ${each.key} of cluster ${local.eks_name}; trusted only by ${each.value.namespace}/${each.value.service_account}"
+  description = "Bucket access for service ${each.key} of cluster ${local.eks_name}; trusted only by ${local.bucket_identity_namespace}/${each.value.service_account}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -98,7 +104,7 @@ resource "aws_iam_role" "bucket_identity" {
         Action    = "sts:AssumeRoleWithWebIdentity"
         Condition = {
           StringEquals = {
-            "${local.bucket_identity_oidc_issuer}:sub" = "system:serviceaccount:${each.value.namespace}:${each.value.service_account}"
+            "${local.bucket_identity_oidc_issuer}:sub" = "system:serviceaccount:${local.bucket_identity_namespace}:${each.value.service_account}"
             "${local.bucket_identity_oidc_issuer}:aud" = "sts.amazonaws.com"
           }
         }

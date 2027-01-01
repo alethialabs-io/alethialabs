@@ -10,11 +10,13 @@ import (
 
 // bucketBindingsTfvar builds the `bucket_bindings` tfvar the AWS and Azure templates key their
 // per-service bucket identities on (bucket_identity.tf, #10824): rendered service name →
-// {namespace, service_account, buckets: {bucket name → access}}.
+// {service_account, buckets: {bucket name → access}}.
 //
-// The service set, the ServiceAccount name and the namespace come from the manifests package — the
-// same functions the renderer uses to emit the ServiceAccount and to find the service's record in the
-// output — so the subject the identity trusts and the ServiceAccount the pod runs as are one value.
+// The service set and the ServiceAccount name come from the manifests package — the same functions
+// the renderer uses to emit the ServiceAccount and to find the service's record in the output — so
+// the subject the identity trusts and the ServiceAccount the pod runs as are one value. The
+// namespace is not a tfvar: the templates fix it to the app namespace (`bucket_identity_namespace`),
+// which manifests.BucketIdentityNamespace must equal, so no tfvar can move a trust elsewhere.
 //
 // Empty when no service binds a bucket: the caller then writes no key at all, so an existing
 // project's tfvars are unchanged. Every binding asks for read-write today (the binding has no access
@@ -27,7 +29,6 @@ func bucketBindingsTfvar(config *types.ProjectConfig) map[string]interface{} {
 			buckets[n] = manifests.BucketAccessReadWrite
 		}
 		out[svc] = map[string]interface{}{
-			"namespace":       manifests.BucketIdentityNamespace,
 			"service_account": manifests.BucketIdentityServiceAccount(svc),
 			"buckets":         buckets,
 		}

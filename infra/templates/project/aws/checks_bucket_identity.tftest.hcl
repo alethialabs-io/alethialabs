@@ -200,8 +200,8 @@ run "each_service_trusts_only_itself_and_reaches_only_its_bucket" {
 
   variables {
     bucket_bindings = {
-      web    = { namespace = "default", service_account = "web-bucket", buckets = { assets = "read-write" } }
-      report = { namespace = "default", service_account = "report-bucket", buckets = { reports = "read" } }
+      web    = { service_account = "web-bucket", buckets = { assets = "read-write" } }
+      report = { service_account = "report-bucket", buckets = { reports = "read" } }
     }
   }
 
@@ -281,7 +281,7 @@ run "a_binding_to_an_unknown_bucket_is_refused" {
 
   variables {
     bucket_bindings = {
-      web = { namespace = "default", service_account = "web-bucket", buckets = { nope = "read" } }
+      web = { service_account = "web-bucket", buckets = { nope = "read" } }
     }
   }
 
@@ -295,7 +295,7 @@ run "a_binding_without_a_cluster_is_refused" {
   variables {
     provision_eks = false
     bucket_bindings = {
-      web = { namespace = "default", service_account = "web-bucket", buckets = { assets = "read" } }
+      web = { service_account = "web-bucket", buckets = { assets = "read" } }
     }
   }
 
@@ -308,7 +308,7 @@ run "a_pattern_subject_is_refused" {
 
   variables {
     bucket_bindings = {
-      web = { namespace = "default", service_account = "*", buckets = { assets = "read" } }
+      web = { service_account = "*", buckets = { assets = "read" } }
     }
   }
 

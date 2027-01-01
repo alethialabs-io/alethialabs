@@ -31,7 +31,6 @@ func TestBucketBindingsTfvar_OnlyTheBoundServiceWithItsOwnSubject(t *testing.T) 
 	got := bucketBindingsTfvar(bucketBoundDesign())
 	want := map[string]interface{}{
 		"web": map[string]interface{}{
-			"namespace":       "default",
 			"service_account": "web-bucket",
 			"buckets":         map[string]interface{}{"assets": "read-write"},
 		},

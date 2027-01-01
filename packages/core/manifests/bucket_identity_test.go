@@ -4,6 +4,8 @@
 package manifests
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -224,6 +226,26 @@ func TestBucketUnavailableMatchesTheDesignContract(t *testing.T) {
 		}
 		if BucketIdentityBuilt(cloud) {
 			t.Errorf("%s builds the identity and must not carry a refusal", cloud)
+		}
+	}
+}
+
+// TestBucketIdentityNamespaceMatchesTheTemplates: the namespace the templates put in each identity's
+// trust subject is the namespace the renderer emits the ServiceAccount into. If they drifted, every
+// bound service would be refused by its own identity.
+func TestBucketIdentityNamespaceMatchesTheTemplates(t *testing.T) {
+	local := regexp.MustCompile(`(?m)^\s*bucket_identity_namespace\s*=\s*"([^"]*)"`)
+	for _, cloud := range []string{"aws", "azure"} {
+		src, err := os.ReadFile("../../../infra/templates/project/" + cloud + "/bucket_identity.tf")
+		if err != nil {
+			t.Fatalf("%s: %v", cloud, err)
+		}
+		m := local.FindSubmatch(src)
+		if m == nil {
+			t.Fatalf("%s: bucket_identity.tf defines no literal local.bucket_identity_namespace", cloud)
+		}
+		if string(m[1]) != BucketIdentityNamespace {
+			t.Errorf("%s: template trusts namespace %q, the renderer emits into %q", cloud, m[1], BucketIdentityNamespace)
 		}
 	}
 }
