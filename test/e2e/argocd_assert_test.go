@@ -585,8 +585,9 @@ func TestArgoAppForInfraService_ProviderResolution(t *testing.T) {
 	// point of the loop below is that a cloud gets ITS OWN entry or nothing at all — the ALB
 	// controller must never resolve on azure, nor AGIC on aws.
 	ingressApps := map[string]string{
-		"aws":   "aws-load-balancer-controller",
-		"azure": "ingress-azure",
+		"aws":     "aws-load-balancer-controller",
+		"azure":   "ingress-azure",
+		"hetzner": "alethia-ingress", // the platform Traefik (#10685)
 	}
 	for _, provider := range t2AllProviders() {
 		if app, ok := argoAppForInfraService(provider, "external-dns"); !ok || app != "external-dns" {

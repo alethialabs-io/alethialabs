@@ -51,6 +51,7 @@ export const BYO_RESERVED_NAMESPACES: {
 				"the platform's own controllers (ArgoCD, cert-manager, External Secrets, ingress, DNS, autoscaling) install there",
 			namespaces: [
 				"agic",
+				"alethia-ingress",
 				"argocd",
 				"cert-manager",
 				"external-dns",

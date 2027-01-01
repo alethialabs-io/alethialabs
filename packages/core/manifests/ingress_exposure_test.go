@@ -77,9 +77,11 @@ func TestIngressExposure_AWS(t *testing.T) {
 	}
 }
 
-// TestIngressExposure_OtherCloudsUnchanged checks that non-AWS clouds render no class or annotations.
+// TestIngressExposure_OtherCloudsUnchanged checks that the clouds #10685 does not build public
+// hostnames for (gcp, alibaba, and no cloud) render no class or annotations. Azure and Hetzner moved
+// to the platform Traefik / Application Gateway (ingress_public_test.go).
 func TestIngressExposure_OtherCloudsUnchanged(t *testing.T) {
-	for _, p := range []string{"", "gcp", "azure", "hetzner", "alibaba"} {
+	for _, p := range []string{"", "gcp", "alibaba"} {
 		out := renderOneWithIngress(t, Options{Namespace: "default", Provider: p})
 		if strings.Contains(out, "ingressClassName") || strings.Contains(out, "alb.ingress") {
 			t.Errorf("provider %q must render no ingress class or ALB annotations:\n%s", p, out)

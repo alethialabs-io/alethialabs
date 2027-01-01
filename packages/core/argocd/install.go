@@ -84,20 +84,26 @@ func isOperatorNotReady(kubectlOutput string) bool {
 // The namespace is included because the Secret must exist before the Application's first
 // sync creates it via CreateNamespace=true.
 func externalDNSSecretManifest(secretName, key, token string) string {
+	return namespacedSecretManifest("external-dns", secretName, key, token)
+}
+
+// namespacedSecretManifest builds a Namespace plus a one-key Secret in it, for a Secret that must
+// exist before the Application that creates the namespace first syncs.
+func namespacedSecretManifest(namespace, secretName, key, token string) string {
 	b64 := base64.StdEncoding.EncodeToString
 	return fmt.Sprintf(`apiVersion: v1
 kind: Namespace
 metadata:
-  name: external-dns
+  name: %s
 ---
 apiVersion: v1
 kind: Secret
 metadata:
   name: %s
-  namespace: external-dns
+  namespace: %s
 data:
   %s: %s
-`, secretName, key, b64([]byte(token)))
+`, namespace, secretName, namespace, key, b64([]byte(token)))
 }
 
 // azureDNSConfigJSON builds the `azure.json` external-dns reads on Azure.
@@ -193,18 +199,47 @@ func ExternalDNSSeedFor(f *InfraFacts, cloudflareToken, hetznerToken string) (Ex
 }
 
 // EnsureExternalDNSCredential seeds whatever ExternalDNSSeedFor decides this deploy needs, before
-// the external-dns Application's first sync (mirrors ensureArgoRedisSecret's pre-seed). Idempotent:
-// re-applying refreshes a rotated token on every deploy.
+// the external-dns Application's first sync (mirrors ensureArgoRedisSecret's pre-seed), and then
+// the Hetzner DNS01 webhook's token (EnsureCertManagerHetznerToken): the same Cloud API token, for
+// the DNS automation's other half, seeded at the same point so the deploy path has one call.
+// Idempotent: re-applying refreshes a rotated token on every deploy.
 func EnsureExternalDNSCredential(f *InfraFacts, cloudflareToken, hetznerToken string, stdout, stderr io.Writer) error {
 	seed, err := ExternalDNSSeedFor(f, cloudflareToken, hetznerToken)
 	if err != nil {
 		return err
 	}
-	if !seed.Needed() {
-		return nil
+	if seed.Needed() {
+		fmt.Fprintf(stdout, "Seeding external-dns secret %s...\n", seed.SecretName)
+		if err := ApplyManifest(externalDNSSecretManifest(seed.SecretName, seed.Key, seed.Value), stdout, stderr); err != nil {
+			return err
+		}
 	}
-	fmt.Fprintf(stdout, "Seeding external-dns secret %s...\n", seed.SecretName)
-	return ApplyManifest(externalDNSSecretManifest(seed.SecretName, seed.Key, seed.Value), stdout, stderr)
+	return EnsureCertManagerHetznerToken(f, hetznerToken, stdout, stderr)
+}
+
+// CertManagerHetznerSeedFor decides whether the Hetzner DNS01 webhook's token Secret is seeded, and
+// with what. PURE, like ExternalDNSSeedFor, and gated on the SAME predicate as the webhook
+// Application and the issuer's solver arm (CertManagerHetznerWebhookEnabled), so no token is written
+// for a webhook that is not installed. The zero value means "nothing to seed".
+func CertManagerHetznerSeedFor(f *InfraFacts, hetznerToken string) (ExternalDNSSeed, error) {
+	if !f.CertManagerHetznerWebhookEnabled() {
+		return ExternalDNSSeed{}, nil
+	}
+	if hetznerToken == "" {
+		return ExternalDNSSeed{}, fmt.Errorf("refusing to write an empty %s token secret for the cert-manager Hetzner webhook", certManagerHetznerTokenSecret)
+	}
+	return ExternalDNSSeed{SecretName: certManagerHetznerTokenSecret, Key: certManagerHetznerTokenKey, Value: hetznerToken}, nil
+}
+
+// EnsureCertManagerHetznerToken seeds the Hetzner Cloud API token into the cert-manager namespace
+// for the DNS01 webhook, when CertManagerHetznerSeedFor says so. The token is never logged.
+func EnsureCertManagerHetznerToken(f *InfraFacts, hetznerToken string, stdout, stderr io.Writer) error {
+	seed, err := CertManagerHetznerSeedFor(f, hetznerToken)
+	if err != nil || !seed.Needed() {
+		return err
+	}
+	fmt.Fprintf(stdout, "Seeding cert-manager secret %s for the Hetzner DNS01 webhook...\n", seed.SecretName)
+	return ApplyManifest(namespacedSecretManifest(certManagerNamespace, seed.SecretName, seed.Key, seed.Value), stdout, stderr)
 }
 
 // secretsSaaSCredentialManifest builds the namespace + credential Secret manifest a pluggable SaaS
@@ -795,6 +830,16 @@ func CleanupSkippedInfraServices(facts *InfraFacts, stdout, stderr io.Writer) []
 		cmd := fmt.Sprintf("kubectl delete clusterissuer %s --ignore-not-found --timeout=60s", CertManagerIssuerName)
 		if err := deleteIfKindServed(cmd, stdout, stderr); err != nil {
 			warn(fmt.Sprintf("could not remove stale cert-manager ClusterIssuer %s: %v", CertManagerIssuerName, err))
+		}
+	}
+	// The platform Traefik, on the one cloud where it can stop rendering: Azure, once the deploy
+	// provisions an Application Gateway. Public Ingresses move to AGIC's class in the same deploy
+	// (the renderer reads the same output), so the Traefik and its load balancer serve nothing. It
+	// owns no CRDs (skipCrds), so removing the Application removes only its own objects.
+	if facts.Provider == "azure" && !facts.PlatformTraefikEnabled() {
+		cmd := fmt.Sprintf("kubectl delete application %s -n argocd --ignore-not-found --timeout=60s", PlatformTraefikApp)
+		if err := utils.ExecuteCommand(cmd, ".", nil, stdout, stderr); err != nil {
+			warn(fmt.Sprintf("could not remove the stale platform Traefik application: %v", err))
 		}
 	}
 	esoStores := clusterSecretStoreRenderSet(facts)

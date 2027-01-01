@@ -18,6 +18,7 @@ import type {
 	GitopsCredentialStatus,
 	GitopsDeployStatus,
 } from "@/lib/gitops/deploy-status";
+import type { DnsDelegationStatus } from "@/lib/gitops/dns-delegation";
 import type { ByoAdmissionNamespaceReport } from "@/types/jsonb.types";
 import { useRelativeTime } from "@/components/time/relative-time";
 
@@ -83,7 +84,12 @@ function rollup(status: GitopsDeployStatus, t: DeployT): string {
 	if (degraded) parts.push(t("rollup.degraded", { count: degraded }));
 	if (outOfSync) parts.push(t("rollup.outOfSync", { count: outOfSync }));
 	if (warned) parts.push(t("rollup.warnings", { count: warned }));
-	if (!degraded && !outOfSync && !warned) parts.push(t("rollup.allHealthy"));
+	// A certificate that is not issued and a domain that is not delegated are not "all healthy" (#10685).
+	const uncertified = status.services.filter((r) => r.certificate).length;
+	const undelegated = status.delegation?.state === "not_delegated";
+	if (uncertified) parts.push(t("rollup.certificates", { count: uncertified }));
+	if (undelegated) parts.push(t("rollup.undelegated"));
+	if (!degraded && !outOfSync && !warned && !uncertified && !undelegated) parts.push(t("rollup.allHealthy"));
 	return parts.join(" · ");
 }
 
@@ -224,8 +230,9 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
 	);
 }
 
-/** One component row: name + optional ArgoCD message, health + sync badges. */
+/** One component row: name + optional ArgoCD message and certificate reason, health + sync badges. */
 function ComponentRow({ row }: { row: GitopsComponentRow }) {
+	const t = useTranslations("agent.deploy.certificate");
 	return (
 		<div className="flex items-start justify-between gap-3 border-b border-border py-2 last:border-0">
 			<div className="flex min-w-0 flex-col gap-0.5">
@@ -233,6 +240,11 @@ function ComponentRow({ row }: { row: GitopsComponentRow }) {
 				{row.message && (
 					<span className="text-ui-xs leading-snug text-muted-foreground">
 						{row.message}
+					</span>
+				)}
+				{row.certificate && (
+					<span className="text-ui-xs leading-snug text-foreground">
+						{t(row.certificate.source, { reason: row.certificate.reason })}
 					</span>
 				)}
 			</div>
@@ -266,6 +278,37 @@ function Group({
 			) : (
 				rows.map((row) => <ComponentRow key={row.name} row={row} />)
 			)}
+		</Section>
+	);
+}
+
+/**
+ * The domain's delegation (#10685): when the registrar does not send the domain to the zone the deploy
+ * created, the name servers to set, one per line so each can be copied. Re-checked on every read of the
+ * status; nothing here polls.
+ */
+function DelegationNotice({ delegation }: { delegation: DnsDelegationStatus }) {
+	const t = useTranslations("agent.deploy.delegation");
+	if (delegation.state !== "not_delegated") return null;
+	return (
+		<Section
+			title={t("title")}
+			hint={
+				delegation.registrarNameServers.length > 0
+					? t("currently", { servers: delegation.registrarNameServers.join(", ") })
+					: t("none")
+			}
+		>
+			<p className="pt-2 text-xs leading-snug text-foreground">
+				{t("setThese", { domain: delegation.domain })}
+			</p>
+			<ul className="py-2">
+				{delegation.zoneNameServers.map((ns) => (
+					<li key={ns} className="font-mono text-ui-xs leading-relaxed text-foreground select-all">
+						{ns}
+					</li>
+				))}
+			</ul>
 		</Section>
 	);
 }
@@ -354,6 +397,8 @@ export function DeployPane({ status }: { status: GitopsDeployStatus | null }) {
 					</div>
 				</div>
 			)}
+
+			{status.delegation && <DelegationNotice delegation={status.delegation} />}
 
 			{status.addonDrift.length > 0 && (
 				<Section

@@ -40,12 +40,13 @@ var certManagerIssuerMaxWait = 15 * time.Minute
 // four clouds it renders for. DNS01 needs only the zone, which each of these clouds provisions,
 // and it is also the only challenge type that can issue a wildcard.
 //
-// NO STATIC CREDENTIAL ANYWHERE IN HERE. Each solver authenticates as the identity external-dns
+// NO STATIC CREDENTIAL ON THE CLOUD SOLVERS. Each of route53, clouddns and azuredns authenticates as the identity external-dns
 // ALREADY holds on that cloud, which the IaC additionally binds to `cert-manager:cert-manager`
 // (the IRSA namespace_service_accounts entry / the GCP workload-identity member / the Azure
 // federated-identity credential). cert-manager writes and deletes one TXT record per challenge —
 // precisely the permission external-dns already has and no more — so reusing the identity costs
-// nothing in privilege and removes a second one to keep in step.
+// nothing in privilege and removes a second one to keep in step. Hetzner has no workload identity:
+// its webhook solver names the Secret holding the same Cloud API token external-dns's webhook uses.
 //
 // The `{{ if }}` arms mirror certManagerDNS01Solvers exactly; CertManagerSolver() has already
 // guaranteed the facts each arm reads are non-empty, so no arm can render a half-empty solver.
@@ -91,6 +92,17 @@ spec:
             environment: AzurePublicCloud
             managedIdentity:
               clientID: {{ .Facts.AzureExternalDNSClient }}
+          {{- else if eq .Solver "hetzner-webhook" }}
+          {{- /* Hetzner's webhook (cert-manager.yaml installs it). The one solver here that
+                 holds a credential: the Hetzner Cloud API token, read from a Secret in the
+                 cert-manager namespace that EnsureCertManagerHetznerToken seeds. */}}
+          webhook:
+            groupName: {{ .HetznerGroupName }}
+            solverName: hetzner
+            config:
+              tokenSecretKeyRef:
+                name: {{ .HetznerTokenSecret }}
+                key: {{ .HetznerTokenKey }}
           {{- end }}
         {{- /* Bound to the project's own domain so this issuer can never be used to attempt a
                challenge for a zone the deploy does not own. */}}
@@ -107,7 +119,24 @@ type certManagerIssuerData struct {
 	Facts      *InfraFacts
 	Solver     string
 	IssuerName string
+	// The Hetzner webhook's group and token Secret, named once here and in the seeder.
+	HetznerGroupName   string
+	HetznerTokenSecret string
+	HetznerTokenKey    string
 }
+
+// CertManagerHetznerGroupName is the API group the Hetzner webhook chart registers and the issuer
+// names; it is the chart's default and cert-manager.yaml sets it explicitly.
+const CertManagerHetznerGroupName = "acme.hetzner.com"
+
+// certManagerHetznerTokenSecret and certManagerHetznerTokenKey locate the Hetzner Cloud API token
+// the webhook solver reads, in the cert-manager namespace (a ClusterIssuer's Secrets live in the
+// controller's cluster-resource namespace).
+const (
+	certManagerNamespace          = "cert-manager"
+	certManagerHetznerTokenSecret = "hetzner-secret"
+	certManagerHetznerTokenKey    = "api-token"
+)
 
 // certManagerIssuerManifest renders the ClusterIssuer for these facts, or "" when this deploy
 // cannot honestly issue. It reads CertManagerIssuerEnabled — NOT CertManagerEnabled, which is now
@@ -128,6 +157,10 @@ func certManagerIssuerManifest(facts *InfraFacts) (string, error) {
 		Facts:      facts,
 		Solver:     facts.CertManagerSolver(),
 		IssuerName: CertManagerIssuerName,
+
+		HetznerGroupName:   CertManagerHetznerGroupName,
+		HetznerTokenSecret: certManagerHetznerTokenSecret,
+		HetznerTokenKey:    certManagerHetznerTokenKey,
 	}
 	if err := certManagerIssuerTmpl.Execute(&buf, data); err != nil {
 		return "", fmt.Errorf("render cert-manager ClusterIssuer: %w", err)
