@@ -520,19 +520,18 @@ test.describe("RBAC — Single Sign-On", () => {
 	test("Hobby: SSO surface shows the Enterprise upsell", async ({ owner }) => {
 		await owner.page.goto(ssoUrl(owner.orgSlug));
 		await expect(owner.page).not.toHaveURL(/\/login/);
-		// `exact`: the upsell's own title. Where Sign-in requirements is drawn above it (#8656), the
-		// upsell sits under a "Single sign-on" section heading, which a substring match also resolves.
-		await expect(owner.page.getByRole("heading", { name: "Single Sign-On", exact: true })).toBeVisible({
+		// The page's one upsell, in its own words (org settings design 2026-12-31, Δ4), under the
+		// "Single sign-on" section heading that Sign-in requirements sits above (#8656).
+		await expect(owner.page.getByRole("heading", { name: "Single sign-on comes with Enterprise", exact: true })).toBeVisible({
 			timeout: 30_000,
 		});
-		await expect(owner.page.getByText("Available on the Enterprise plan.")).toBeVisible();
 		// Provider registration only exists once entitled — Hobby cannot register an IdP.
 		await expect(owner.page.getByRole("button", { name: /register provider/i })).toHaveCount(0);
 	});
 
 	test("Pro: SSO stays Enterprise-gated (no provider registration)", async ({ team }) => {
 		await team.page.goto(ssoUrl(team.orgSlug));
-		await expect(team.page.getByRole("heading", { name: "Single Sign-On", exact: true })).toBeVisible({
+		await expect(team.page.getByRole("heading", { name: "Single sign-on comes with Enterprise", exact: true })).toBeVisible({
 			timeout: 30_000,
 		});
 	});

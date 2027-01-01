@@ -37,7 +37,7 @@ vi.mock("sonner", () => ({
 	},
 }));
 
-import { ProviderSheet } from "@/components/settings/sso/provider-sheet";
+import { ProviderDialog } from "@/components/settings/sso/provider-dialog";
 
 const ORIGIN = "https://console.example";
 
@@ -74,9 +74,9 @@ beforeEach(() => {
 	vi.clearAllMocks();
 });
 
-describe("ProviderSheet — a refused save", () => {
+describe("ProviderDialog — a refused save", () => {
 	it("cannot save an edit that changes nothing", () => {
-		render(<ProviderSheet open onOpenChange={vi.fn()} provider={PROVIDER} canManage origin={ORIGIN} />);
+		render(<ProviderDialog open onOpenChange={vi.fn()} provider={PROVIDER} canManage origin={ORIGIN} slug="acme" />);
 		expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 	});
 
@@ -87,7 +87,7 @@ describe("ProviderSheet — a refused save", () => {
 		});
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage origin={ORIGIN} />);
+		render(<ProviderDialog open onOpenChange={onOpenChange} provider={PROVIDER} canManage origin={ORIGIN} slug="acme" />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -117,7 +117,7 @@ describe("ProviderSheet — a refused save", () => {
 		});
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage origin={ORIGIN} />);
+		render(<ProviderDialog open onOpenChange={onOpenChange} provider={PROVIDER} canManage origin={ORIGIN} slug="acme" />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -131,7 +131,7 @@ describe("ProviderSheet — a refused save", () => {
 		updateSsoProvider.mockResolvedValue({ ok: true, data: { updated: true } });
 		const onOpenChange = vi.fn();
 		const user = userEvent.setup();
-		render(<ProviderSheet open onOpenChange={onOpenChange} provider={PROVIDER} canManage origin={ORIGIN} />);
+		render(<ProviderDialog open onOpenChange={onOpenChange} provider={PROVIDER} canManage origin={ORIGIN} slug="acme" />);
 
 		await editIssuer(user, "https://acme.okta.com/oauth2");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));

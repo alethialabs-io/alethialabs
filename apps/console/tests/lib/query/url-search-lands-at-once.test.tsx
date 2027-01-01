@@ -32,7 +32,6 @@ import { act, render, screen } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
-import type { SsoBootstrap } from "@/app/server/actions/sso";
 import type { CaseListItem } from "@/lib/queries/support";
 import { orpc } from "@/lib/rpc/client";
 import type { FakeCall, FakeHandler } from "@/tests/helpers/fake-orpc";
@@ -54,9 +53,8 @@ vi.mock("@/lib/rpc/client", async () => {
 	const { fakeOrpc } = await import("@/tests/helpers/fake-orpc");
 	rpc.handlers["evidence.page"] = () => new Promise(() => {});
 	rpc.handlers["support.cases"] = () => new Promise(() => {});
-	// The Activity feed's pages and the SSO bootstrap are GET reads since #6129.
+	// The Activity feed's pages are GET reads since #6129.
 	rpc.handlers["activity.page"] = () => new Promise(() => {});
-	rpc.handlers["sso.bootstrap"] = () => new Promise(() => {});
 	// The roles rail's custom roles page through `useKeysetList(orpc.members.roles, …)` (LST-8).
 	rpc.handlers["members.roles"] = () => new Promise(() => {});
 	return { orpc: fakeOrpc(rpc.handlers, rpc.calls).orpc };
@@ -67,8 +65,6 @@ const evidenceAsked = () => rpc.calls.filter((c) => c.path === "evidence.page").
 vi.mock("@/app/server/actions/activity", () => ({ getActivityExportCsv: vi.fn() }));
 vi.mock("@/app/server/actions/members", () => ({ getMembers: vi.fn(() => new Promise(() => {})) }));
 
-/** Every search `useSsoProvidersQuery` was called with, in render order. */
-const asked = vi.hoisted(() => ({ sso: [] as Array<string | undefined> }));
 /** Every search the roles rail's `members.roles` read was asked for, in order. */
 const rolesAsked = () =>
 	rpc.calls
@@ -94,13 +90,6 @@ const catalog = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/query/use-roles-query", () => ({
 	useRoleCatalogQuery: () => ({ data: catalog.data, error: null, isPending: false, isError: false }),
-}));
-vi.mock("@/lib/query/use-sso-query", () => ({
-	useSsoProvidersQuery: (filter?: { search?: string }) => {
-		asked.sso.push(filter?.search);
-		return { data: [], isFetching: false, isPlaceholderData: false, isPending: false, isError: false, error: null };
-	},
-	ssoReadKeys: () => [],
 }));
 vi.mock("@/app/server/actions/roles", () => ({ deleteRole: vi.fn(async () => ({ ok: true, data: { id: "" } })) }));
 vi.mock("@/app/server/actions/connectors", () => ({
@@ -137,7 +126,6 @@ vi.mock("@/components/org/upgrade-sheet-provider", async (importOriginal) => ({
 }));
 vi.mock("@/components/settings/upgrade/upgrade-dialog", () => ({ UpgradeDialog: () => null }));
 vi.mock("@/components/settings/roles/role-sheet", () => ({ RoleSheet: () => null }));
-vi.mock("@/components/settings/sso/provider-sheet", () => ({ ProviderSheet: () => null }));
 vi.mock("@/components/classification/classification-chips", () => ({ ClassificationChips: () => null }));
 vi.mock("@/components/classification/classification-control", () => ({ ClassificationControl: () => null }));
 
@@ -146,13 +134,12 @@ import { buildConnectionRows, connectionFacets } from "@/components/connectors/c
 import { DEFAULT_EVIDENCE_FILTERS } from "@/components/evidence/evidence-query";
 import { ActivityLog } from "@/components/settings/activity/activity-log";
 import { RolesManager } from "@/components/settings/roles/roles-manager";
-import { SsoManager } from "@/components/settings/sso/sso-manager";
 import { CaseList } from "@/components/support/cases/case-list";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
 import { useEvidenceQuery } from "@/lib/query/use-evidence-query";
 import { useConnectorFilters } from "@/lib/stores/use-connector-filters";
 import { useEvidenceFilters } from "@/lib/stores/use-evidence-filters";
-import { useActivityFilters, useRolesFilters, useSsoFilters } from "@/lib/stores/use-settings-filters";
+import { useActivityFilters, useRolesFilters } from "@/lib/stores/use-settings-filters";
 import { useSupportFilters } from "@/lib/stores/use-support-filters";
 
 /** Renders under a fresh QueryClient — a shared one would carry one test's keys into the next. */
@@ -174,12 +161,10 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	vi.clearAllMocks();
 	sessionStorage.clear();
-	asked.sso.length = 0;
 	rpc.calls.length = 0;
 	useEvidenceFilters.getState().reset();
 	useActivityFilters.getState().reset();
 	useRolesFilters.getState().reset();
-	useSsoFilters.getState().reset();
 	useSupportFilters.getState().reset();
 	useConnectorFilters.getState().reset();
 });
@@ -297,24 +282,6 @@ describe("RolesManager — ~/settings/roles?search=…", () => {
 		await settleWithoutTime();
 
 		expect(rolesAsked()).toContain("deployer");
-	});
-});
-
-describe("SsoManager — ~/settings/sso?search=…", () => {
-	const bootstrap: SsoBootstrap = {
-		sso: true,
-		canManage: false,
-		orgId: "org-acme",
-		slug: "acme",
-		origin: "https://console.example",
-	};
-
-	it("asks for the link's search before any debounce has elapsed", async () => {
-		currentSearch = "search=okta";
-		renderWithClient(<SsoManager bootstrap={bootstrap} />);
-		await settleWithoutTime();
-
-		expect(asked.sso).toContain("okta");
 	});
 });
 
