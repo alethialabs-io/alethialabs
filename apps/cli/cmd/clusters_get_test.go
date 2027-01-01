@@ -782,7 +782,7 @@ func TestClusterVersionRows(t *testing.T) {
 		VersionState: "read", VersionRunning: strPtr("1.34.3"), VersionDesigned: strPtr("1.34"),
 		VersionReadAt: strPtr("2027-01-01T08:00:00Z"), VersionDrift: "ahead", VersionDriftLevel: strPtr("patch"),
 		NodePoolsDiffering: []api.ClusterNodePool{{Name: "user", Version: "1.33.6"}},
-		SupportEnd: strPtr("2027-02-28"), SupportDaysLeft: intPtr(58), SupportWarning: strPtr("within_60_days"),
+		SupportEnd:         strPtr("2027-02-28"), SupportDaysLeft: intPtr(58), SupportWarning: strPtr("within_60_days"),
 		SupportPlan: strPtr("standard"), SupportSource: strPtr("dated_table"), SupportAsOf: strPtr("2026-12-31"),
 	}})
 	if v := read["Version"]; len(v) != 1 || !strings.Contains(v[0], "1.34.3 (ahead of 1.34)") || !strings.Contains(v[0], "read from the cloud at 2027-01-01T08:00:00Z") {
