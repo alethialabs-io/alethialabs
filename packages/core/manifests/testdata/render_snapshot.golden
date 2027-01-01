@@ -1314,8 +1314,10 @@ spec:
 
 === provider hetzner
 --- skipped
-binding api→database/orders-db: On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address and credentials to a service. Remove this binding to deploy now; Hetzner bindings are being built — binding omitted (fail-closed)
-binding api→cache/sessions: On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address and credentials to a service. Remove this binding to deploy now; Hetzner bindings are being built — binding omitted (fail-closed)
+binding facet "endpoint" (env DB_HOST) for api→database/orders-db: On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address, database name or credentials to a service; only the port is set. Give the service its connection in its own configuration until Hetzner bindings are built — env omitted
+binding credential facet "username" (env DB_USER) for api→database/orders-db: On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address, database name or credentials to a service; only the port is set. Give the service its connection in its own configuration until Hetzner bindings are built — env omitted (fail-closed)
+binding credential facet "password" (env DB_PASSWORD) for api→database/orders-db: On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address, database name or credentials to a service; only the port is set. Give the service its connection in its own configuration until Hetzner bindings are built — env omitted (fail-closed)
+binding facet "endpoint" (env CACHE_HOST) for api→cache/sessions: On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address, database name or credentials to a service; only the port is set. Give the service its connection in its own configuration until Hetzner bindings are built — env omitted
 secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
 binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could not be resolved — env omitted
 binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
@@ -1362,6 +1364,10 @@ spec:
           env:
             - name: "LOG_LEVEL"
               value: "info"
+            - name: "DB_PORT"
+              value: "5432"
+            - name: "CACHE_PORT"
+              value: "6379"
             - name: "STRIPE_KEY"
               valueFrom:
                 secretKeyRef:

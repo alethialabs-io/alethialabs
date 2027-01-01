@@ -215,9 +215,52 @@ func TestBindings_UnbindableKindsFailClosedWithTheirSentence(t *testing.T) {
 			t.Errorf("%s bucket: env=%v secret=%v unresolved=%v", provider, r.env, r.secretEnv, r.unresolved)
 		}
 	}
+}
+
+// TestBindings_HetznerKeepsThePortAndDropsOnlyWhatCannotResolve: a Hetzner database or cache binding
+// behaves as it did before #10683 — the conventional port is set — except that the credential
+// references to a Secret nobody writes are gone (the pod used to sit in CreateContainerConfigError),
+// and every omitted facet names the reason.
+func TestBindings_HetznerKeepsThePortAndDropsOnlyWhatCannotResolve(t *testing.T) {
 	r := resolveBindings("web", Options{Provider: "hetzner"}, goldenBindings())
-	if len(r.env)+len(r.secretEnv) != 0 || len(r.unresolved) != 2 || !strings.Contains(r.unresolved[0], hetznerDataBindingUnbuilt) {
-		t.Errorf("hetzner: env=%v secret=%v unresolved=%v", r.env, r.secretEnv, r.unresolved)
+	if len(r.secretEnv) != 0 {
+		t.Errorf("hetzner must reference no Secret, got %v", r.secretEnv)
+	}
+	if len(r.env) != 1 || r.env[0].Name != "PGPORT" || r.env[0].Value != "5432" {
+		t.Errorf("hetzner plain env = %v, want only PGPORT=5432", r.env)
+	}
+	// DATABASE_URL, PGHOST, PGDATABASE, PGUSER, PGPASSWORD and REDIS_URL: six facets, each named.
+	if len(r.unresolved) != 6 {
+		t.Fatalf("unresolved = %v", r.unresolved)
+	}
+	for _, u := range r.unresolved {
+		if !strings.Contains(u, hetznerDataBindingUnbuilt) {
+			t.Errorf("reason missing the Hetzner sentence: %s", u)
+		}
+	}
+}
+
+// TestBindingProblems_OnlyABucketRefuses: every problem but a bucket binding is a plan warning, so a
+// design that deployed before #10683 still plans; its warning says what the service will not receive.
+func TestBindingProblems_OnlyABucketRefuses(t *testing.T) {
+	svc := []types.ProjectServiceConfig{{Name: "web", Bindings: append(goldenBindings(),
+		types.ServiceBinding{Target: types.ServiceBindingTarget{Kind: bindingKindBucket, Name: "uploads"}, Inject: []types.ServiceBindingInjection{{Env: "S3_BUCKET", From: types.ServiceBindingFacetEndpoint}}})}}
+	got := BindingProblems("hetzner", svc, nil, nil)
+	refused := 0
+	for _, p := range got {
+		if p.Refuse {
+			refused++
+			if p.Target.Kind != bindingKindBucket {
+				t.Errorf("a non-bucket problem refuses: %+v", p)
+			}
+			continue
+		}
+		if !strings.HasPrefix(p.Warning(), `service "web" will not receive `+p.Env+" (binding to ") {
+			t.Errorf("warning = %q", p.Warning())
+		}
+	}
+	if refused != 1 || len(got) != 7 {
+		t.Errorf("refused=%d problems=%d: %+v", refused, len(got), got)
 	}
 }
 
@@ -376,6 +419,16 @@ func TestBindingFacetProblem_Edges(t *testing.T) {
 	}
 	if got := BindingFacetProblem("aws", types.ServiceBindingTarget{Kind: types.ServiceBindingKindSecret, Name: "s"}, types.ServiceBindingFacetValue, "", false); got != "" {
 		t.Errorf("secret kind = %q", got)
+	}
+	hzCache := types.ServiceBindingTarget{Kind: types.ServiceBindingKindCache, Name: "redis"}
+	if got := BindingFacetProblem("hetzner", hzCache, types.ServiceBindingFacetPort, "", false); got != "" {
+		t.Errorf("hetzner port = %q, want it to resolve", got)
+	}
+	if got := BindingFacetProblem("hetzner", hzCache, types.ServiceBindingFacetValue, "", false); got != valueFacetIsSecretOnly {
+		t.Errorf("hetzner value = %q", got)
+	}
+	if got := BindingFacetProblem("hetzner", hzCache, types.ServiceBindingFacetDatabase, "", false); got != cacheHasNoDatabaseName {
+		t.Errorf("hetzner cache database = %q", got)
 	}
 	if got := bucketUnavailableReason("civo"); !strings.Contains(got, "not built for this cloud") {
 		t.Errorf("default bucket reason = %q", got)

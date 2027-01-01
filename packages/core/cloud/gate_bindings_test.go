@@ -26,8 +26,9 @@ func bindingDesign(kind types.ServiceBindingKind, inj ...types.ServiceBindingInj
 	}
 }
 
-// TestValidateBindings refuses, before anything is provisioned, exactly the binding facets the render
-// would leave out — and passes the golden app's Postgres and Redis bindings on AWS and Azure.
+// TestValidateBindings refuses a bucket binding before anything is provisioned, and passes everything
+// else: the golden app's Postgres and Redis on AWS and Azure resolve, and what does not resolve
+// elsewhere is a plan warning (TestBindingPlanWarnings).
 func TestValidateBindings(t *testing.T) {
 	url := types.ServiceBindingInjection{Env: "DATABASE_URL", From: types.ServiceBindingFacetConnectionString}
 	redisURL := types.ServiceBindingInjection{Env: "REDIS_URL", From: types.ServiceBindingFacetConnectionString}
@@ -43,8 +44,9 @@ func TestValidateBindings(t *testing.T) {
 		{"aws redis url", "aws", bindingDesign(types.ServiceBindingKindCache, redisURL), ""},
 		{"azure postgres url", "azure", bindingDesign(types.ServiceBindingKindDatabase, url), ""},
 		{"azure redis url", "azure", bindingDesign(types.ServiceBindingKindCache, redisURL), ""},
-		{"gcp redis url", "gcp", bindingDesign(types.ServiceBindingKindCache, redisURL), "Memorystore"},
-		{"hetzner postgres", "hetzner", bindingDesign(types.ServiceBindingKindDatabase, url), "On Hetzner"},
+		// Reported in the plan as a warning, not refused: these designs deployed before #10683.
+		{"gcp redis url warns", "gcp", bindingDesign(types.ServiceBindingKindCache, redisURL), ""},
+		{"hetzner postgres warns", "hetzner", bindingDesign(types.ServiceBindingKindDatabase, url), ""},
 		{"aws bucket", "aws", bindingDesign("bucket", bucket), "a role that can reach only that bucket"},
 		{"azure bucket", "azure", bindingDesign("bucket", bucket), "managed identity"},
 		{"hetzner bucket", "hetzner", bindingDesign("bucket", bucket), "Object Storage key"},
@@ -67,5 +69,22 @@ func TestValidateBindings_ReachedThroughCloudGates(t *testing.T) {
 	bucket := bindingDesign("bucket", types.ServiceBindingInjection{Env: "S3_BUCKET", From: types.ServiceBindingFacetEndpoint})
 	if err := validateCloudGates(bucket, "aws"); err == nil || !strings.Contains(err.Error(), "bucket") {
 		t.Fatalf("validateCloudGates did not run the binding gate: %v", err)
+	}
+}
+
+// TestBindingPlanWarnings: what a service will not receive is printed in the plan, and a design that
+// resolves everything prints nothing.
+func TestBindingPlanWarnings(t *testing.T) {
+	url := types.ServiceBindingInjection{Env: "DATABASE_URL", From: types.ServiceBindingFacetConnectionString}
+	if got := BindingPlanWarnings(bindingDesign(types.ServiceBindingKindDatabase, url), "aws"); len(got) != 0 {
+		t.Errorf("aws warnings = %v", got)
+	}
+	got := BindingPlanWarnings(bindingDesign(types.ServiceBindingKindDatabase, url), "hetzner")
+	if len(got) != 1 || !strings.Contains(got[0], `service "web" will not receive DATABASE_URL`) || !strings.Contains(got[0], "only the port is set") {
+		t.Errorf("hetzner warnings = %v", got)
+	}
+	bucket := bindingDesign("bucket", types.ServiceBindingInjection{Env: "S3_BUCKET", From: types.ServiceBindingFacetEndpoint})
+	if got := BindingPlanWarnings(bucket, "aws"); len(got) != 0 {
+		t.Errorf("a refusal is not repeated as a warning: %v", got)
 	}
 }

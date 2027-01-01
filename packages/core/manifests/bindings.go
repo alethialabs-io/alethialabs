@@ -50,6 +50,9 @@ type bindingSurface struct {
 	// credentialKey is the output holding the NAME of the secret-store secret whose JSON carries
 	// `username` and `password`. "" → this cloud hands no credential for the kind to a workload.
 	credentialKey string
+	// inCluster marks a cloud whose data services run inside the cluster (Hetzner): the port is
+	// conventional, and nothing else resolves yet (#10683 follow-up FU-1).
+	inCluster bool
 	// scheme is the connection-string scheme ("postgresql", "mysql", "rediss"); "" → none composed.
 	scheme string
 	// query is appended to the connection string ("sslmode=require"); "" → none.
@@ -58,7 +61,7 @@ type bindingSurface struct {
 
 // Sentences a person reads when a binding cannot resolve. Each says what is missing and what to do.
 const (
-	hetznerDataBindingUnbuilt  = "On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address and credentials to a service. Remove this binding to deploy now; Hetzner bindings are being built"
+	hetznerDataBindingUnbuilt  = "On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address, database name or credentials to a service; only the port is set. Give the service its connection in its own configuration until Hetzner bindings are built"
 	gcpCacheCredentialUnbuilt  = "Alethia does not hand a Memorystore cache's credentials to a service on Google Cloud yet. Inject only the endpoint and port from this binding"
 	awsValkeyCredentialUnbuilt = "Alethia does not hand a Valkey cache's credentials to a service on AWS yet. Inject only the endpoint and port, or choose the Redis engine"
 	cacheHasNoDatabaseName     = "A cache has no database name. Remove the \"database\" injection from this binding"
@@ -110,7 +113,7 @@ func bindingSurfaceFor(provider string, kind types.ServiceBindingKind, engine st
 			base.endpointKey, base.databaseKey, base.credentialKey = "cloud_sql_ip", "cloud_sql_database", "cloud_sql_credentials_secret"
 			return base, ""
 		case string(types.CloudProviderHetzner):
-			return bindingSurface{}, hetznerDataBindingUnbuilt
+			return bindingSurface{defaultPort: port, inCluster: true}, ""
 		}
 	case types.ServiceBindingKindCache:
 		switch provider {
@@ -128,7 +131,7 @@ func bindingSurfaceFor(provider string, kind types.ServiceBindingKind, engine st
 		case string(types.CloudProviderGcp):
 			return bindingSurface{endpointKey: "memorystore_host", portKey: "memorystore_port", defaultPort: "6379"}, ""
 		case string(types.CloudProviderHetzner):
-			return bindingSurface{}, hetznerDataBindingUnbuilt
+			return bindingSurface{defaultPort: "6379", inCluster: true}, ""
 		}
 	case bindingKindBucket:
 		return bindingSurface{}, bucketUnavailableReason(provider)
@@ -280,6 +283,21 @@ func BindingFacetProblem(provider string, t types.ServiceBindingTarget, facet ty
 	if reason != "" {
 		return reason
 	}
+	if s.inCluster {
+		// Hetzner: the port is set (the conventional one, as before #10683); every other facet is left
+		// out and named. Reported, not refused — this design deployed before, and its pod now starts,
+		// because the reference to a Secret nobody wrote is gone.
+		if facet == types.ServiceBindingFacetPort {
+			return ""
+		}
+		if facet == types.ServiceBindingFacetValue {
+			return valueFacetIsSecretOnly
+		}
+		if facet == types.ServiceBindingFacetDatabase && t.Kind != types.ServiceBindingKindDatabase {
+			return cacheHasNoDatabaseName
+		}
+		return hetznerDataBindingUnbuilt
+	}
 	if s.endpointKey == "" {
 		// A cloud outside the beta table (Alibaba Cloud is parked, Civo is not a beta cloud): the
 		// render reports each facet it cannot resolve, and this gate makes no promise either way.
@@ -314,13 +332,27 @@ func BindingFacetProblem(provider string, t types.ServiceBindingTarget, facet ty
 	return fmt.Sprintf("The facet %q is not one a binding can inject", facet)
 }
 
-// BindingProblem is one refusal the plan-time gate reports: which binding, which env, and why.
+// BindingProblem is one thing the plan-time gate reports: which binding, which env, why, and whether
+// it refuses the plan.
+//
+// Refuse is set only for what no existing project can hold and no cloud can serve: a bucket binding
+// (the target kind is not even storable yet, and serving it would need a broad credential). Every
+// other problem is a WARNING printed in the plan — the design deployed before #10683, so refusing it
+// would turn a working project's next plan red. The render omits the facet and names it either way.
 type BindingProblem struct {
 	Service string
 	Target  types.ServiceBindingTarget
 	Env     string
 	Facet   types.ServiceBindingFacet
 	Reason  string
+	Refuse  bool
+}
+
+// Warning is the sentence the plan prints for a problem that does not refuse: what the service will
+// not receive, and why.
+func (p BindingProblem) Warning() string {
+	return fmt.Sprintf("service %q will not receive %s (binding to %s %q, facet %s): %s",
+		p.Service, p.Env, p.Target.Kind, p.Target.Name, p.Facet, p.Reason)
 }
 
 // BindingProblems runs BindingFacetProblem over every injection of every service in a design, in
@@ -344,12 +376,12 @@ func BindingProblems(provider string, services []types.ProjectServiceConfig, dbs
 				// no engine: BindingFacetProblem leaves these kinds to their lanes
 			}
 			if len(b.Inject) == 0 && b.Target.Kind == bindingKindBucket && b.Target.Address == "" {
-				out = append(out, BindingProblem{Service: svc.Name, Target: b.Target, Reason: bucketUnavailableReason(provider)})
+				out = append(out, BindingProblem{Service: svc.Name, Target: b.Target, Reason: bucketUnavailableReason(provider), Refuse: true})
 				continue
 			}
 			for _, inj := range b.Inject {
 				if r := BindingFacetProblem(provider, b.Target, inj.From, engine, keyless); r != "" {
-					out = append(out, BindingProblem{Service: svc.Name, Target: b.Target, Env: inj.Env, Facet: inj.From, Reason: r})
+					out = append(out, BindingProblem{Service: svc.Name, Target: b.Target, Env: inj.Env, Facet: inj.From, Reason: r, Refuse: b.Target.Kind == bindingKindBucket})
 				}
 			}
 		}
@@ -410,6 +442,9 @@ func byoCredentialSatisfiable(opts Options, t types.ServiceBindingTarget, facet 
 // conditions exactly — store, RemoteKey, facet property or connection template — so resolveBindings
 // references a Secret key only when that key will exist. Names only; never a value.
 func firstClassCredentialGap(opts Options, s bindingSurface, t types.ServiceBindingTarget, facet string) string {
+	if s.inCluster {
+		return hetznerDataBindingUnbuilt
+	}
 	if s.credentialKey == "" {
 		return fmt.Sprintf("%s provisions no credential secret for a %s that a service can read", providerLabel(opts.Provider), t.Kind)
 	}
@@ -603,9 +638,10 @@ func resolveBindings(serviceName string, opts Options, bindings []types.ServiceB
 				}
 			}
 		}
-		// A first-class kind this cloud cannot bind at all (a Hetzner in-cluster database or cache, a
-		// bucket anywhere until per-service bucket identity exists) is reported ONCE with its sentence
-		// and omitted whole — the same sentence the plan-time gate refuses with.
+		// A first-class kind no cloud can bind yet (a bucket, until per-service bucket identity exists)
+		// is reported ONCE with its sentence and omitted whole — the sentence the plan-time gate
+		// refuses with. A Hetzner database or cache is NOT omitted whole: its port still resolves, as
+		// before #10683, and each other facet is reported on its own.
 		var surface bindingSurface
 		if b.Target.Address == "" {
 			engine := ""
@@ -742,6 +778,12 @@ func resolveBindings(serviceName string, opts Options, bindings []types.ServiceB
 				}
 			}
 			if value == "" {
+				if surface.inCluster {
+					r.unresolved = append(r.unresolved, fmt.Sprintf(
+						"binding facet %q (env %s) for %s→%s/%s: %s — env omitted",
+						inj.From, inj.Env, serviceName, b.Target.Kind, b.Target.Name, hetznerDataBindingUnbuilt))
+					continue
+				}
 				r.unresolved = append(r.unresolved, fmt.Sprintf(
 					"binding facet %q (env %s) for %s→%s/%s could not be resolved — env omitted",
 					inj.From, inj.Env, serviceName, b.Target.Kind, b.Target.Name))

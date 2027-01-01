@@ -23,18 +23,35 @@ import (
 // What it cannot see is left to the render: an output that turns out empty after apply, a BYO-IaC
 // module's outputs, a project secret's store, and a queue (its lane gates it).
 
-// validateBindings refuses the first binding facet this cloud cannot hand to a service.
+// validateBindings refuses a bucket binding — the one binding no cloud can serve yet without a broad
+// credential, and which no existing project can hold. Every other problem is a plan WARNING
+// (BindingPlanWarnings): those designs deployed before, so refusing them would turn a working
+// project's next plan red.
 func validateBindings(config *types.ProjectConfig, cloud string) error {
-	problems := manifests.BindingProblems(cloud, config.Services, config.Databases, config.Caches)
-	if len(problems) == 0 {
-		return nil
+	for _, p := range manifests.BindingProblems(cloud, config.Services, config.Databases, config.Caches) {
+		if !p.Refuse {
+			continue
+		}
+		field := fmt.Sprintf("service %q's binding to %s %q", p.Service, p.Target.Kind, p.Target.Name)
+		got := "bound"
+		if p.Env != "" {
+			field = fmt.Sprintf("service %q's binding to %s %q (env %s, facet %s)", p.Service, p.Target.Kind, p.Target.Name, p.Env, p.Facet)
+			got = "injected"
+		}
+		return configError(field, got, p.Reason)
 	}
-	p := problems[0]
-	field := fmt.Sprintf("service %q's binding to %s %q", p.Service, p.Target.Kind, p.Target.Name)
-	got := "bound"
-	if p.Env != "" {
-		field = fmt.Sprintf("service %q's binding to %s %q (env %s, facet %s)", p.Service, p.Target.Kind, p.Target.Name, p.Env, p.Facet)
-		got = "injected"
+	return nil
+}
+
+// BindingPlanWarnings returns one sentence per binding facet this cloud will not hand to a service,
+// for the plan to print before apply: what the service will not receive, and why. Refusals are not
+// repeated here (ValidateConfig returns them).
+func BindingPlanWarnings(config *types.ProjectConfig, cloud string) []string {
+	var out []string
+	for _, p := range manifests.BindingProblems(cloud, config.Services, config.Databases, config.Caches) {
+		if !p.Refuse {
+			out = append(out, p.Warning())
+		}
 	}
-	return configError(field, got, p.Reason)
+	return out
 }

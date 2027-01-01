@@ -668,6 +668,15 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 
 	fmt.Fprintf(stdout, "Starting deployment for project: %s (provider: %s)\n", vc.ProjectName, provider.Name())
 
+	// A binding facet this cloud will not hand to a service is named here, in the plan, before
+	// apply (#10683). Only a bucket binding refuses (ValidateConfig above); the rest deployed before
+	// and still do, so they are warnings. Names only, never a value.
+	if !byoIac {
+		for _, w := range cloud.BindingPlanWarnings(vc, string(vc.Provider)) {
+			fmt.Fprintf(stdout, "Warning: %s\n", w)
+		}
+	}
+
 	if !params.DryRun {
 		if err := utils.CheckDependencies(provider.RequiredCLIs()...); err != nil {
 			return nil, fmt.Errorf("preflight check failed: %w", err)
