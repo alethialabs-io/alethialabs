@@ -6,7 +6,9 @@
 // vacuously). Built on a COMPLETE valid form so a rejection is the service's fault, not a
 // missing sibling field. The form/AI round-trip + snapshot + Go↔TS parity are the tests lane (#572).
 import { describe, expect, it } from "vitest";
+import { SCHEDULE_REQUIRED_REASON } from "@/lib/validations/design-contract";
 import { projectFormSchema } from "@/lib/validations/project-form.schema";
+import { serviceWorkloadTypeBoardReason, serviceWorkloadTypeUnavailableReason } from "@/lib/validations/service-workload-types";
 
 // A complete valid form baseline (mirrors project-form.schema.test.ts) — vary only `services`.
 const validForm = {
@@ -140,23 +142,42 @@ describe("service form-fragment (W1 seam)", () => {
 	});
 });
 
-// Deployment, Job and CronJob render (lib/validations/service-workload-types.ts, #10681). A CronJob
-// needs a schedule the design cannot store yet, and a StatefulSet has no template, so both still
-// parse as values — a stored design holding one is read — but the design is refused at the service's
-// Type with the reason, on the board, the CLI design route and MCP alike (they share this schema).
+// Deployment, Job and CronJob render (lib/validations/service-workload-types.ts, #10681), and since
+// #10808 a design may hold each — a cron job with its schedule (#10799 stored the column). A
+// StatefulSet has no template, so it still parses as a value — a stored design holding one is read —
+// but is refused at the service's Type with the reason, on the board, the CLI design route and MCP
+// alike (they share this schema).
 describe("service workload types", () => {
 	it("accepts a job: nothing it needs is missing from the design (retries default to 6)", () => {
 		const r = withServices([{ ...fullService, type: "job" }]);
 		expect(r.success).toBe(true);
 	});
 
-	it("refuses a cronjob at its Type, saying the schedule cannot be stored yet", () => {
-		const r = withServices([{ ...fullService, type: "cronjob" }]);
+	it("accepts a cron job that carries a schedule, and keeps the schedule", () => {
+		const r = withServices([{ ...fullService, type: "cronjob", probe: null, schedule: "*/5 * * * *", retries: 2 }]);
+		expect(r.success).toBe(true);
+		if (r.success) {
+			expect(r.data.services[0].schedule).toBe("*/5 * * * *");
+			expect(r.data.services[0].retries).toBe(2);
+		}
+	});
+
+	it("refuses a cron job with no schedule, at its schedule, with the sentence Go also says", () => {
+		const r = withServices([{ ...fullService, type: "cronjob", probe: null }]);
 		expect(r.success).toBe(false);
-		const issue = r.error?.issues.find((i) => i.path.join(".") === "services.0.type");
-		expect(issue?.message).toBe(
-			"CronJob workloads need a schedule, and a design cannot store one yet. Use a Job or a Deployment for now.",
+		const issue = r.error?.issues.find((i) => i.path.join(".") === "services.0.schedule");
+		// types.ScheduleRequiredReason — packages/core/cloud/service_types_test.go holds the Go side.
+		expect(issue?.message).toBe(SCHEDULE_REQUIRED_REASON);
+		expect(r.error?.issues.some((i) => i.path.join(".") === "services.0.type")).toBe(false);
+	});
+
+	it("keeps CronJob un-selectable on the board, which has no schedule control yet", () => {
+		expect(serviceWorkloadTypeUnavailableReason("cronjob")).toBeNull();
+		expect(serviceWorkloadTypeBoardReason("cronjob")).toBe(
+			"The board cannot set a schedule yet. Create a cron job with the CLI or an agent, which can set its schedule, or use a Job or a Deployment here.",
 		);
+		expect(serviceWorkloadTypeBoardReason("job")).toBeNull();
+		expect(serviceWorkloadTypeBoardReason("statefulset")).toBe(serviceWorkloadTypeUnavailableReason("statefulset"));
 	});
 
 	it("refuses a statefulset at its Type, with the reason", () => {

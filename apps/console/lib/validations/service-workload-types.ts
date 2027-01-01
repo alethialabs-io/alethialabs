@@ -13,11 +13,13 @@
 // `TestRenderedServiceWorkloadTypesMirror` fails when RENDERED_SERVICE_WORKLOAD_TYPES and the Go list
 // differ.
 //
-// RENDERED is not the same as DESIGNABLE. A cron job renders, but it needs a schedule, and a design
-// cannot store one yet: `project_services` has no schedule column, and the contract keeps `schedule`
-// un-offered until it does. So the console still refuses a cron job, with a reason that says exactly
-// that; the lane that adds the column removes "cronjob" from AWAITING_STORAGE. A job needs nothing
-// the design cannot store (its retries default to Kubernetes' 6), so it is designable now.
+// DESIGNABLE is not the same as CHOOSABLE ON THE BOARD. A cron job renders and, since #10799 stored
+// `schedule` and #10808 offered it, a design may hold one: the validator, MCP `apply_design_patch`
+// and `alethia project design apply` all accept a cron job that carries a schedule. The board's
+// inspector has no schedule control yet, though, so a person who picked CronJob there could never
+// save the service (the validator refuses a cron job with no schedule). The inspector therefore keeps
+// CronJob un-selectable, with {@link serviceWorkloadTypeBoardReason}, until the control lands — the
+// lane that builds it removes "cronjob" from AWAITING_BOARD_CONTROL.
 
 import type { serviceWorkloadType } from "@/lib/db/schema/enums";
 
@@ -27,8 +29,8 @@ type ServiceWorkloadType = (typeof serviceWorkloadType.enumValues)[number];
 /** The workload types the renderer has a template for. Mirrors Go's RenderedServiceWorkloadTypes. */
 export const RENDERED_SERVICE_WORKLOAD_TYPES = ["deployment", "job", "cronjob"] as const satisfies readonly ServiceWorkloadType[];
 
-/** Rendered types a design cannot hold yet, because a field they require has no column. */
-const AWAITING_STORAGE: readonly ServiceWorkloadType[] = ["cronjob"];
+/** Designable types the board cannot create yet, because a field they require has no control there. */
+const AWAITING_BOARD_CONTROL: readonly ServiceWorkloadType[] = ["cronjob"];
 
 /** What each type is called where a person reads it. */
 const TYPE_LABEL: Record<ServiceWorkloadType, string> = {
@@ -39,14 +41,23 @@ const TYPE_LABEL: Record<ServiceWorkloadType, string> = {
 };
 
 /**
- * Why a service of `type` cannot be designed today, or null when it can. One sentence, shared by
- * the inspector's disabled option and the validator's refusal.
+ * Why a service of `type` cannot be designed today, or null when it can. The validator's refusal, and
+ * the inspector's disabled option through {@link serviceWorkloadTypeBoardReason}.
  */
 export function serviceWorkloadTypeUnavailableReason(type: string): string | null {
-	if (AWAITING_STORAGE.some((t) => t === type)) {
-		return "CronJob workloads need a schedule, and a design cannot store one yet. Use a Job or a Deployment for now.";
-	}
 	if (RENDERED_SERVICE_WORKLOAD_TYPES.some((t) => t === type)) return null;
 	const label = Object.entries(TYPE_LABEL).find(([value]) => value === type)?.[1] ?? type;
 	return `${label} workloads are not deployed yet. Change the type to Deployment or Job.`;
+}
+
+/**
+ * Why the board's inspector cannot create a service of `type`, or null when it can: the design
+ * refusal above, plus the designable types the board has no control for yet. The validator does NOT
+ * use this — a cron job with a schedule set by the CLI or an agent is a valid design.
+ */
+export function serviceWorkloadTypeBoardReason(type: string): string | null {
+	if (AWAITING_BOARD_CONTROL.some((t) => t === type)) {
+		return "The board cannot set a schedule yet. Create a cron job with the CLI or an agent, which can set its schedule, or use a Job or a Deployment here.";
+	}
+	return serviceWorkloadTypeUnavailableReason(type);
 }

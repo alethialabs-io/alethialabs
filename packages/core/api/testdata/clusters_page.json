@@ -19,7 +19,30 @@
 			"project_name": "string",
 			"resource_name": "string",
 			"environment": "string",
-			"region": "string"
+			"region": "string",
+			"version": {
+				"version_state": "read",
+				"version_running": "string",
+				"version_designed": "string",
+				"version_read_at": "string",
+				"version_last_read_at": "string",
+				"version_drift": "none",
+				"version_drift_level": "minor",
+				"node_pools_differing": [
+					{
+						"name": "string",
+						"version": "string"
+					}
+				],
+				"support_end": "string",
+				"support_plan": "standard",
+				"support_days_left": 0,
+				"support_warning": "none",
+				"support_source": "provider_api",
+				"support_source_url": "string",
+				"support_as_of": "string",
+				"version_note": "string"
+			}
 		}
 	],
 	"page": {

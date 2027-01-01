@@ -8,6 +8,10 @@ import (
 	"fmt"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
+	"github.com/alethialabs-io/alethialabs/packages/core/types"
+	"github.com/alethialabs-io/alethialabs/packages/core/upgrade/readback"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/eks"
 )
 
 // executeProbeCluster handles a PROBE_CLUSTER job — "is the customer's cluster actually
@@ -64,8 +68,10 @@ func (w *Runner) executeProbeCluster(ctx context.Context, job *Job, provider str
 		// hetzner: probe with a kubeconfig minted now from the state's talosconfig, not the certificate
 		// the last apply stored — that one expires, and the probe then reported a healthy cluster down (#5330).
 		TalosMint: mintFromTalosconfig,
-		Stdout:    stdout,
-		Stderr:    stderr,
+		// The version read-back (#10669) uses the same keyless credentials this job already activated.
+		VersionReadback: versionReadbackClients(ctx, provider, vc),
+		Stdout:          stdout,
+		Stderr:          stderr,
 	})
 	if err != nil {
 		// The probe could not RUN. Distinct from an honest "the cluster is down" (above).
@@ -83,4 +89,30 @@ func (w *Runner) executeProbeCluster(ctx context.Context, job *Job, provider str
 	// The console's status route reads this on SUCCESS → recordProbeResult → environment_probes.
 	_ = w.api.UpdateJobStatus(job.ID, "PROCESSING", "", map[string]any{"probe_result": result})
 	return nil
+}
+
+// versionReadbackClients builds the per-cloud clients the version read-back needs from the
+// credentials the job already holds — the same minters the kubeconfig path uses (kube_token.go,
+// kube_conn_resolver.go), so the read needs no grant or credential the probe does not already
+// have. Only the client for the job's provider is set; hetzner reads through the probe's own
+// kubectl, which the probe fills in. A client that cannot be built is left nil, and the read then
+// records not_read with the reason — the probe itself is never failed by it.
+func versionReadbackClients(ctx context.Context, provider string, vc *types.ProjectConfig) readback.Clients {
+	var c readback.Clients
+	switch provider {
+	case "aws":
+		if cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(vc.Region)); err == nil {
+			c.EKS = eks.NewFromConfig(cfg)
+		}
+	case "gcp":
+		c.GCPToken = func(tctx context.Context) (string, error) {
+			tok, _, err := mintGCPToken(tctx)
+			return tok, err
+		}
+	case "azure":
+		c.ARMToken = func(tctx context.Context) (string, error) {
+			return workloadIdentityAADToken(tctx, azureARMScope)
+		}
+	}
+	return c
 }

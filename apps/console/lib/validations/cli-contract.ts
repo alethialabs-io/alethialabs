@@ -4,6 +4,7 @@
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 import { pageInfoSchema } from "@/lib/cli/paging";
+import { clusterVersionFieldsSchema } from "@/lib/clusters/version-readback";
 import {
 	cloudIdentities,
 	jobLogs,
@@ -119,6 +120,10 @@ export const clusterWire = createSelectSchema(projectCluster, {
 		resource_name: z.string().nullable(),
 		environment: z.string(),
 		region: z.string(),
+		// The Kubernetes version the cloud reports the cluster RUNS, its support end and drift
+		// (lib/clusters/version-readback.ts, #10669) — the fields `list_resources kind=cluster` carries.
+		// `cluster_version` above is the design's. Null for a cluster with no environment to probe.
+		version: clusterVersionFieldsSchema.nullable(),
 	});
 
 /** Compact ArgoCD / GitOps posture for a cluster's default environment, derived from the

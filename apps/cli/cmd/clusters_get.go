@@ -332,9 +332,7 @@ func clusterFieldRows(c *api.ClusterSummary, g *api.ClusterGitops, k *api.Cluste
 	if c.ClusterName != "" {
 		rows = append(rows, []string{"Cluster", c.ClusterName})
 	}
-	if c.ClusterVersion != "" {
-		rows = append(rows, []string{"Version", ui.Cell(outFmt, c.ClusterVersion, "K8s "+c.ClusterVersion)})
-	}
+	rows = append(rows, clusterVersionRows(c, outFmt)...)
 	if c.Region != "" {
 		rows = append(rows, []string{"Region", c.Region})
 	}
@@ -368,6 +366,57 @@ func clusterFieldRows(c *api.ClusterSummary, g *api.ClusterGitops, k *api.Cluste
 		if g != nil {
 			rows = append(rows, gitopsRows(g)...)
 		}
+	}
+	return rows
+}
+
+// clusterVersionRows are the version rows of the card (#10669): the version the cloud reports the
+// cluster runs and when it was read, the designed version labelled as designed, the node pools on
+// another version, and when support ends with where that date comes from. Not read is its own
+// answer and never shows the designed version as running. A server older than #10669 sends no
+// version object; the designed version is then shown, labelled as designed.
+func clusterVersionRows(c *api.ClusterSummary, outFmt string) [][]string {
+	v := c.Version
+	if v == nil {
+		if c.ClusterVersion == "" {
+			return nil
+		}
+		return [][]string{{"Designed", ui.Cell(outFmt, c.ClusterVersion, "K8s "+c.ClusterVersion+" (designed; the running version was not reported)")}}
+	}
+	var rows [][]string
+	if v.VersionState == "read" && v.VersionRunning != nil {
+		human := "K8s " + *v.VersionRunning + clusterDriftSuffix(v)
+		if v.VersionReadAt != nil {
+			human += " — read from the cloud at " + *v.VersionReadAt
+		}
+		rows = append(rows, []string{"Version", ui.Cell(outFmt, *v.VersionRunning, human)})
+	} else {
+		human := "not read yet"
+		if v.VersionLastReadAt != nil {
+			human += " — last read at " + *v.VersionLastReadAt
+		}
+		if v.VersionNote != nil && *v.VersionNote != "" {
+			human += " (" + *v.VersionNote + ")"
+		}
+		rows = append(rows, []string{"Version", ui.Cell(outFmt, "", human)})
+	}
+	if v.VersionDesigned != nil && *v.VersionDesigned != "" {
+		rows = append(rows, []string{"Designed", *v.VersionDesigned})
+	}
+	for _, p := range v.NodePoolsDiffering {
+		rows = append(rows, []string{"Node pool", p.Name + " runs K8s " + p.Version})
+	}
+	if v.SupportEnd != nil && *v.SupportEnd != "" {
+		human := clusterSupportCell(v, ui.FormatTable)
+		if v.SupportPlan != nil {
+			human += ", " + *v.SupportPlan + " support"
+		}
+		if v.SupportSource != nil && *v.SupportSource == "dated_table" && v.SupportAsOf != nil {
+			human += " — from a published table as of " + *v.SupportAsOf
+		}
+		rows = append(rows, []string{"Support", ui.Cell(outFmt, *v.SupportEnd, human)})
+	} else if v.VersionState == "read" {
+		rows = append(rows, []string{"Support", "end of support unknown"})
 	}
 	return rows
 }

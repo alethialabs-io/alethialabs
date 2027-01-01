@@ -46,8 +46,16 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        // The critical signal at rest — its ink for the label AND the border — with a transparent
+        // fill, the critical surface on hover, and the base focus ring. It used to be
+        // `border-border text-foreground`, which computed to exactly the ink, fill and border of
+        // the outline Cancel beside it: an armed destructive action that looked like Cancel.
+        // `--destructive` IS `--signal-critical` (packages/brand/src/tokens.css); the system has no
+        // hue, so the difference from outline is the full-strength critical border against
+        // outline's faint `--input` hairline. packages/ui/tests/button-variants.test.tsx refuses a
+        // destructive class list that resolves to outline's paint.
         destructive:
-          "border border-border bg-transparent text-foreground shadow-xs hover:border-foreground hover:bg-[var(--signal-critical-surface)] focus-visible:ring-ring/50",
+          "border border-destructive bg-transparent text-destructive shadow-xs hover:bg-[var(--signal-critical-surface)]",
         outline:
           "border border-input bg-input-fill shadow-xs hover:bg-input-fill-hover hover:text-accent-foreground",
         secondary:
