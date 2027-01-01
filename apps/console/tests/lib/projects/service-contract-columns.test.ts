@@ -9,7 +9,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { z } from "zod";
 import { serviceContractFields, type ServiceContractValues, withServiceContractFields } from "@/lib/projects/service-contract-columns";
-import type { serviceContractSchema } from "@/lib/validations/design-contract";
+import { serviceContractSchema } from "@/lib/validations/design-contract";
 import type { ServiceAutoscale, ServiceContractProbe, ServiceDisruptionBudget } from "@/types/jsonb.types";
 
 type Contract = z.output<typeof serviceContractSchema>;
@@ -22,6 +22,13 @@ describe("service contract columns (#10798)", () => {
 		expectTypeOf<ServiceAutoscale>().toEqualTypeOf<NonNullable<Contract["autoscale"]>>();
 		expectTypeOf<NonNullable<ServiceContractValues["schedule"]>>().toEqualTypeOf<NonNullable<Contract["schedule"]>>();
 		expectTypeOf<NonNullable<ServiceContractValues["retries"]>>().toEqualTypeOf<NonNullable<Contract["retries"]>>();
+
+		// And at runtime: a fully populated stored value is exactly what the contract schema accepts.
+		const probe: ServiceContractProbe = { type: "http", path: "/ready", port: 8080, initial_delay_seconds: 5, period_seconds: 10, failure_threshold: 3 };
+		const budget: ServiceDisruptionBudget = { max_unavailable: 2 };
+		const autoscale: ServiceAutoscale = { min_replicas: 2, max_replicas: 6, cpu_target_percent: 70 };
+		const parsed = serviceContractSchema.partial().parse({ readiness_probe: probe, disruption_budget: budget, autoscale });
+		expect(parsed).toEqual({ readiness_probe: probe, disruption_budget: budget, autoscale });
 	});
 
 	it("reads NULL as absent and keeps every set value, including 0", () => {

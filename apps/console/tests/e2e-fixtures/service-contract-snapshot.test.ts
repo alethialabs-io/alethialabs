@@ -272,7 +272,7 @@ describe("the stored service contract fields reach the config snapshot (#10798)"
 
 	it("a service that sets none of them emits none of the keys", async () => {
 		const [svc] = await snapshotOf([plainRow]);
-		for (const key of STORED) expect(svc, key).not.toHaveProperty(key);
+		for (const key of STORED) expect(svc, `${key} is NULL and must be omitted`).not.toHaveProperty(key);
 	});
 });
 
@@ -302,7 +302,7 @@ describe("the design read strips a NULL contract column (#10798)", () => {
 
 	it("parses once the NULL columns are read as absent", () => {
 		const service = withServiceContractFields(designOf(plainRow));
-		for (const key of STORED) expect(service, key).not.toHaveProperty(key);
+		for (const key of STORED) expect(service, `${key} must be absent`).not.toHaveProperty(key);
 		expect(designSaveSchema.safeParse({ ...validForm, services: [service] }).success).toBe(true);
 	});
 
