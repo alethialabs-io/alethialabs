@@ -42,6 +42,7 @@ import { unsupportedKindsFor } from "@/lib/cloud-providers/unsupported-kinds";
 import { helmRegistryUrl } from "@/lib/connectors/helm-registry-hosts";
 import { getConnectorProviderBySlug } from "@/lib/connectors/registry.generated";
 import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
+import { serviceKeepsRunning, serviceTypeLabel } from "./service-type";
 import type { NodeConfigMap, NodeKind } from "./types";
 
 /** Where a node's config lands in ProjectFormData. */
@@ -721,13 +722,16 @@ export const NODE_REGISTRY: NodeRegistry = {
 			// resources — the W3 binding edges originate here).
 			handles: { source: true, target: true },
 			facts: ({ config }) => [
-				{ label: "Type", value: config.type ?? "deployment" },
+				{ label: "Type", value: serviceTypeLabel(config.type) },
 				{
 					label: "Source",
 					value:
 						config.source.kind === "image" ? config.source.image : config.source.repo_url,
 				},
-				{ label: "Replicas", value: String(config.replicas) },
+				// A job or cron job runs no replicas, so the card claims none (#10855).
+				...(serviceKeepsRunning(config.type)
+					? [{ label: "Replicas", value: String(config.replicas) }]
+					: []),
 			],
 		},
 		defaultData: () => ({
