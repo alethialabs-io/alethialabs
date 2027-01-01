@@ -27,6 +27,5 @@ Server data lives in **TanStack Query** (React Query) — projects, jobs, runner
 | `useJobsFilters` / `useRunnerFilters` | Filter selections for the jobs and runners lists |
 | `useBoard` (`lib/canvas/store/`) | The architecture canvas: one board per project and environment, a document store (the design, positions, undo) and a view store (inspector, selection). Cards the design does not own come from their queries, not from the store |
 | `useElenchStore` | Elench assistant UI state |
-| `useNotificationsStore` | Read-notification ids |
 
 Real-time job logs and support messages stream over SSE (Postgres LISTEN/NOTIFY). See [Real-time Architecture](https://alethialabs.io/docs/concepts/realtime) for details.

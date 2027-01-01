@@ -132,28 +132,29 @@
 	"notifications": {
 		"title": "Известия",
 		"bellUnread": "Известия, {count} непрочетени",
-		"unread": "{count} непрочетени",
-		"loading": "Зареждане…",
 		"loadingLabel": "Зареждаме известията",
-		"someFailed": "Някои известия не се заредиха",
-		"allCaughtUp": "Нямате нищо ново",
 		"markAllRead": "Маркирайте всички като прочетени",
+		"unreadMark": "Непрочетено",
+		"groupAlerts": "Отворени сигнали",
+		"groupRecent": "Последни",
+		"footerLabel": "Вашите задачи и заявки",
+		"yourJobs": "Вашите задачи",
+		"yourCases": "Вашите заявки",
+		"alertInfo": "Информация",
 		"jobsRefused": "Активността по задачите не се показва: Вашата роля не позволява да виждате задачите в тази организация.",
 		"supportRefused": "Отговорите от поддръжката не се показват: нямате достъп до сигналите тук.",
 		"failedTitle": "Не успяхме да заредим известията",
 		"failedJobs": "Активността по Вашите задачи не се зареди.",
 		"failedSupport": "Отговорите от поддръжката не се заредиха.",
-		"emptyTitle": "Нямате нищо ново",
-		"emptyDescription": "Тук ще виждате отворените сигнали, резултатите от задачите, одобренията, които чакат Вас, решенията по Вашите заявки и отговорите от поддръжката.",
+		"emptyTitle": "Нищо ново",
+		"emptyDescription": "Тук ще виждате отворените сигнали, одобренията, които чакат Вас, и Вашите задачи и заявки към поддръжката.",
 		"jobOutcome": {
 			"SUCCESS": "{job}: завърши успешно",
 			"FAILED": "{job}: неуспешно",
 			"CANCELLED": "{job}: отказано"
 		},
 		"bellAlerts": "Известия, {count, plural, one {# отворен сигнал} other {# отворени сигнала}}",
-		"alertsOpen": "{count, plural, one {# отворен сигнал} other {# отворени сигнала}}",
 		"alertsMore": "Още {count, plural, one {# отворен сигнал} other {# отворени сигнала}} на страницата „Сигнали“",
-		"alertEvents": "{count} пъти",
 		"alertCritical": "Критичен",
 		"alertWarning": "Предупреждение",
 		"failedAlerts": "Отворените сигнали не се заредиха.",
@@ -170,12 +171,18 @@
 				"release": "освобождаване",
 				"delete_project": "изтриване на проект"
 			},
-			"waitingTitle": "Чака одобрение: {what}",
 			"approvedTitle": "Одобрено: {what}",
 			"deniedTitle": "Отказано: {what}",
 			"waitingSub": "Поискано от {name} · изтича {when}",
-			"decidedSub": "От {name} · {when}",
-			"someone": "някого"
+			"decidedSub": "От {name}",
+			"someone": "някого",
+			"waitingWhat": "{operation} {target}",
+			"operationTitle": {
+				"deploy": "Deploy",
+				"destroy": "Destroy",
+				"release": "Освобождаване",
+				"delete_project": "Изтриване на проект"
+			}
 		}
 	},
 	"feedback": {

@@ -2,10 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useMemo } from "react";
-import { notificationFeed } from "@/hooks/use-job-notifications";
+import { useMemo } from "react";
+import { notificationFeed, type IsUnread } from "@/hooks/use-job-notifications";
 import { useSupportCasesQuery } from "@/lib/query/use-support-cases-query";
-import { isSupportAcked, useNotificationsStore } from "@/lib/stores/use-notifications-store";
 import type {
 	SupportAuthorType,
 	SupportCaseStatus,
@@ -20,27 +19,26 @@ export interface SupportNotification {
 	lastAuthorType: SupportAuthorType;
 	/** ISO timestamp of the case's most recent message. */
 	lastMessageAt: string;
+	/**
+	 * What opening this row records as read in this visit: the case AND its newest message, so a later
+	 * reply on a case opened earlier in the visit is unread again (G-08).
+	 */
+	readKey: string;
 	read: boolean;
 }
 
 const MAX_NOTIFICATIONS = 20;
 
 /**
- * Derives the support half of the notifications-bell feed live from the shared support-cases
- * query plus the persisted read-state store — the mirror of `useJobNotifications`. Pure (no
- * toasts — those live in `use-support-toasts.ts`) and stateless, so it survives navigation and
- * reloads. A case is unread when the server watermark says so (`unread`) AND the user hasn't
- * locally acknowledged its NEWEST message in this browser; local acks let the bell clear instantly
- * on click without waiting for the server watermark round-trip, and an ack covers only the
- * messages that existed when it was made, so a later staff reply is unread again (G-08). Capped to
- * the most-recent cases.
+ * Derives the support half of the notifications-bell feed live from the shared support-cases query —
+ * the mirror of `useJobNotifications`. Pure (no toasts — those live in `use-support-toasts.ts`). A
+ * case is unread only when BOTH answers say so: the case's own server watermark (`unread`: a message
+ * the person has not read on the case) and the bell's (`isUnread`: its newest message is after the
+ * person's read mark and the row was not opened in this visit). Capped to the most-recent cases.
  */
-export function useSupportNotifications() {
+export function useSupportNotifications(isUnread: IsUnread) {
 	const casesQuery = useSupportCasesQuery();
 	const cases = casesQuery.data;
-	const supportAcks = useNotificationsStore((s) => s.supportAcks);
-	const markSupportRead = useNotificationsStore((s) => s.markSupportRead);
-	const markAllSupportRead = useNotificationsStore((s) => s.markAllSupportRead);
 
 	const notifications = useMemo<SupportNotification[]>(() => {
 		return (cases ?? [])
@@ -53,6 +51,7 @@ export function useSupportNotifications() {
 			.slice(0, MAX_NOTIFICATIONS)
 			.map((c) => {
 				const lastMessageAt = new Date(c.last_message_at).toISOString();
+				const readKey = `case:${c.id}:${lastMessageAt}`;
 				return {
 					caseId: c.id,
 					caseNumber: c.case_number,
@@ -60,40 +59,20 @@ export function useSupportNotifications() {
 					status: c.status,
 					lastAuthorType: c.last_author_type,
 					lastMessageAt,
-					// Read when the server watermark is caught up, OR the user acked this newest message.
-					read: !c.unread || isSupportAcked(supportAcks, c.id, lastMessageAt),
+					readKey,
+					read: !c.unread || !isUnread(readKey, lastMessageAt),
 				};
 			});
-	}, [cases, supportAcks]);
+	}, [cases, isUnread]);
 
 	const unreadCount = useMemo(
 		() => notifications.filter((n) => !n.read).length,
 		[notifications],
 	);
 
-	/** Acknowledges one case up to the newest message the bell shows for it. */
-	const markAsRead = useCallback(
-		(caseId: string) => {
-			const shown = notifications.find((n) => n.caseId === caseId);
-			if (shown) markSupportRead({ caseId, lastMessageAt: shown.lastMessageAt });
-		},
-		[markSupportRead, notifications],
-	);
-
-	/** Acknowledges every case the bell shows, each up to its newest message. */
-	const markAllRead = useCallback(
-		() =>
-			markAllSupportRead(
-				notifications.map((n) => ({ caseId: n.caseId, lastMessageAt: n.lastMessageAt })),
-			),
-		[markAllSupportRead, notifications],
-	);
-
 	return {
 		notifications,
 		unreadCount,
-		markAsRead,
-		markAllRead,
 		feed: notificationFeed(casesQuery),
 	};
 }
