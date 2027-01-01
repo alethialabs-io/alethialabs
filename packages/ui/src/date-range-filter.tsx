@@ -23,6 +23,7 @@ import {
   formatInZone,
   formatRangeLabel,
   localTimeZone,
+  rangeLabelCarriesYear,
   timeZoneOptions,
   zonedWallClockToInstant,
 } from "./range";
@@ -89,6 +90,24 @@ const TRIGGER_PLACEHOLDER_EN = "Date range";
 // formatted one, so the server and the hydrating client still render the same text; the real
 // label differs from it by a few characters, which moves its neighbours a few pixels, not a width.
 const TRIGGER_SIZER = "Mmm 00, 00:00xx - Mmm 00, 00:00xx";
+
+// The same shape with the year on both sides, for a range whose label writes it ("Dec 25, 2026,
+// 12:24am – Jan 1, 2027, 12:24am"). In the first week of January the default "Last 7 days" window
+// crosses the year, the label is ~12 characters longer than TRIGGER_SIZER, and the trigger grew at
+// mount by that much: on the usage page that slid the "Last 7 days" trigger beside it ~80 px left
+// between the press and the release of a click, so the click never reached it (release-gate run
+// 53060694804, 1 January 2027, all three attempts).
+const TRIGGER_SIZER_YEAR = "Mmm 00, 0000, 00:00xx - Mmm 00, 0000, 00:00xx";
+
+/**
+ * The pre-mount sizer for `value`. Decided in UTC, not in the viewer's zone: the server does not know
+ * that zone, and the sizer is server-rendered text, so it must come out the same on both sides. A
+ * viewer whose year differs from UTC's at one end of the window (a few hours a year, near New Year's
+ * midnight) still sees the trigger change width by the year's characters at mount.
+ */
+function triggerSizer(value: DateRange): string {
+  return rangeLabelCarriesYear(value, "UTC") ? TRIGGER_SIZER_YEAR : TRIGGER_SIZER;
+}
 
 const DEFAULT_LABELS: DateRangeLabels = {
   placeholder: TRIGGER_PLACEHOLDER_EN,
@@ -406,7 +425,7 @@ export function DateRangeFilter({
             ) : (
               <span className="inline-grid">
                 <span aria-hidden className="invisible col-start-1 row-start-1">
-                  {TRIGGER_SIZER}
+                  {triggerSizer(value)}
                 </span>
                 <span className="col-start-1 row-start-1">{words.placeholder}</span>
               </span>

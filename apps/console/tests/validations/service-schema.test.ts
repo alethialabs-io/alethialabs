@@ -140,15 +140,30 @@ describe("service form-fragment (W1 seam)", () => {
 	});
 });
 
-// Only a Deployment renders (lib/validations/service-workload-types.ts). The other enum values still
+// Deployment, Job and CronJob render (lib/validations/service-workload-types.ts, #10681). A CronJob
+// needs a schedule the design cannot store yet, and a StatefulSet has no template, so both still
 // parse as values — a stored design holding one is read — but the design is refused at the service's
 // Type with the reason, on the board, the CLI design route and MCP alike (they share this schema).
-describe("service workload types that render nothing", () => {
-	it.each(["job", "cronjob", "statefulset"])("refuses a %s at its Type, with the reason", (type) => {
-		const r = withServices([{ ...fullService, type }]);
+describe("service workload types", () => {
+	it("accepts a job: nothing it needs is missing from the design (retries default to 6)", () => {
+		const r = withServices([{ ...fullService, type: "job" }]);
+		expect(r.success).toBe(true);
+	});
+
+	it("refuses a cronjob at its Type, saying the schedule cannot be stored yet", () => {
+		const r = withServices([{ ...fullService, type: "cronjob" }]);
 		expect(r.success).toBe(false);
 		const issue = r.error?.issues.find((i) => i.path.join(".") === "services.0.type");
-		expect(issue?.message).toMatch(/workloads are not deployed yet — only Deployment runs today/);
+		expect(issue?.message).toBe(
+			"CronJob workloads need a schedule, and a design cannot store one yet. Use a Job or a Deployment for now.",
+		);
+	});
+
+	it("refuses a statefulset at its Type, with the reason", () => {
+		const r = withServices([{ ...fullService, type: "statefulset" }]);
+		expect(r.success).toBe(false);
+		const issue = r.error?.issues.find((i) => i.path.join(".") === "services.0.type");
+		expect(issue?.message).toBe("StatefulSet workloads are not deployed yet. Change the type to Deployment or Job.");
 	});
 
 	it("still defaults an absent type to a deployment, which is accepted", () => {
