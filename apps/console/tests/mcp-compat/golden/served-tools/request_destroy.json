@@ -24,7 +24,8 @@
     "required": [
       "project_id",
       "environment_id"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Request a destroy",

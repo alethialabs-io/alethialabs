@@ -35,7 +35,8 @@
               "group_source",
               "group_claim"
             ],
-            "description": "Set the group source and claim. Every active member is then reconciled."
+            "description": "Set the group source and claim. Every active member is then reconciled.",
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -67,7 +68,8 @@
               "claim_value",
               "label"
             ],
-            "description": "Add a claim group."
+            "description": "Add a claim group.",
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -92,7 +94,8 @@
               "claim_group_id",
               "label"
             ],
-            "description": "Rename a claim group. Its value never changes."
+            "description": "Rename a claim group. Its value never changes.",
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -112,7 +115,8 @@
               "action",
               "claim_group_id"
             ],
-            "description": "Delete a claim group, after deleting and undoing every mapping that reads it."
+            "description": "Delete a claim group, after deleting and undoing every mapping that reads it.",
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -145,7 +149,8 @@
               "action",
               "role"
             ],
-            "description": "Give the group's members a member role (admin or member, never owner)."
+            "description": "Give the group's members a member role (admin or member, never owner).",
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -188,7 +193,8 @@
               "team_id",
               "confirm_removals"
             ],
-            "description": "Link a team to a group, so the team follows the group. Call preview_team_link first."
+            "description": "Link a team to a group, so the team follows the group. Call preview_team_link first.",
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -208,7 +214,8 @@
               "action",
               "mapping_id"
             ],
-            "description": "Delete a mapping and undo what it gave."
+            "description": "Delete a mapping and undo what it gave.",
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -221,7 +228,8 @@
             "required": [
               "action"
             ],
-            "description": "Re-apply every mapping to every active member now."
+            "description": "Re-apply every mapping to every active member now.",
+            "additionalProperties": false
           }
         ]
       },
@@ -240,7 +248,8 @@
     "required": [
       "change",
       "idempotency_key"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Request a group-mapping change",

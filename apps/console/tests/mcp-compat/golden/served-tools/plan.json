@@ -1,18 +1,20 @@
 {
   "name": "plan",
   "title": "Start a plan",
-  "description": "Queue a plan of what the design would create or change in one environment of a project. Changes nothing in the cloud. Follow with wait_for_job, then get_plan_result, then request_apply. With destroy true it plans tearing the environment down instead; a destroy is approved against that plan, so follow it with wait_for_job, then get_plan_result, then request_destroy.",
+  "description": "Queue a plan of what the design would create or change in one environment of a project, with its monthly cost. Changes nothing in the cloud. The project needs a connected cloud account: without one the call is refused with no_cloud_account and a console_url for the user. Follow with wait_for_job, then get_plan_result, then request_apply. With destroy true it plans tearing the environment down instead; a destroy is approved against that plan, so follow it with wait_for_job, then get_plan_result, then request_destroy.",
   "inputSchema": {
     "type": "object",
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "properties": {
       "project_id": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "description": "The project's id, as create_project or list_resources returns it."
       },
       "environment_id": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "description": "One of the project's environments: create_project's environment_ids, or get_resource with kind project."
       },
       "destroy": {
         "description": "Plan a teardown of the environment instead of an apply. Nothing is destroyed. Default false.",
@@ -29,7 +31,8 @@
       "project_id",
       "environment_id",
       "idempotency_key"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Start a plan",

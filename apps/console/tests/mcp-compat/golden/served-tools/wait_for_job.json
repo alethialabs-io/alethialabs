@@ -1,7 +1,7 @@
 {
   "name": "wait_for_job",
   "title": "Wait for job or approval",
-  "description": "Wait up to timeout_s seconds for a job to finish or an approval to be decided, then report where it stands. Pass exactly one of job_id and approval_id. If it is not done, call again after next_poll_s. An approval reported approved has started nothing yet: call the same request tool again to start it. A job that ends FAILED: read get_resource with kind job for its error, and get_job_logs for the log.",
+  "description": "Wait up to timeout_s seconds (at most 110) for a job to finish or an approval to be decided, then report where it stands: status, and stage, a short phrase that names the step and how long it has been in it, so it changes at least once a minute while the job runs. Pass exactly one of job_id and approval_id. If it is not done, call again after next_poll_s; a cluster deploy takes 15 to 25 minutes. An approval reported approved has started nothing yet: call the same request tool again to start it. A job that ends FAILED: read get_resource with kind job for its error, and get_job_logs for the log.",
   "inputSchema": {
     "type": "object",
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -15,12 +15,13 @@
         "minLength": 1
       },
       "timeout_s": {
-        "description": "Default 30.",
+        "description": "Default 30, at most 110. Ask for less if your client gives up on a call sooner.",
         "type": "integer",
         "minimum": 1,
-        "maximum": 50
+        "maximum": 110
       }
-    }
+    },
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Wait for job or approval",
@@ -45,11 +46,9 @@
         "description": "For a job: QUEUED, CLAIMED, PROCESSING, then one of SUCCESS, FAILED or CANCELLED, after which it changes no more. For an approval: pending, approved, rejected, expired, superseded or consumed."
       },
       "stage": {
-        "description": "Not reported yet: always null. Read get_job_logs for a running job's progress.",
-        "type": [
-          "string",
-          "null"
-        ]
+        "type": "string",
+        "minLength": 1,
+        "description": "Where it stands now, in words, never empty: for a job the step and its minutes so far (queued 2 min; plan 1 min; apply 7 min; succeeded), for an approval what it waits for and how long it has left (waiting for a person, 52 min left; approved). Read get_job_logs for the detail."
       },
       "done": {
         "type": "boolean"

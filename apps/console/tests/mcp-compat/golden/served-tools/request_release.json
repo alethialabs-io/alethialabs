@@ -32,7 +32,8 @@
       "environment_id",
       "confirm",
       "reason"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Request an environment release",

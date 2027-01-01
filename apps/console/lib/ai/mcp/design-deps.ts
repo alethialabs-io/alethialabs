@@ -33,9 +33,17 @@ import {
 } from "./design-store";
 import { McpToolRefusal } from "./served";
 import { attachShorthandScans, shorthandDeps } from "@/lib/projects/create-shorthand-deps";
+import { readAgentPolicy } from "@/lib/approvals/context";
+import { isAgentCredential } from "@/lib/approvals/policy";
+import { withActorScope } from "@/lib/db";
 
 /** The default design dependencies. */
 export const defaultDesignDeps: DesignDeps = {
+	// The approval table's own reading (lib/approvals/policy.ts): only an agent credential is kept off
+	// production; a service token is not an agent.
+	agentsKeptOffProduction: async (actor) =>
+		isAgentCredential(actor.credential) &&
+		(await withActorScope(actor, (tx) => readAgentPolicy(tx, actor.orgId))).agentsMayNotApplyToProduction,
 	readDesign: async (projectId, environmentId) => (await getProjectAsFormData(projectId, environmentId)).formData,
 	designRevision: readEnvironmentDesignRevision,
 	findKeyedWrite: findKeyedDesignWrite,

@@ -53,7 +53,8 @@ import type { Actor } from "@/lib/authz/types";
 
 const ACTOR: Actor = { userId: "11111111-1111-4111-8111-111111111111", orgId: "22222222-2222-4222-8222-222222222222", credential: "session" };
 const CTX = { actor: ACTOR, appOrigin: "https://console.example" };
-const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null };
+/** An organization that uses SSO or SCIM, whose default list carries the access tools (A-20). */
+const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null, identityGovernance: true };
 const ID = "33333333-3333-4333-8333-333333333333";
 const READS = ["get_audit_stream_status", "list_audit_stream_destinations"];
 const S3 = { bucket: "acme-audit", region: "eu-central-1", role_arn: "arn:aws:iam::123456789012:role/alethia-audit" };

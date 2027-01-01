@@ -10,7 +10,8 @@
         "description": "Count would_step_up as if only a passkey or security key counted (true) or as if an authenticator app counted too (false), instead of under the current policy. The policy itself is answered as it stands.",
         "type": "boolean"
       }
-    }
+    },
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Read the sign-in policy",
