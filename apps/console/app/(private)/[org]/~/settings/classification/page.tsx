@@ -27,9 +27,10 @@ export async function generateMetadata() {
  * `/{org}/~/settings/classification` — the org's classification taxonomy (#6129, the jobs slice's
  * shape). Prefetched in-process through the read router: the FIRST PAGE of the rail's walk —
  * unsearched, and for the link's `?search=` — under the infinite key `useKeysetList` builds, the
- * edit decision that decides which controls render, and the coverage panel of the dimension the page
- * opens on (the link's `?selected=` when the page holds it, else the first) — so the first paint
- * carries all three and the browser fetches nothing on mount (B1). A viewer the taxonomy read
+ * edit decision that decides which controls render, who holds `org:edit` when the viewer does not
+ * (the read-only notice names them), and the "In use" line of the dimension the page opens on (the
+ * link's `?selected=` when the page holds it, else the first) — so the first paint carries all of it,
+ * the server's HTML and the hydrating browser draw the same page, and nothing is fetched on mount (B1). A viewer the taxonomy read
  * refuses (`org:view`) gets the no-access render as their own state, not the blank slate (B4).
  */
 export default async function ClassificationSettingsPage({
@@ -54,6 +55,9 @@ export default async function ClassificationSettingsPage({
 		queryClient.prefetchInfiniteQuery(railOptions({})),
 		filtered.search ? queryClient.prefetchInfiniteQuery(linked) : undefined,
 		queryClient.prefetchQuery(rpc.classification.canEdit.queryOptions({ input: undefined, staleTime: 5 * 60_000 })),
+		queryClient.prefetchQuery(
+			rpc.classification.editors.queryOptions({ input: undefined, staleTime: 5 * 60_000, retry: retryUnlessRefused }),
+		),
 	]);
 	if (readRefusalOf(queryClient.getQueryState(linked.queryKey)?.error) === "forbidden") {
 		return <ClassificationNoAccess />;

@@ -21,6 +21,7 @@ import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ResourceKind } from "@/lib/db/schema/enums";
 import type { AssignedValue } from "@/lib/queries/classification";
 import { orpc } from "@/lib/rpc/client";
+import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 
 /** Every classification read's key prefix — what a classification write invalidates. */
@@ -69,6 +70,17 @@ export function useDimensionsQuery(search?: string): UseQueryResult<DimensionDTO
  */
 export function useCanEditClassification(): UseQueryResult<boolean> {
 	return useQuery(orpc.classification.canEdit.queryOptions({ input: undefined, staleTime: 5 * 60_000 }));
+}
+
+/**
+ * Who holds `org:edit`, asked by the settings page for a viewer who does not (the read-only notice
+ * names them); null for a viewer who holds it. Prefetched by the route under the same options, so
+ * the server's first paint and the hydrating browser read the same answer.
+ */
+export function useClassificationEditors(): UseQueryResult<PermissionHolders | null> {
+	return useQuery(
+		orpc.classification.editors.queryOptions({ input: undefined, staleTime: 5 * 60_000, retry: retryUnlessRefused }),
+	);
 }
 
 /** The key of one resource's chips. */

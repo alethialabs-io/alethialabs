@@ -6,8 +6,9 @@ import "server-only";
 import { z } from "zod";
 import type { ValueKindCount } from "@/app/server/actions/classification/assignments";
 import type { DimensionDTO } from "@/app/server/actions/classification/dimensions";
+import { decidersFor } from "@/lib/approvals/deciders";
 import { getPdp } from "@/lib/authz";
-import { authorize, currentActor } from "@/lib/authz/guard";
+import { authorize, authorizeQuiet, currentActor } from "@/lib/authz/guard";
 import { classifiedIdsViewable, mayClassifyResource } from "@/lib/classification/resource-project";
 import { withScope } from "@/lib/db";
 import type { ResourceKind } from "@/lib/db/schema/enums";
@@ -25,6 +26,7 @@ import {
 } from "@/lib/queries/classification";
 import { type KeysetListPage, type KeysetTextPageRequest, keysetTextPageInput } from "@/lib/queries/keyset";
 import { query } from "@/lib/rpc/base";
+import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
 import { resourceKindSchema } from "@/lib/validations/classification";
 
 // THE CLASSIFICATION READS (ADR 0005 D1, #6129). Every body below MOVED here from the
@@ -36,6 +38,9 @@ import { resourceKindSchema } from "@/lib/validations/classification";
 //
 //   · the taxonomy, a resource's chips and the usage breakdowns answer `org:view`, ENFORCED;
 //   · `canEdit` is a `can()` question about `org:edit` (it records nothing);
+//   · `editors` answers `org:view` (asked quietly) and, only for a viewer WITHOUT `org:edit`, says
+//     who holds it (`decidersFor`: the PDP asked per member, names only to a viewer who may see
+//     members), so the read-only notice can name a person. It writes nothing and grants nothing;
 //   · a resource that lives in a PROJECT (the project, its environments, its clusters) is also
 //     asked about that project (#6281, lib/classification/resource-project.ts): its chips are read
 //     only by a member who may view the project. `assignments` answers such a resource with no chips
@@ -127,6 +132,21 @@ export async function readCanEditClassification(): Promise<boolean> {
 }
 
 /**
+ * Who may change the taxonomy, for a viewer who may not: the holders of `org:edit` (the verb every
+ * classification write enforces), by name when the viewer may see members. Null for a viewer who holds
+ * it, so nothing is asked for an editor. `org:view`, asked quietly: it is a capability read for the
+ * settings page's notice, not an access to anything the page does not already show.
+ */
+export async function readClassificationEditors(): Promise<PermissionHolders | null> {
+	const actor = await authorizeQuiet("view", { type: "org" });
+	if ((await getPdp().can(actor, "edit", { type: "org" })).allowed) return null;
+	const answer = (
+		await decidersFor(actor, [{ key: "edit", action: "edit", resource: { type: "org" }, exclude: null }])
+	).get("edit");
+	return answer ? { names: answer.names, more: answer.more } : { names: [], more: 0 };
+}
+
+/**
  * The per-resource-kind breakdown of the resources carrying a value — e.g. "24 resources:
  * 12 projects · 8 clusters · 4 runners". `org:view`. Empty for an unused (or unknown) value.
  */
@@ -185,7 +205,10 @@ const MAX_BATCH_IDS = 10_000;
 /** A row id the classification tables address (every kind's id is a uuid). */
 const rowId = z.string().uuid();
 
-/** The classification reads (#6129). Each answers `org:view` (enforced) but `canEdit` (a `can()`). */
+/**
+ * The classification reads (#6129). Each answers `org:view` (enforced) but `canEdit` (a `can()`) and
+ * `editors` (`org:view` asked quietly, then the holders of `org:edit` for a viewer without it).
+ */
 export const classificationRouter = {
 	dimensions: query
 		.input(z.object({ search: z.string().max(200).optional() }))
@@ -196,6 +219,7 @@ export const classificationRouter = {
 			readDimensionsPage(input.search?.trim() || undefined, { cursor: input.cursor, limit: input.limit }),
 		),
 	canEdit: query.handler(() => readCanEditClassification()),
+	editors: query.handler(() => readClassificationEditors()),
 	assignments: query
 		.input(z.object({ kind: resourceKindSchema, resourceId: rowId }))
 		.handler(({ input }) => readAssignments(input.kind, input.resourceId)),
