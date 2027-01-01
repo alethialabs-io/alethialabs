@@ -91,7 +91,7 @@ function StatusCell({ row, orgSlug }: { row: ClusterRow; orgSlug: string }) {
 	);
 }
 
-/** The Cloud cell: the provider, the region and the Kubernetes version. */
+/** The Cloud cell: the provider, the region and the Kubernetes version it runs. */
 function CloudCell({ row }: { row: ClusterRow }) {
 	const t = useTranslations("environments.clusters");
 	const { cluster } = row;
@@ -108,11 +108,17 @@ function CloudCell({ row }: { row: ClusterRow }) {
 					{cloudLabel(cluster) ?? t("unknownCloud")}
 					<span className="text-text-tertiary"> · {cluster.region}</span>
 				</span>
-				{cluster.project_cluster.k8s_version && (
+				{/* The version the cloud reports the cluster runs (#10669); a version not read yet names the
+				    designed one only as designed. */}
+				{cluster.project_cluster.version.state === "read" ? (
 					<span className="font-mono text-ui-2xs text-text-tertiary">
-						Kubernetes {cluster.project_cluster.k8s_version}
+						{t("kubernetesRunning", { version: cluster.project_cluster.version.running })}
 					</span>
-				)}
+				) : cluster.project_cluster.version.designed ? (
+					<span className="font-mono text-ui-2xs text-text-tertiary">
+						{t("kubernetesDesigned", { version: cluster.project_cluster.version.designed })}
+					</span>
+				) : null}
 			</span>
 		</span>
 	);

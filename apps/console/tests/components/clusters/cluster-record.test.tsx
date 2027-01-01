@@ -11,7 +11,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ClusterListItem } from "@/lib/rpc/procedures/clusters";
 import type { FakeHandler } from "@/tests/helpers/fake-orpc";
-import { ENV, MISSING, UNREACHABLE, clusterItem } from "./fixtures";
+import { ENV, MISSING, READ_AHEAD, UNREACHABLE, clusterItem } from "./fixtures";
 
 const h = vi.hoisted(() => ({ handlers: {} as Record<string, FakeHandler> }));
 vi.mock("@/lib/rpc/client", async () => {
@@ -51,8 +51,8 @@ describe("ClusterRecordView", () => {
 		expect(document.querySelector('[data-slot="cluster-record"]')).not.toBeNull();
 	});
 
-	it("states the status once, with the cloud, region and Kubernetes line", () => {
-		openRecord(clusterItem({ project_cluster: { k8s_version: "1.31" } }));
+	it("states the status once, with the cloud, region and the Kubernetes version read back", () => {
+		openRecord(clusterItem({ project_cluster: { k8s_version: "1.30", version: READ_AHEAD } }));
 		const toolbar = document.querySelector('[data-slot="page-toolbar"]');
 		expect(toolbar).toHaveTextContent("AWS · eu-central-1 · Kubernetes 1.31");
 		expect(toolbar).toHaveTextContent("Active");
@@ -219,9 +219,13 @@ describe("cloudLabel / clusterMeta", () => {
 		expect(providerName("some-new-cloud")).toBe("some-new-cloud");
 	});
 
-	it("names the cloud, the region and the Kubernetes version", () => {
-		expect(clusterMeta(clusterItem({ project_cluster: { k8s_version: "1.31" } }))).toBe(
+	it("names the cloud, the region and the Kubernetes version the cloud reported", () => {
+		expect(clusterMeta(clusterItem({ project_cluster: { k8s_version: "1.30", version: READ_AHEAD } }))).toBe(
 			"AWS · eu-central-1 · Kubernetes 1.31",
 		);
+	});
+
+	it("never names the designed version as the running one when it was not read (#10669)", () => {
+		expect(clusterMeta(clusterItem({ project_cluster: { k8s_version: "1.30" } }))).toBe("AWS · eu-central-1");
 	});
 });
