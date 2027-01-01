@@ -232,17 +232,29 @@ export function JobList({ list, selectedId, onSelect, authorLabel, showProject, 
 	);
 }
 
-/** "Today", "Yesterday", or the date. Rendered only after hydration (the key is the browser's day). */
+/**
+ * "Today", "Yesterday", or the date. Rendered only after hydration (the key is the browser's day).
+ *
+ * A `<time>`, because it IS a date, written relative to the reader's clock: the same rows read
+ * "Today" and, past midnight, "Yesterday". The audit's R11 shots mask every `<time>` for exactly that
+ * reason, and this heading was the one clock-relative text in the jobs list that was not one (a run
+ * that crossed midnight over the day's seeded rows failed both jobs baselines, release-gate run
+ * 53056887532).
+ */
 function DayLabel({ dayKey }: { dayKey: string }) {
 	const t = useTranslations("jobs.list");
 	const now = useSecondsClock();
 	if (now === null) return null;
 	const today = localDayKey(new Date(now));
 	const yesterday = localDayKey(new Date(now - 24 * 60 * 60_000));
-	if (dayKey === today) return <>{t("today")}</>;
-	if (dayKey === yesterday) return <>{t("yesterday")}</>;
 	// "21 Dec", the year only when it is not this one (the approved mockups; fidelity re-audit).
-	return <>{formatRecentDate(`${dayKey}T12:00:00`, "date")}</>;
+	const text =
+		dayKey === today
+			? t("today")
+			: dayKey === yesterday
+				? t("yesterday")
+				: formatRecentDate(`${dayKey}T12:00:00`, "date");
+	return <time dateTime={dayKey}>{text}</time>;
 }
 
 /** A group of options under its header. The header is presentation; the group carries the name. */
