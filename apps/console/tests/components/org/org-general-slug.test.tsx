@@ -9,8 +9,12 @@
 // without a request), and a TAKEN one only the server can know — it now comes back as a
 // `validation` result naming the slug field, which the form puts under the field. Each case below
 // still fails against the form #5445 replaced, which checked neither and toasted better-auth's text.
+//
+// Settings General freeze (2026-12-31, Δ4 and Δ5): a changed URL is asked about first ("Change the
+// organization's URL?"), and the server's refusal says "URL", not "slug". A refusal the field shows
+// closes the question, so the field and its sentence are what the person sees next.
 
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,12 +36,12 @@ vi.mock("@/app/server/actions/org-settings", () => ({
 	deleteOrganization: vi.fn(),
 }));
 vi.mock("@/components/org/org-logo-upload", () => ({ OrgLogoUpload: () => null }));
-vi.mock("@/lib/org-url", () => ({ orgHost: () => "alethialabs.io" }));
+vi.mock("@/lib/org-url", () => ({ orgHost: () => "alethialabs.io", orgUrl: (slug: string) => `alethialabs.io/${slug}` }));
 
 import { renderOrgGeneral } from "../../support/general-settings";
 
 const RESERVED = "That slug is reserved — try another.";
-const TAKEN = "That slug is taken — try another.";
+const TAKEN = "That URL is taken. Try another.";
 
 /** Renders the panel and replaces the loaded slug with `next`. */
 async function renameTo(user: ReturnType<typeof userEvent.setup>, next: string) {
@@ -51,6 +55,12 @@ async function renameTo(user: ReturnType<typeof userEvent.setup>, next: string) 
 /** Clicks the first of the two Save buttons (the profile panel's). */
 async function save(user: ReturnType<typeof userEvent.setup>) {
 	await user.click(screen.getAllByRole("button", { name: "Save changes" })[0]);
+}
+
+/** Answers "Change the organization's URL?" with Change URL. */
+async function confirmUrl(user: ReturnType<typeof userEvent.setup>) {
+	const dialog = await screen.findByRole("alertdialog", { name: "Change the organization's URL?" });
+	await user.click(within(dialog).getByRole("button", { name: "Change URL" }));
 }
 
 beforeEach(() => {
@@ -83,9 +93,12 @@ describe("OrgGeneral — a slug it refuses", () => {
 		const user = userEvent.setup();
 		const slug = await renameTo(user, "globex");
 		await save(user);
+		await confirmUrl(user);
 
 		const alert = await screen.findByRole("alert");
 		expect(alert).toHaveTextContent(TAKEN);
+		// The question closed (after its exit animation): the field and its sentence are what is on screen.
+		await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 		expect(slug).toHaveAttribute("aria-invalid", "true");
 		expect(slug).toHaveAttribute("aria-describedby", alert.id);
 		expect(saveOrgGeneral).toHaveBeenCalledWith(expect.objectContaining({ slug: "globex" }));
@@ -125,6 +138,7 @@ describe("OrgGeneral — typing a hyphen into the URL", () => {
 		const slug = await renameTo(user, "acme-two-");
 		expect(slug).toHaveValue("acme-two-");
 		await save(user);
+		await confirmUrl(user);
 
 		await vi.waitFor(() => expect(saveOrgGeneral).toHaveBeenCalled());
 		expect(saveOrgGeneral).toHaveBeenCalledWith(expect.objectContaining({ slug: "acme-two" }));
