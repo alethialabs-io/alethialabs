@@ -204,10 +204,8 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("W1 services contract-lock (#572)", () => {
 	it("zod parses the maximal service fixture and it survives a serialization round-trip", () => {
-		// The worker ROW is a job — a value stored rows may hold, which the snapshot wire below must
-		// still carry — but a design may not ask for one: only a Deployment renders
-		// (lib/validations/service-workload-types.ts). The form fixture is therefore a deployment.
-		const services = [rowToFragment(webRow), { ...rowToFragment(workerRow), type: "deployment" }];
+		// The worker ROW is a job, which a design may hold since #10681 rendered it.
+		const services = [rowToFragment(webRow), rowToFragment(workerRow)];
 		const first = projectFormSchema.safeParse({ ...validForm, services });
 		expect(first.success).toBe(true);
 		if (!first.success) return;
@@ -219,13 +217,9 @@ describe("W1 services contract-lock (#572)", () => {
 		expect(second).toEqual(first.data);
 	});
 
-	it("refuses the job worker at its Type, saying only a Deployment runs today", () => {
+	it("accepts the job worker at its Type: a job renders (#10681)", () => {
 		const parsed = projectFormSchema.safeParse({ ...validForm, services: [rowToFragment(workerRow)] });
-		expect(parsed.success).toBe(false);
-		const issue = parsed.error?.issues.find((i) => i.path.join(".") === "services.0.type");
-		expect(issue?.message).toBe(
-			"Job workloads are not deployed yet — only Deployment runs today. Change the type to Deployment.",
-		);
+		expect(parsed.error?.issues.filter((i) => i.path.join(".") === "services.0.type") ?? []).toEqual([]);
 	});
 
 	it("the REAL buildConfigSnapshot emits services with resolved placement, frozen as the shared Go fixture", async () => {

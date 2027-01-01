@@ -96,8 +96,45 @@ func renderSnapshotCorpus() []types.ProjectServiceConfig {
 		{Name: "nightly", Type: "cronjob", Source: types.ProjectServiceSource{Kind: "image", Image: "ghcr.io/acme/n:1"}},
 		{Name: "migrate", Type: "job", Source: types.ProjectServiceSource{Kind: "image", Image: "ghcr.io/acme/m:1"}},
 		{Name: "Bad_Name!!", Type: "deployment", Source: types.ProjectServiceSource{Kind: "image", Image: "ghcr.io/acme/b:1"}},
+		// #10681: every workload field the design contract adds, at non-default values.
+		{
+			Name:   "frontend",
+			Type:   "deployment",
+			Source: types.ProjectServiceSource{Kind: "image", Image: "ghcr.io/acme/frontend:3"},
+			Ports: []types.ServicePort{
+				{Name: "http", ContainerPort: 8080},
+				{Name: "metrics", ContainerPort: 9090, Protocol: "TCP"},
+				{ContainerPort: 5353, Protocol: "UDP"},
+				{Name: "Not A Name", ContainerPort: 7000},
+			},
+			Probe:            &types.ServiceProbe{Type: "tcp", Port: 8080},
+			ReadinessProbe:   &types.ServiceProbe{Type: "http", Path: "/ready?deep=1", Port: 8080, InitialDelaySeconds: snapshotInt(5), PeriodSeconds: snapshotInt(10), FailureThreshold: snapshotInt(3)},
+			DisruptionBudget: &types.ServiceDisruptionBudget{MaxUnavailable: 2},
+			Autoscale:        &types.ServiceAutoscale{MinReplicas: 2, MaxReplicas: 6, CPUTargetPercent: 70},
+		},
+		{
+			Name:     "heartbeat",
+			Type:     "cronjob",
+			Source:   types.ProjectServiceSource{Kind: "image", Image: "ghcr.io/acme/h:1"},
+			Schedule: "*/5 * * * *",
+			Retries:  snapshotInt(2),
+			Bindings: []types.ServiceBinding{{
+				Target: types.ServiceBindingTarget{Kind: "database", Name: "keyless-db"},
+				Inject: []types.ServiceBindingInjection{{Env: "PGHOST", From: "endpoint"}, {Env: "PGUSER", From: "username"}},
+			}},
+		},
+		{
+			Name:    "seed",
+			Type:    "job",
+			Source:  types.ProjectServiceSource{Kind: "image", Image: "ghcr.io/acme/s:1"},
+			Retries: snapshotInt(0),
+			Probe:   &types.ServiceProbe{Type: "http", Path: "/healthz"},
+		},
 	}
 }
+
+// snapshotInt returns a pointer to n, for the optional *int fields of the corpus.
+func snapshotInt(n int) *int { return &n }
 
 // renderSnapshotOptions returns one Options per cloud, each with outputs the corpus's bindings and
 // Ingress read, so the snapshot covers every provider branch of the renderer.

@@ -398,6 +398,15 @@ export const DIMENSION_SHAPES = {
 		clouds: ["hetzner"],
 		kind: "dimension",
 	},
+	// R-GOLDEN (#10729): the golden app imported from its repository (scan -> design), one dedicated
+	// cluster, on the beta clouds the resolver's dimension_providers names for `golden`.
+	golden: {
+		sources: ["import"],
+		placements: ["dedicated"],
+		management: ["ui"],
+		clouds: ["aws", "azure", "hetzner"],
+		kind: "dimension",
+	},
 	fabric_demo: {
 		sources: ["standard"],
 		placements: ["namespace", "vcluster"],

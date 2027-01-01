@@ -291,6 +291,14 @@ type ProjectClusterConfig struct {
 	CapacityType   NodeCapacityType `json:"capacity_type,omitempty"`
 	ClusterAdmins  []any            `json:"cluster_admins"`
 	ProviderConfig map[string]any   `json:"provider_config"`
+
+	// ControlPlaneNodes is how many Kubernetes control-plane nodes the cluster runs: 1, or 3 behind a
+	// load balancer for the API. 2 is refused (ControlPlaneQuorumReason): etcd needs a majority, so a
+	// second node adds a failure point and no tolerance. Only a cluster Alethia runs itself can honour
+	// it (Hetzner); the managed clouds run their own control plane (DesignContractFields). Nil means
+	// the stage default, DefaultControlPlaneNodes. Design contract (#10680): declared, not yet read —
+	// the Hetzner provider still fixes control_plane_count to 1 until #10725 lands.
+	ControlPlaneNodes *int `json:"control_plane_nodes,omitempty" contract:"design"`
 }
 
 type ProjectDNSConfig struct {
@@ -523,11 +531,64 @@ type ProjectServiceConfig struct {
 	// Bindings are the W3 edges to backing resources (service→database/cache/queue/secret) and
 	// the env each injects. The runner resolves each to the provisioned resource's endpoint
 	// (tofu output) / credentials (ExternalSecret → k8s Secret) at deploy time.
-	Bindings  []ServiceBinding  `json:"bindings"`
-	Ports     []ServicePort     `json:"ports"`
+	Bindings []ServiceBinding `json:"bindings"`
+	// Ports are every container port the workload exposes; all are rendered (#10681). The first is the
+	// one the Service answers on port 80; every other answers on its own number.
+	Ports     []ServicePort     `json:"ports" contract:"design"`
 	Replicas  int               `json:"replicas"`
 	Resources *ServiceResources `json:"resources,omitempty"`
-	Probe     *ServiceProbe     `json:"probe,omitempty"`
+	// Probe is the single health probe every service has carried so far, rendered as both readiness
+	// and liveness. ReadinessProbe and LivenessProbe below split it; each one that is nil falls back
+	// to Probe, so a design written before the split keeps its behaviour.
+	Probe *ServiceProbe `json:"probe,omitempty"`
+
+	// ── Design contract, wave 1 (#10680) ─────────────────────────────────────────────────────────
+	// Every field below is DECLARED here, in apps/console/lib/validations/design-contract.ts and in
+	// DesignContractFields. Each stays gated (Offered: false) until the lane named as its Owner renders
+	// it AND the console can store it. Schedule, Retries, the split probes, DisruptionBudget and
+	// Autoscale are rendered by manifests (#10681) and checked by cloud.ValidateConfig, but have no
+	// project_services column yet, so they stay un-offered until the column lane lands. All are
+	// omitempty, so a snapshot that does not set them is byte-identical to one written before they
+	// existed.
+
+	// Schedule is a cron job's schedule: five cron fields or one of @hourly/@daily/@weekly/@monthly/
+	// @yearly. Required when Type is cronjob and refused on every other type.
+	Schedule string `json:"schedule,omitempty" contract:"design"`
+	// Retries is a job's or cron job's backoff limit. Nil means DefaultServiceRetries (Kubernetes'
+	// own default). Refused on a deployment.
+	Retries *int `json:"retries,omitempty" contract:"design"`
+	// ReadinessProbe decides when a pod receives traffic ("Ready when"). Nil falls back to Probe.
+	ReadinessProbe *ServiceProbe `json:"readiness_probe,omitempty" contract:"design"`
+	// LivenessProbe decides when a pod is restarted ("Restart when"). Nil falls back to Probe.
+	LivenessProbe *ServiceProbe `json:"liveness_probe,omitempty" contract:"design"`
+	// DisruptionBudget is the deployment's PodDisruptionBudget. Nil means
+	// DefaultServiceDisruptionBudget. Refused on a job or cron job.
+	DisruptionBudget *ServiceDisruptionBudget `json:"disruption_budget,omitempty" contract:"design"`
+	// Autoscale is the deployment's HorizontalPodAutoscaler. Nil means off: Replicas pods, fixed.
+	Autoscale *ServiceAutoscale `json:"autoscale,omitempty" contract:"design"`
+	// Public says whether the service answers on the internet at its own HTTPS hostname
+	// (DECISIONS SL-D19: private by default, public is a switch per service).
+	//
+	// THE MIGRATION RULE, stated once for the lane that adds the column (#10685):
+	//   - a NEW service is created with public = false;
+	//   - an EXISTING service in a project that has a domain today is backfilled public = true, so no
+	//     hostname that answers today is taken away by the upgrade;
+	//   - an existing service in a project with no domain is backfilled false (it has no hostname).
+	//
+	// A POINTER, so that "the console did not say" stays distinct from false: nil is a snapshot
+	// written before the column existed, and the renderer keeps today's behaviour for it (an
+	// Ingress for every service when the project has a domain). Nothing reads this field yet; the
+	// manifests flip is #10685's.
+	Public *bool `json:"public,omitempty" contract:"design"`
+	// Hostname is the DNS label the service answers on under the project's domain
+	// (<hostname>.<domain>). Only meaningful when Public is true and refused otherwise
+	// (HostnameRequiresPublicReason). Empty means the service's name.
+	Hostname string `json:"hostname,omitempty" contract:"design"`
+	// SecretEnv are environment variables whose VALUE lives in the cloud's secret store (Secrets
+	// Manager, Key Vault, Vault in the cluster) and reaches the pod through External Secrets. The
+	// design holds the reference only — there is no value field, by construction.
+	SecretEnv []ServiceSecretEnvVar `json:"secret_env,omitempty" contract:"design"`
+
 	// ResolvedImage is the W2 build's write-back slot — the pushed image digest URI
 	// (e.g. "<acct>.dkr.ecr.<region>.amazonaws.com/<repo>@sha256:…") persisted from a BUILD
 	// job's result. Distinct from Source (the user's input); empty until a build has run.
@@ -632,4 +693,186 @@ type ServiceProbe struct {
 	Type string `json:"type"` // "http" | "tcp"
 	Path string `json:"path,omitempty"`
 	Port int    `json:"port"`
+	// The timing knobs (#10680) are read only on the split ReadinessProbe/LivenessProbe; nil means the
+	// Kubernetes default. The console's single legacy `probe` never carries them.
+	InitialDelaySeconds *int `json:"initial_delay_seconds,omitempty"`
+	PeriodSeconds       *int `json:"period_seconds,omitempty"`
+	FailureThreshold    *int `json:"failure_threshold,omitempty"`
+}
+
+// ServiceDisruptionBudget is a deployment's PodDisruptionBudget, as the most pods that may be down
+// at once during a voluntary disruption (a node drain, an upgrade). 0 is refused: it blocks every
+// drain, so a cluster upgrade would wait for ever.
+type ServiceDisruptionBudget struct {
+	MaxUnavailable int `json:"max_unavailable"`
+}
+
+// ServiceAutoscale is a deployment's HorizontalPodAutoscaler on CPU.
+type ServiceAutoscale struct {
+	MinReplicas      int `json:"min_replicas"`
+	MaxReplicas      int `json:"max_replicas"`
+	CPUTargetPercent int `json:"cpu_target_percent"`
+}
+
+// ServiceSecretEnvVar is a secret environment variable: its name in the pod, and the reference to
+// the value in the cloud's secret store. Ref is written by the console's write-only secret action
+// (#10684) when a person or the CLI (from stdin) sets the value; it names where the value is, never
+// what it is. There is deliberately no Value field.
+type ServiceSecretEnvVar struct {
+	Name string `json:"name"`
+	Ref  string `json:"ref"`
+}
+
+// ── The design contract table (#10680) ───────────────────────────────────────────────────────────
+//
+// DesignContractFields is the Go half of the wave-1 design contract; the TypeScript half is
+// DESIGN_CONTRACT_FIELDS in apps/console/lib/validations/design-contract.ts. Both write the same
+// fixture, apps/console/tests/fixtures/design-contract/contract.json: TestDesignContractFixture
+// generates it from this table plus the struct fields tagged `contract:"design"`, and the console's
+// design-contract test generates it from the TS table plus the zod schema. A field on one side only,
+// or a different wire type, nested shape, default, gate or availability, fails one of the two.
+
+// DesignContractClouds are the clouds every contract field states its availability on: the
+// provisionable clouds, in the catalog's order (PROVISIONABLE_CLOUDS in @repo/cloud-catalog).
+var DesignContractClouds = []CloudProvider{
+	CloudProviderAws, CloudProviderGcp, CloudProviderAzure, CloudProviderAlibaba, CloudProviderHetzner,
+}
+
+// DesignContractField is one field of the contract.
+type DesignContractField struct {
+	// Kind is the design kind that carries the field: "service" or "cluster".
+	Kind string `json:"kind"`
+	// Key is the field's JSON key on the design and on the config snapshot.
+	Key string `json:"key"`
+	// Label is what a person reads; the gate's refusal names it.
+	Label string `json:"label"`
+	// Default is the value a NEW design gets when it says nothing (nil: absent, and the field's
+	// doc says what absent means).
+	Default any `json:"default"`
+	// Offered is the gate: false until the lane that renders the field lands. An un-offered field
+	// is hidden by the console and a design that sets it is refused.
+	Offered bool `json:"offered"`
+	// Owner is the issue that builds the field.
+	Owner int `json:"owner"`
+	// Unavailable maps each cloud that CANNOT honour the field to the sentence the console shows.
+	// A cloud absent from the map honours it.
+	Unavailable map[CloudProvider]string `json:"unavailable"`
+}
+
+// DesignContractBindingTarget is a binding-target kind the contract adds.
+type DesignContractBindingTarget struct {
+	Kind        ServiceBindingKind       `json:"kind"`
+	Facets      []ServiceBindingFacet    `json:"facets"`
+	Offered     bool                     `json:"offered"`
+	Owner       int                      `json:"owner"`
+	Unavailable map[CloudProvider]string `json:"unavailable"`
+}
+
+// The reasons both languages show, word for word.
+const (
+	// ControlPlaneQuorumReason refuses control_plane_nodes = 2.
+	ControlPlaneQuorumReason = "Choose 1 or 3 control-plane nodes. etcd needs a majority of nodes to agree, so 2 nodes survive no failure that 1 node does not — and add a second node that can fail."
+	// HostnameRequiresPublicReason refuses a hostname on a private service.
+	HostnameRequiresPublicReason = "A hostname applies only to a public service. Make the service public, or clear the hostname."
+	// DisruptionBudgetZeroReason refuses max_unavailable = 0.
+	DisruptionBudgetZeroReason = "Allow at least 1 pod to be unavailable. A budget of 0 blocks every node drain, so a cluster upgrade would never finish."
+
+	// The workload rules (#10681): the console's refineServiceContract and field schemas say these,
+	// and cloud.ValidateConfig says them at the deploy.
+
+	// ScheduleRequiredReason refuses a cron job with no schedule.
+	ScheduleRequiredReason = "A cron job needs a schedule"
+	// ScheduleOnlyCronJobReason refuses a schedule on anything but a cron job.
+	ScheduleOnlyCronJobReason = "A schedule applies only to a cron job"
+	// ScheduleFormatReason refuses a schedule that is not five cron fields or a macro.
+	ScheduleFormatReason = "Use five cron fields (e.g. */5 * * * *) or @hourly, @daily, @weekly, @monthly"
+	// RetriesOnlyJobsReason refuses retries on a deployment.
+	RetriesOnlyJobsReason = "Retries apply only to a job or a cron job"
+	// KeepsRunningOnlyReason refuses a probe, a disruption budget or an autoscaler on a job or cron job.
+	KeepsRunningOnlyReason = "This applies only to a service that keeps running, not to a job"
+	// AutoscaleRangeReason refuses an autoscaler whose maximum is below its minimum.
+	AutoscaleRangeReason = "Maximum pods must be at least minimum pods"
+	// ProbeHTTPPathReason refuses an HTTP check without a URL path.
+	ProbeHTTPPathReason = "An HTTP check needs a path starting with /"
+	// PortDuplicateReason refuses the same port number and protocol twice.
+	PortDuplicateReason = "This port is listed twice. List each port and protocol once."
+	// PortNameDuplicateReason refuses two ports with one name.
+	PortNameDuplicateReason = "Two ports have this name. Give each port its own name."
+	// PortEightyFirstReason refuses port 80 anywhere but first.
+	PortEightyFirstReason = "Port 80 can only be the first port: the service already answers on port 80 for its first port."
+)
+
+// Defaults a lane applies when the design says nothing.
+const (
+	// DefaultServiceRetries is Kubernetes' own Job backoffLimit.
+	DefaultServiceRetries = 6
+	// DefaultServiceMaxUnavailable is the disruption budget a deployment gets when it names none.
+	DefaultServiceMaxUnavailable = 1
+)
+
+// DefaultControlPlaneNodes is the control-plane size a cluster gets when the design says nothing
+// (BETA-SPEC GP-D1-12): 3 for a production environment on Hetzner, 1 for every other Hetzner
+// environment, and 0 — not applicable — on a cloud that runs its own control plane.
+func DefaultControlPlaneNodes(cloud CloudProvider, stage EnvironmentStage) int {
+	if cloud != CloudProviderHetzner {
+		return 0
+	}
+	if stage == EnvironmentStageProduction {
+		return 3
+	}
+	return 1
+}
+
+// Unavailability sentences shared by several fields.
+const (
+	publicHostnameUnbuilt = "Public hostnames are built for AWS, Azure and Hetzner. On this cloud a service stays private."
+	secretEnvUnbuilt      = "Secret environment variables need a secret store Alethia writes to. That is built for AWS Secrets Manager, Azure Key Vault and Vault on Hetzner, not for this cloud yet."
+)
+
+// DesignContractFields is the contract's field table, in the order the TS table lists it.
+var DesignContractFields = []DesignContractField{
+	{Kind: "service", Key: "ports", Label: "Ports", Default: []any{}, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "schedule", Label: "Schedule", Default: nil, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "retries", Label: "Retries", Default: DefaultServiceRetries, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "readiness_probe", Label: "Ready when", Default: nil, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "liveness_probe", Label: "Restart when", Default: nil, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "disruption_budget", Label: "Disruption budget", Default: map[string]any{"max_unavailable": DefaultServiceMaxUnavailable}, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "autoscale", Label: "Autoscaling", Default: nil, Offered: false, Owner: 10681, Unavailable: map[CloudProvider]string{}},
+	{Kind: "service", Key: "public", Label: "Reachable from the internet", Default: false, Offered: false, Owner: 10685, Unavailable: map[CloudProvider]string{
+		CloudProviderGcp: publicHostnameUnbuilt, CloudProviderAlibaba: publicHostnameUnbuilt,
+	}},
+	{Kind: "service", Key: "hostname", Label: "Hostname", Default: nil, Offered: false, Owner: 10685, Unavailable: map[CloudProvider]string{
+		CloudProviderGcp: publicHostnameUnbuilt, CloudProviderAlibaba: publicHostnameUnbuilt,
+	}},
+	{Kind: "service", Key: "secret_env", Label: "Secret environment variables", Default: []any{}, Offered: false, Owner: 10684, Unavailable: map[CloudProvider]string{
+		CloudProviderGcp: secretEnvUnbuilt, CloudProviderAlibaba: secretEnvUnbuilt,
+	}},
+	{Kind: "cluster", Key: "control_plane_nodes", Label: "Control-plane nodes", Default: nil, Offered: false, Owner: 10725, Unavailable: map[CloudProvider]string{
+		CloudProviderAws:     "EKS runs the Kubernetes control plane for you across three availability zones. There is no node count to choose.",
+		CloudProviderAzure:   "AKS runs the Kubernetes control plane for you. Its availability is set by the AKS tier, not by a node count.",
+		CloudProviderGcp:     "GKE runs the Kubernetes control plane for you. A regional cluster replicates it; there is no node count to choose.",
+		CloudProviderAlibaba: "ACK runs the Kubernetes control plane for you. There is no node count to choose.",
+	}},
+}
+
+// DesignContractBindingTargets are the binding-target kinds the contract adds to the four the
+// service_binding_kind enum holds. "bucket" is a literal, not a generated constant: the enum value
+// (and its migration) arrive with the lane that builds it, and gen:go-enums then emits
+// ServiceBindingKindBucket with the same value.
+var DesignContractBindingTargets = []DesignContractBindingTarget{
+	{Kind: ServiceBindingKind("bucket"), Facets: []ServiceBindingFacet{ServiceBindingFacetEndpoint}, Offered: false, Owner: 10683, Unavailable: map[CloudProvider]string{
+		CloudProviderGcp:     "Binding a bucket is built for AWS, Azure and Hetzner, not for GCP yet.",
+		CloudProviderAlibaba: "Binding a bucket is built for AWS, Azure and Hetzner, not for Alibaba Cloud yet.",
+	}},
+}
+
+// DesignFieldUnavailableReason says why `cloud` cannot honour the contract field kind/key, or ""
+// when it can (or when no such field exists).
+func DesignFieldUnavailableReason(kind, key string, cloud CloudProvider) string {
+	for _, f := range DesignContractFields {
+		if f.Kind == kind && f.Key == key {
+			return f.Unavailable[cloud]
+		}
+	}
+	return ""
 }
