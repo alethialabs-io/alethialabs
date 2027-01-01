@@ -5452,7 +5452,23 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 SET row_security = off
 AS $$
+DECLARE
+  project_org uuid;
+  scope_org text := nullif(current_setting('app.current_org', true), '');
+  scope_owner text := nullif(current_setting('app.current_owner', true), '');
 BEGIN
+  -- A scoped caller (the app role sets these GUCs) may only bind a project of its own org. This is
+  -- checked first and answered as the policy would answer, so that the lookups below tell a caller
+  -- nothing about another org's environments or service names. The service role sets no GUCs and
+  -- skips this check; the policy then bounds it as usual.
+  IF scope_org IS NOT NULL OR scope_owner IS NOT NULL THEN
+    SELECT p.org_id INTO project_org FROM public.projects p WHERE p.id = NEW.project_id;
+    IF project_org IS NULL
+       OR NOT (project_org::text IS NOT DISTINCT FROM scope_org OR project_org::text IS NOT DISTINCT FROM scope_owner) THEN
+      RAISE EXCEPTION 'new row violates row-level security policy for table "service_secret_env"'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM public.project_environments e
                   WHERE e.id = NEW.environment_id AND e.project_id = NEW.project_id) THEN
     RAISE EXCEPTION 'service_secret_env: environment % is not an environment of project %', NEW.environment_id, NEW.project_id

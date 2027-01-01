@@ -328,6 +328,19 @@ describeIfDb("secret environment variable table and row security (GP-D1-07)", ()
 		}
 		expect(text).toMatch(/row-level security/);
 
+		// The same refusal whether or not the named service or environment exists there, so a foreign
+		// insert learns nothing about another org's design.
+		for (const over of [{ service_name: "no-such-service" }, { environment_id: b.environmentId }]) {
+			text = "";
+			try {
+				await withScope(scopeB, (tx) => tx.insert(serviceSecretEnv).values(variable(a, "PROBE", over)));
+			} catch (err) {
+				text = errorText(err);
+			}
+			expect(text).toMatch(/row-level security/);
+			expect(text).not.toMatch(/has no service|is not an environment/);
+		}
+
 		// Its own project pointed at org A's environment is refused by the bind trigger.
 		text = "";
 		try {
