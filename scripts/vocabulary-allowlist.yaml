@@ -184,6 +184,10 @@ entries:
     phrase: "workspace"
     count: 2
     reason: "the AI guard's refusal sentences (lib/billing/ai-guard.ts), mirrored byte for byte so the chat error can recognise and translate them"
+  - file: apps/console/i18n/messages/en/classification.json
+    phrase: "team"
+    count: 1
+    reason: "an owning team as a classification axis: the customer's own org chart (moved here from dimension-editor-sheet.tsx)"
   - file: apps/console/i18n/messages/en/billing-settings.json
     phrase: "Apply"
     count: 1
