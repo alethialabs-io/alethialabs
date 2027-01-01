@@ -511,7 +511,7 @@ function RoleDetail({
 							</Button>
 						</DisabledReason>
 						<DisabledReason reason={reason}>
-							<Button variant="outline" size="sm" onClick={onDelete}>
+							<Button variant="destructive" size="sm" onClick={onDelete}>
 								<Trash2 size={13} />
 								{t("manager.delete")}
 							</Button>

@@ -364,6 +364,21 @@ describe("the destructive variant is red in every armed state", () => {
 		expect(classes).toContain("disabled:opacity-50");
 	});
 
+	// A focusable-disabled trigger (`InspectorAction` with a `disabledReason`, #10852) carries
+	// `aria-disabled="true"` and no `disabled`: it must drop the red the same way.
+	it.each(["light", "dark"] as const)("drops the red when aria-disabled and not running, in the %s theme", (theme) => {
+		const ARIA_IDLE = "[&[aria-disabled=true]:not([data-pending])]";
+		const classes = buttonClasses({ variant: "destructive", "aria-disabled": true });
+		expect(colour(classes, "text", theme, ARIA_IDLE)).toBe(resolveVars("var(--foreground)", THEMES[theme]));
+		expect(colour(classes, "border", theme, ARIA_IDLE)).toBe(colour(variantClasses("outline"), "border", theme));
+		const { container } = render(
+			<Button variant="destructive" aria-disabled>
+				Remove
+			</Button>,
+		);
+		expect(container.querySelector("button")?.matches('[aria-disabled="true"]:not([data-pending])')).toBe(true);
+	});
+
 	it("keeps the red while pending: the pending button carries data-pending, which the idle-disabled rule excludes", () => {
 		const { container } = render(
 			<Button variant="destructive" pending>

@@ -570,7 +570,7 @@ function ManageConnectorView({
 		// Disconnect on the left, Close on the right (connectors redesign A).
 		start = (
 			<DisabledReason reason={denied}>
-				<Button variant="outline" size="sm" onClick={() => actions.onDisconnect(null)}>
+				<Button variant="destructive" size="sm" onClick={() => actions.onDisconnect(null)}>
 					<Unlink aria-hidden />
 					{t("detail.disconnect", { name: integration.name })}
 				</Button>
@@ -761,7 +761,7 @@ function ManageAgentView({
 					</Button>
 				}
 			>
-				<Button variant="outline" onClick={onDisconnect}>
+				<Button variant="destructive" onClick={onDisconnect}>
 					<Unlink aria-hidden />
 					{t("manage.disconnect")}
 				</Button>
