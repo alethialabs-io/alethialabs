@@ -169,9 +169,8 @@ export function GitHubAccountSection({
 				</span>
 				<DisabledReason reason={denied}>
 					<Button
-						variant="ghost"
-						size="sm"
-						className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+						variant="destructive"
+						size="xs"
 						aria-label="Disconnect your GitHub account"
 						onClick={onDisconnect}
 					>

@@ -59,13 +59,15 @@ const buttonVariants = cva(
         // that does not load the console's stylesheet still draws the grayscale critical signal.
         //
         // Disabled and NOT pending, it drops the red and reads as a disabled outline button: an
-        // action that cannot run must not look armed. Pending keeps the red (dimmed by the base
+        // action that cannot run must not look armed. "Disabled" is `disabled` OR
+        // `aria-disabled="true"` — a focusable-disabled trigger (`InspectorAction` with a
+        // `disabledReason`, #10852) is as unable to run as a natively disabled one. Pending keeps the red (dimmed by the base
         // `disabled:opacity-50`): that is the armed action running.
         //
         // packages/ui/tests/button-variants.test.tsx resolves this class list through both
         // stylesheets and measures every state.
         destructive:
-          "border border-[color:var(--status-failed-fg,var(--destructive))] bg-transparent text-[color:var(--status-failed-fg,var(--destructive))] shadow-xs hover:bg-[var(--signal-critical-surface)] focus-visible:border-[color:var(--status-failed-fg,var(--destructive))] [&:disabled:not([data-pending])]:border-input [&:disabled:not([data-pending])]:text-foreground",
+          "border border-[color:var(--status-failed-fg,var(--destructive))] bg-transparent text-[color:var(--status-failed-fg,var(--destructive))] shadow-xs hover:bg-[var(--signal-critical-surface)] focus-visible:border-[color:var(--status-failed-fg,var(--destructive))] [&:disabled:not([data-pending])]:border-input [&:disabled:not([data-pending])]:text-foreground [&[aria-disabled=true]:not([data-pending])]:border-input [&[aria-disabled=true]:not([data-pending])]:text-foreground",
         outline:
           "border border-input bg-input-fill shadow-xs hover:bg-input-fill-hover hover:text-accent-foreground",
         secondary:

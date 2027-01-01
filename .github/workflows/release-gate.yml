@@ -744,7 +744,9 @@ jobs:
               ["permissions-selftest-public", "e2e/audit/permissions.spec.ts e2e/audit/predicate-selftest.spec.ts e2e/audit/public.spec.ts e2e/audit/shell-reads.spec.ts"],
               ["vitals-1", "e2e/audit/vitals.spec.ts --shard=1/2"],
               ["vitals-2", "e2e/audit/vitals.spec.ts --shard=2/2"],
-              ["shell-bell", "e2e/audit/shell-bell.spec.ts"],
+              // The two R11 shots of an OPEN state (the bell, a destructive confirmation — #10852):
+              // one short file each, so they share a slot.
+              ["shell-bell", "e2e/audit/shell-bell.spec.ts e2e/audit/confirm-open.spec.ts"],
             ],
             // `audit-interaction` was the slowest leg once `audit` was split: 29 test-minutes on one
             // worker, 37 min of job (release-gate run 51615565967: inert 13.8, filters-fuzz 6.3,
