@@ -34,7 +34,8 @@
     },
     "required": [
       "kind"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "List what blocks a delete",

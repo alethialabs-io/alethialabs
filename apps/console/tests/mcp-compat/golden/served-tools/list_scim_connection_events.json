@@ -14,7 +14,8 @@
     },
     "required": [
       "connection_id"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "List a SCIM connection's events",

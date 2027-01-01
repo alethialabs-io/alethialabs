@@ -13,7 +13,8 @@
     },
     "required": [
       "project_id"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Open a pull request",

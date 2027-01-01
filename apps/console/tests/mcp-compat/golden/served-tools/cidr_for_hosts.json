@@ -16,13 +16,21 @@
         "type": "string"
       },
       "cloud": {
+        "description": "The cloud the network is for: the provider of the project's cloud account (list_resources kind cloud_identity).",
         "type": "string",
-        "minLength": 1
+        "enum": [
+          "aws",
+          "gcp",
+          "azure",
+          "hetzner",
+          "alibaba"
+        ]
       }
     },
     "required": [
       "hosts"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Size a network",
