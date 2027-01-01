@@ -59,7 +59,7 @@
       "key": "schedule",
       "kind": "service",
       "label": "Schedule",
-      "offered": false,
+      "offered": true,
       "owner": 10681,
       "shape": {
         "type": "string"
@@ -71,7 +71,7 @@
       "key": "retries",
       "kind": "service",
       "label": "Retries",
-      "offered": false,
+      "offered": true,
       "owner": 10681,
       "shape": {
         "type": "integer"
@@ -83,7 +83,7 @@
       "key": "readiness_probe",
       "kind": "service",
       "label": "Ready when",
-      "offered": false,
+      "offered": true,
       "owner": 10681,
       "shape": {
         "type": "object",
@@ -115,7 +115,7 @@
       "key": "liveness_probe",
       "kind": "service",
       "label": "Restart when",
-      "offered": false,
+      "offered": true,
       "owner": 10681,
       "shape": {
         "type": "object",
@@ -149,7 +149,7 @@
       "key": "disruption_budget",
       "kind": "service",
       "label": "Disruption budget",
-      "offered": false,
+      "offered": true,
       "owner": 10681,
       "shape": {
         "type": "object",
@@ -166,7 +166,7 @@
       "key": "autoscale",
       "kind": "service",
       "label": "Autoscaling",
-      "offered": false,
+      "offered": true,
       "owner": 10681,
       "shape": {
         "type": "object",
