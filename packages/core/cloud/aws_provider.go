@@ -235,6 +235,12 @@ func (p *awsProvider) ProviderTfvars(config *types.ProjectConfig) map[string]int
 		"create_rds": len(config.Databases) > 0,
 	}
 
+	// Per-service bucket identity (#10824): written ONLY when a service is bound to a bucket, so a
+	// design with none renders byte-identical tfvars and plans no change.
+	if bb := bucketBindingsTfvar(config); len(bb) > 0 {
+		tfvars["bucket_bindings"] = bb
+	}
+
 	if len(config.Databases) > 0 {
 		db := config.Databases[0]
 		scalingConfig := map[string]interface{}{"min_capacity": 0.5, "max_capacity": 4.0}
@@ -468,7 +474,7 @@ var (
 	// TestUnionCoversEveryKeyTheTypedMappingWrites, which re-reads them: a new `tfvars[...]`
 	// assignment fails the suite until it is listed here.
 	awsTypedTfvars = []string{
-		"acm_certificate_enable", "application_waf_enabled", "aws_account_id", "bucket_configuration",
+		"acm_certificate_enable", "application_waf_enabled", "aws_account_id", "bucket_bindings", "bucket_configuration",
 		"classification_tags", "cloud_dns_enabled", "cloudfront_waf_enabled",
 		"create_elasticache_redis", "create_elasticache_valkey", "create_rds", "custom_secrets",
 		"ddb_create", "ddb_global_create", "ddb_global_table_configuration", "ddb_table_configuration",

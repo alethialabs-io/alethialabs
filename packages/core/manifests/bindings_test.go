@@ -209,10 +209,18 @@ func TestBindings_KeylessConnectionStringIsPlainAndPasswordless(t *testing.T) {
 // every cloud, are omitted whole with the sentence the plan-time gate refuses with.
 func TestBindings_UnbindableKindsFailClosedWithTheirSentence(t *testing.T) {
 	bucket := types.ServiceBinding{Target: types.ServiceBindingTarget{Kind: bindingKindBucket, Name: "uploads"}, Inject: []types.ServiceBindingInjection{{Env: "S3_BUCKET", From: types.ServiceBindingFacetEndpoint}}}
-	for _, provider := range []string{"aws", "azure", "hetzner", "gcp"} {
+	for _, provider := range []string{"hetzner", "gcp"} {
 		r := resolveBindings("web", Options{Provider: provider, Outputs: fullOutputs[provider]}, []types.ServiceBinding{bucket})
 		if len(r.env)+len(r.secretEnv) != 0 || len(r.unresolved) != 1 || !strings.Contains(r.unresolved[0], bucketUnavailableReason(provider)) {
 			t.Errorf("%s bucket: env=%v secret=%v unresolved=%v", provider, r.env, r.secretEnv, r.unresolved)
+		}
+	}
+	// AWS and Azure build the identity (#10824); without its output the binding still fails closed,
+	// whole, and says why — never a bucket name with no identity behind it.
+	for _, provider := range []string{"aws", "azure"} {
+		r := resolveBindings("web", Options{Provider: provider, Outputs: fullOutputs[provider]}, []types.ServiceBinding{bucket})
+		if len(r.env)+len(r.secretEnv)+len(r.conventionalEnv) != 0 || r.saName != "" || len(r.unresolved) != 1 || !strings.Contains(r.unresolved[0], BucketIdentityOutput) {
+			t.Errorf("%s bucket without its identity output: env=%v secret=%v sa=%q unresolved=%v", provider, r.env, r.secretEnv, r.saName, r.unresolved)
 		}
 	}
 }
@@ -289,9 +297,11 @@ func TestBindingFacetProblem(t *testing.T) {
 		{"value facet", "aws", db, types.ServiceBindingFacetValue, "", false, "secret binding"},
 		{"keyless url", "aws", db, types.ServiceBindingFacetConnectionString, "postgres", true, ""},
 		{"hetzner db", "hetzner", db, types.ServiceBindingFacetEndpoint, "", false, "On Hetzner"},
-		{"aws bucket", "aws", bucket, types.ServiceBindingFacetEndpoint, "", false, "a role that can reach only that bucket"},
-		{"azure bucket", "azure", bucket, types.ServiceBindingFacetEndpoint, "", false, "managed identity"},
-		{"hetzner bucket", "hetzner", bucket, types.ServiceBindingFacetEndpoint, "", false, "Object Storage key"},
+		{"aws bucket", "aws", bucket, types.ServiceBindingFacetEndpoint, "", false, ""},
+		{"azure bucket", "azure", bucket, types.ServiceBindingFacetEndpoint, "", false, ""},
+		{"aws bucket password", "aws", bucket, types.ServiceBindingFacetPassword, "", false, "the service's own identity is its credential"},
+		{"azure bucket port", "azure", bucket, types.ServiceBindingFacetPort, "", false, "the service's own identity is its credential"},
+		{"hetzner bucket", "hetzner", bucket, types.ServiceBindingFacetEndpoint, "", false, "created by hand in the Hetzner Console"},
 		{"gcp bucket", "gcp", bucket, types.ServiceBindingFacetEndpoint, "", false, "not for GCP yet"},
 		{"alibaba db is the render's call", "alibaba", db, types.ServiceBindingFacetPassword, "", false, ""},
 		{"byo target is the render's call", "hetzner", types.ServiceBindingTarget{Kind: types.ServiceBindingKindDatabase, Name: "x", Address: "module.db.x"}, types.ServiceBindingFacetPassword, "", false, ""},
@@ -311,8 +321,13 @@ func TestBindingProblems_NoBindingsNoProblems(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 	svc := []types.ProjectServiceConfig{{Name: "web", Bindings: []types.ServiceBinding{{Target: types.ServiceBindingTarget{Kind: bindingKindBucket, Name: "uploads"}}}}}
-	if got := BindingProblems("aws", svc, nil, nil); len(got) != 1 || got[0].Env != "" {
-		t.Fatalf("a bucket binding with no injection is still refused, got %v", got)
+	if got := BindingProblems("hetzner", svc, nil, nil); len(got) != 1 || got[0].Env != "" || !got[0].Refuse {
+		t.Fatalf("a bucket binding with no injection is still refused where no identity is built, got %v", got)
+	}
+	// Where the identity is built, a binding with no injection still gets the identity and the
+	// conventional env, so it reaches the bucket and is not a problem.
+	if got := BindingProblems("aws", svc, nil, nil); len(got) != 0 {
+		t.Fatalf("aws builds the identity, got %v", got)
 	}
 }
 

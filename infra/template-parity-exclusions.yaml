@@ -343,6 +343,12 @@ baseline:
     off: "alibaba,aws,gcp,hetzner"
     state: unreviewed
     issue: "#2004"
+  - variable: bucket_bindings
+    on: "aws,azure"
+    off: "alibaba,civo,gcp,hetzner"
+    state: reviewed
+    issue: "#10683"
+    reason: "Per-service bucket identity (#10824), built where the cloud can mint an identity limited to one bucket for one ServiceAccount (IRSA role; managed identity with a container-scoped data role). gcp and alibaba are debt under #10683; the plan refuses a bucket binding there with that sentence. hetzner is a ceiling today: an Object Storage key can only be created by hand in the Hetzner Console, so none can be minted per service. civo: bucket binding is not offered."
   - variable: bucket_configuration
     on: "aws"
     off: "alibaba,azure,gcp,hetzner"
