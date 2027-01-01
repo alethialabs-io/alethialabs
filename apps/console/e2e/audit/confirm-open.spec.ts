@@ -9,7 +9,10 @@
 // (`measureRouteVisual` in ./visual.ts, with a `VisualState`), into baselines of its own:
 // `__screenshots__/confirm-delete-project-<theme>-<width>.png`. The shot shows the red "Delete
 // project" trigger behind the scrim and the destroy-level dialog with its name typed, so its red
-// confirm button is armed beside the outline Cancel. This test never presses it.
+// confirm button is armed beside the outline Cancel. This test never presses it. A second shot,
+// `org-danger-zone-<theme>-<width>.png`, scrolls Settings › General to its danger zone, which sits
+// below the fold of the route's own shots, so "Leave organization" and "Delete organization" are
+// pinned too.
 //
 // THE PROJECT IS THE AUDIT'S SEEDED ONE. Like `shell-bell.spec.ts`, it adopts the rows `routes.spec.ts`
 // seeded when they exist, and seeds them itself when they do not (its own gate slot, a fresh database).
@@ -68,6 +71,21 @@ const DELETE_PROJECT_OPEN: VisualState = {
 	},
 };
 
+/**
+ * Settings › General scrolled to its danger zone. The route's own shots are viewport-sized and the
+ * danger zone sits below the fold at 900 px, so "Leave organization" and "Delete organization" —
+ * the controls the 2027-01-01 ruling named — were in no baseline.
+ */
+const ORG_DANGER_ZONE: VisualState = {
+	stem: "org-danger-zone",
+	async prepare(page) {
+		const del = page.getByRole("button", { name: "Delete organization", exact: true });
+		await expect(del).toBeVisible({ timeout: 20_000 });
+		await del.scrollIntoViewIfNeeded();
+		await page.waitForTimeout(250);
+	},
+};
+
 test.describe("R11 · a destructive confirmation, open", () => {
 	test("Delete project open on project settings — light and dark at 1280 and 768", async ({ page }) => {
 		test.setTimeout(180_000);
@@ -86,6 +104,24 @@ test.describe("R11 · a destructive confirmation, open", () => {
 				.filter((s) => s.status !== "match")
 				.map((s) => `${s.file} ${s.status}${s.diffRatio === null ? "" : ` (${(s.diffRatio * 100).toFixed(2)}% of pixels)`}`);
 			expect(differs, "the open Delete project confirmation no longer matches its committed baselines (renders in test-results/ui-audit-screenshots/)").toEqual([]);
+		}
+	});
+
+	test("the org's danger zone on Settings › General — light and dark at 1280 and 768", async ({ page }) => {
+		test.setTimeout(180_000);
+		const url = `/${ctx.orgSlug}/~/settings/general`;
+		await page.goto(url, { waitUntil: "domcontentloaded" });
+		const runStrings = [ctx.orgSlug, ctx.projectSlug ?? "", ctx.jobId ?? "", ctx.supportCaseId ?? "", ctx.approvalId ?? ""];
+		const outcome = await measureRouteVisual(page, "/[org]/~/settings/general", url, runStrings, ORG_DANGER_ZONE);
+		test.info().annotations.push({
+			type: "R11",
+			description: `${outcome.kind === "verdict" ? (outcome.pass ? "PASS" : "FAIL") : `NOT MEASURED: ${outcome.reason}`} ${JSON.stringify(outcome.evidence)}`,
+		});
+		if (outcome.kind === "verdict") {
+			const differs = outcome.evidence
+				.filter((s) => s.status !== "match")
+				.map((s) => `${s.file} ${s.status}${s.diffRatio === null ? "" : ` (${(s.diffRatio * 100).toFixed(2)}% of pixels)`}`);
+			expect(differs, "the org danger zone no longer matches its committed baselines (renders in test-results/ui-audit-screenshots/)").toEqual([]);
 		}
 	});
 });
