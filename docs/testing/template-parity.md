@@ -316,6 +316,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `registry_pull_target_role_arn` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `resources_tags` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `s3_create` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `secret_env_bindings` | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 | baseline | Secret environment variables (#10684), read by each service's own identity (the per-service identity of bucket_bindings) with a grant on exactly its own secrets: a per-name Secrets Manager ARN on AWS, a per-secret Key Vault role assignment on Azure. gcp and alibaba build no per-service identity yet, so the plan refuses secret variables there with a sentence. hetzner is a ceiling today: the in-cluster Vault is reachable only inside the cluster, keeps no writer after bootstrap and has no per-service read access. civo: not offered. (#10684) |
 | `secrets_provider` | ✅ | ✅ | ✅ | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `secrets_xacct_provider` | ✅ | ✅ | ✅ | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `secrets_xacct_target_role_arn` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |

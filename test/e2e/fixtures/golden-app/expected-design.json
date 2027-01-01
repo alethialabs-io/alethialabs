@@ -1,5 +1,5 @@
 {
-	"$comment": "SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io> SPDX-License-Identifier: AGPL-3.0-only. What step G2 of the golden run requires the design to hold after the golden app's repository is scanned, with no hand edit. test/e2e/golden.go reads this file; golden_pure_test.go pins it against the app's own sources (Procfile, Dockerfile, compose.yaml). Kinds are the proof's vocabulary, mapped from the design by goldenDesignFacts, so a rename in the design schema changes one mapping, not this contract.",
+	"$comment": "SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io> SPDX-License-Identifier: AGPL-3.0-only. What step G2 of the golden run requires the design to hold after the golden app's repository is scanned, with no hand edit. `secret_env` is the one exception, and G2 does not read it: a secret's value is never in a repository, so the run sets GOLDEN_SECRET after the scan through the console's secret-variable action, which writes the value to the cloud's store and only a reference into the design (golden_secret_env.go judges that). test/e2e/golden.go reads this file; golden_pure_test.go pins it against the app's own sources (Procfile, Dockerfile, compose.yaml). Kinds are the proof's vocabulary, mapped from the design by goldenDesignFacts, so a rename in the design schema changes one mapping, not this contract.",
 	"services": [
 		{ "name": "web", "type": "deployment", "replicas": 2, "port": 8080, "probe_path": "/healthz" },
 		{ "name": "migrate", "type": "job" },
@@ -11,5 +11,6 @@
 		{ "service": "web", "target": "redis" },
 		{ "service": "web", "target": "bucket" }
 	],
-	"hostname": { "service": "web", "label": "web", "tls": true }
+	"hostname": { "service": "web", "label": "web", "tls": true },
+	"secret_env": [{ "service": "web", "name": "GOLDEN_SECRET" }]
 }

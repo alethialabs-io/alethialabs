@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/clierr"
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/utils/ui"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
+	"github.com/alethialabs-io/alethialabs/packages/core/secretscan"
 	"github.com/spf13/cobra"
 )
 
@@ -79,6 +81,11 @@ when nothing can ask (exit 9 without it).`,
 		if designApplyDryRun && designApplyStage {
 			fail(refusal(clierr.CodeInvalidUsage, "",
 				"--dry-run and --stage are mutually exclusive: one writes nothing, the other writes to the review tray"))
+		}
+		// A plain environment variable that looks like a secret is named on stderr before anything is
+		// written (#10684). It warns and never blocks: the value is the caller's to move.
+		for _, w := range plainEnvWarnings(doc) {
+			fmt.Fprintf(printer.Err, "Warning: %s\n", w)
 		}
 		params := api.ApplyDesignParams{
 			Project: project, Env: env, Document: doc,
@@ -397,4 +404,50 @@ func init() {
 	projectDesignCmd.PersistentFlags().StringP("env", "e", "", "Environment id, name or stage — an exact name wins over a stage (default: the project's default environment)")
 	projectDesignCmd.AddCommand(projectDesignApplyCmd)
 	projectCmd.AddCommand(projectDesignCmd)
+}
+
+// plainEnvWarnings returns secretscan's warning for every plain environment variable in a design
+// document that looks like a secret. It reads the document without assuming its layout: any object
+// carrying an `env` list of {name, value} entries is a service, named by its own `name`. The warnings
+// name the service, the variable and what matched, never the value.
+func plainEnvWarnings(doc json.RawMessage) []string {
+	var root any
+	if err := json.Unmarshal(doc, &root); err != nil {
+		return nil
+	}
+	var out []string
+	var walk func(v any)
+	walk = func(v any) {
+		switch t := v.(type) {
+		case []any:
+			for _, item := range t {
+				walk(item)
+			}
+		case map[string]any:
+			if env, ok := t["env"].([]any); ok {
+				service, _ := t["name"].(string)
+				for _, e := range env {
+					entry, ok := e.(map[string]any)
+					if !ok {
+						continue
+					}
+					name, _ := entry["name"].(string)
+					value, _ := entry["value"].(string)
+					if f, hit := secretscan.ScanEnv(name, value); hit {
+						out = append(out, secretscan.Warning(service, name, f))
+					}
+				}
+			}
+			keys := make([]string, 0, len(t))
+			for k := range t {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				walk(t[k])
+			}
+		}
+	}
+	walk(root)
+	return out
 }

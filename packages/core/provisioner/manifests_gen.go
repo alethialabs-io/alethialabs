@@ -84,6 +84,7 @@ func generateAppManifests(ctx context.Context, vc *types.ProjectConfig, outputs 
 		Domain:           vc.DNS.DomainName,
 		Outputs:          strOutputs,
 		Provider:         string(vc.Provider), // selects the per-cloud tofu endpoint output keys (#711)
+		EnvironmentID:    vc.EnvironmentID,    // names a secret variable's store entry (#10684)
 		Databases:        vc.Databases,        // lookup source for a binding target's iam_auth (#722)
 		RunnerImage:      selfimage.Ref(),     // the db-authproxy / db-bootstrap sidecar image (#1787)
 		ImagePullSecrets: pullSecrets,

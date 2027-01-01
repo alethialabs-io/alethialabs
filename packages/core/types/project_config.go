@@ -833,7 +833,12 @@ func DefaultControlPlaneNodes(cloud CloudProvider, stage EnvironmentStage) int {
 // Unavailability sentences shared by several fields.
 const (
 	publicHostnameUnbuilt = "Public hostnames are built for AWS, Azure and Hetzner. On this cloud a service stays private."
-	secretEnvUnbuilt      = "Secret environment variables need a secret store Alethia writes to. That is built for AWS Secrets Manager, Azure Key Vault and Vault on Hetzner, not for this cloud yet."
+	secretEnvUnbuilt      = "Secret environment variables need a secret store Alethia writes to, read by each service with its own identity. That is built for AWS Secrets Manager and Azure Key Vault, not for this cloud yet."
+	// secretEnvHetzner is why Hetzner is not offered (#10684): the in-cluster Vault is reachable only
+	// inside the cluster, keeps no writer after its bootstrap, and lets External Secrets read the whole
+	// mount with one token, so it can neither take a value from the console keylessly nor limit a
+	// service to its own variables.
+	secretEnvHetzner = "Secret environment variables need a secret store each service reads with its own identity. On Hetzner the in-cluster Vault has no per-service access and no keyless way to write a value, so this is not built there yet."
 )
 
 // DesignContractFields is the contract's field table, in the order the TS table lists it.
@@ -852,7 +857,7 @@ var DesignContractFields = []DesignContractField{
 		CloudProviderGcp: publicHostnameUnbuilt, CloudProviderAlibaba: publicHostnameUnbuilt,
 	}},
 	{Kind: "service", Key: "secret_env", Label: "Secret environment variables", Default: []any{}, Offered: false, Owner: 10684, Unavailable: map[CloudProvider]string{
-		CloudProviderGcp: secretEnvUnbuilt, CloudProviderAlibaba: secretEnvUnbuilt,
+		CloudProviderGcp: secretEnvUnbuilt, CloudProviderAlibaba: secretEnvUnbuilt, CloudProviderHetzner: secretEnvHetzner,
 	}},
 	{Kind: "cluster", Key: "control_plane_nodes", Label: "Control-plane nodes", Default: nil, Offered: false, Owner: 10725, Unavailable: map[CloudProvider]string{
 		CloudProviderAws:     "EKS runs the Kubernetes control plane for you across three availability zones. There is no node count to choose.",
