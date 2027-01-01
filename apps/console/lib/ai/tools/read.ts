@@ -292,7 +292,7 @@ export function readTools(opts?: { environmentId?: string | null }) {
 							? { domain: c.project_dns.domain_name, enabled: c.project_dns.enabled }
 							: null,
 						// The cluster's own control-plane nodes and how many are healthy (#10725): Hetzner only.
-						control_plane_nodes: c.project_cluster ? c.project_cluster.control_plane_nodes : null,
+						control_plane_nodes: c.project_cluster?.control_plane_nodes ?? null,
 						// The version the cloud reports the cluster RUNS (#10669); `cluster.version` above is the
 						// design's. version_running is null unless version_state is read.
 						...clusterVersionFields(

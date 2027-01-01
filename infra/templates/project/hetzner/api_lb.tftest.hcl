@@ -385,6 +385,35 @@ run "a_recorded_three_node_cluster_finishes_as_three" {
   }
 }
 
+# ── A three-node cluster's later jobs carry no tier (the console sends it only while there is no
+#    cluster), so they ask for the default of one. It stays three, behind its load balancer, with no
+#    warning: that is the normal case, not news. ──────────────────────────────────────────────────────
+run "a_recorded_three_node_cluster_keeps_three_on_a_default_one" {
+  command = plan
+
+  override_data {
+    target = data.hcloud_firewalls.control_plane_record
+    values = {
+      firewalls = [{ id = 4142, apply_to = [], rule = [], name = "acme-prod", labels = { cluster = "acme-prod", "alethia.io/control-plane-count" = "3" } }]
+    }
+  }
+
+  variables {
+    control_plane_count          = 1
+    control_plane_count_explicit = false
+  }
+
+  assert {
+    condition     = local.control_plane_count == 3 && length(hcloud_server.control_planes) == 3 && length(hcloud_load_balancer.api) == 1 && length(hcloud_placement_group.control_plane) == 1
+    error_message = "A recorded three-node cluster must stay three, behind its load balancer, when a later job asks for the default of one."
+  }
+
+  assert {
+    condition     = coalesce(local.control_plane_established, 0) >= var.control_plane_count
+    error_message = "Keeping a LARGER control plane than the default must not raise the size-kept warning."
+  }
+}
+
 # ── The record wins over a default that changed: a three-node cluster stays three when the request is
 #    one (it is never shrunk by a deploy), and a person's explicit one is refused. ───────────────────
 run "a_recorded_three_node_cluster_refuses_an_explicit_one" {
