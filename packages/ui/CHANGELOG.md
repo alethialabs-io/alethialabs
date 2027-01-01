@@ -1,5 +1,11 @@
 # @repo/ui
 
+## 0.13.2
+
+### Patch Changes
+
+- 7b123b6: Notice: the support reference line wraps evenly, so a narrow notice no longer leaves one word alone on its last line.
+
 ## 0.13.1
 
 ### Patch Changes
