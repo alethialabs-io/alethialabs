@@ -293,19 +293,19 @@ func TestManifestCountSuffixes(t *testing.T) {
 // lane in lock-step with the workload's secretKeyRef.
 func TestCredentialRemoteOutputKey(t *testing.T) {
 	firstClass := types.ServiceBindingTarget{Kind: types.ServiceBindingKindDatabase, Name: "primary"}
-	if got := credentialRemoteOutputKey(firstClass); got != "rds_master_credentials_secret_name" {
+	if got := credentialRemoteOutputKey("aws", firstClass); got != "rds_master_credentials_secret_name" {
 		t.Errorf("first-class database key = %q", got)
 	}
 
 	otherKind := types.ServiceBindingTarget{Kind: types.ServiceBindingKindCache, Name: "sessions"}
-	if got := credentialRemoteOutputKey(otherKind); got != "" {
-		t.Errorf("cache key = %q, want empty (no provisioned credential secret)", got)
+	if got := credentialRemoteOutputKey("gcp", otherKind); got != "" {
+		t.Errorf("gcp cache key = %q, want empty (no provisioned credential secret)", got)
 	}
 
 	// A BYO-IaC target routes to the customer module's declared output; with none declared the
 	// facet must resolve to "" so RenderExternalSecret reports it unsatisfiable.
 	byo := types.ServiceBindingTarget{Kind: types.ServiceBindingKindDatabase, Name: "primary", Address: "module.db.aws_db_instance.main"}
-	if got, want := credentialRemoteOutputKey(byo), manifests.ByoCredentialOutputKey(byo); got != want {
+	if got, want := credentialRemoteOutputKey("aws", byo), manifests.ByoCredentialOutputKey(byo); got != want {
 		t.Errorf("BYO key = %q, want the module's declared output %q", got, want)
 	}
 }

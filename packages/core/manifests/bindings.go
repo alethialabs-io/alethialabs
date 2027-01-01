@@ -10,6 +10,8 @@ package manifests
 
 import (
 	"fmt"
+	"net/url"
+	"regexp"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
@@ -23,62 +25,143 @@ type SecretStoreRef struct {
 	ValueProperty string
 }
 
-// CredentialSecretOutputKey maps a binding kind to the tofu output holding the resource's
-// provisioned master-credentials secret name. AWS-first; "" → no provisioned credential secret for
-// that kind, so RenderExternalSecret reports the facet unsatisfiable (never silently dropped).
-// Moved here from provisioner/manifests_gen.go (where it was credentialSecretOutputKey) by the beta
-// seams change (#10663), so the bindings lane owns every binding output key in one file.
-func CredentialSecretOutputKey(kind string) string {
-	switch kind {
-	case "database":
-		return "rds_master_credentials_secret_name"
-	default:
-		return ""
+// bindingKindBucket is the bucket binding target. It is a literal until the service_binding_kind enum
+// gains the value and gen:go-enums emits ServiceBindingKindBucket with the same string (#10683).
+const bindingKindBucket = types.ServiceBindingKind("bucket")
+
+// bindingSurface is how a binding to one first-class resource kind resolves on one cloud: which tofu
+// output carries each plain facet, which output names the secret-store secret holding its
+// credentials, and how a connection string is spelled. It is the ONE table every binding path reads —
+// the renderer (resolveBindings), the ExternalSecret lane (CredentialSecretOutputKey,
+// ConnectionStringTemplate) and the plan-time gate (BindingFacetProblem) — so the plan cannot promise
+// a facet the render then leaves out, and the render cannot reference a Secret the ExternalSecret lane
+// never writes (service ledger D5).
+//
+// Every field is an output NAME or a literal; no value is held here.
+type bindingSurface struct {
+	// endpointKey is the output holding the resource's host name or address.
+	endpointKey string
+	// portKey is the output holding the port; "" → defaultPort.
+	portKey string
+	// defaultPort is the port when portKey is "" or its output is empty.
+	defaultPort string
+	// databaseKey is the output holding the database name (database kind only).
+	databaseKey string
+	// credentialKey is the output holding the NAME of the secret-store secret whose JSON carries
+	// `username` and `password`. "" → this cloud hands no credential for the kind to a workload.
+	credentialKey string
+	// scheme is the connection-string scheme ("postgresql", "mysql", "rediss"); "" → none composed.
+	scheme string
+	// query is appended to the connection string ("sslmode=require"); "" → none.
+	query string
+}
+
+// Sentences a person reads when a binding cannot resolve. Each says what is missing and what to do.
+const (
+	hetznerDataBindingUnbuilt  = "On Hetzner the database and the cache run inside the cluster, and Alethia does not yet hand their address and credentials to a service. Remove this binding to deploy now; Hetzner bindings are being built"
+	gcpCacheCredentialUnbuilt  = "Alethia does not hand a Memorystore cache's credentials to a service on Google Cloud yet. Inject only the endpoint and port from this binding"
+	awsValkeyCredentialUnbuilt = "Alethia does not hand a Valkey cache's credentials to a service on AWS yet. Inject only the endpoint and port, or choose the Redis engine"
+	cacheHasNoDatabaseName     = "A cache has no database name. Remove the \"database\" injection from this binding"
+	valueFacetIsSecretOnly     = "The \"value\" facet belongs to a secret binding. Use endpoint, port, database, username, password or connection_string here"
+)
+
+// bucketBindingUnavailable says, per cloud, why a bucket binding cannot be handed to a service yet.
+// A bucket is reached with a cloud identity that can touch ONLY that bucket; until Alethia creates one
+// per service, the binding is refused rather than served with a node, account or provisioner
+// credential, which would reach every bucket the credential can (#10683).
+var bucketBindingUnavailable = map[string]string{
+	string(types.CloudProviderAws):     "Binding a bucket on AWS needs a role that can reach only that bucket, and Alethia does not create one per service yet. Remove the binding to deploy now; Alethia never hands a service the node's or the account's credentials instead",
+	string(types.CloudProviderAzure):   "Binding a bucket on Azure needs a managed identity that can reach only that container, and Alethia does not create one per service yet. Remove the binding to deploy now; Alethia never hands a service the storage account key instead",
+	string(types.CloudProviderHetzner): "Binding a bucket on Hetzner needs an Object Storage key limited to that bucket, and Hetzner keys reach every bucket in the project. Remove the binding to deploy now; Alethia never hands a service the project's own storage key",
+	string(types.CloudProviderGcp):     "Binding a bucket is built for AWS, Azure and Hetzner, not for GCP yet.",
+	string(types.CloudProviderAlibaba): "Binding a bucket is built for AWS, Azure and Hetzner, not for Alibaba Cloud yet.",
+}
+
+// bucketUnavailableReason returns bucketBindingUnavailable's sentence, with a generic one for a cloud
+// the table does not name.
+func bucketUnavailableReason(provider string) string {
+	if r, ok := bucketBindingUnavailable[provider]; ok {
+		return r
 	}
+	return "Binding a bucket is not built for this cloud. Remove the binding to deploy now"
+}
+
+// bindingSurfaceFor answers the table for one (provider, kind, engine). `engine` is the database's
+// engine family ("postgres"/"mysql", "" → postgres) or the cache's engine ("redis"/"valkey", "" →
+// redis). The second result is a sentence when the kind cannot bind on this cloud at all; a kind this
+// table does not own (queue, secret) returns a zero surface and "".
+func bindingSurfaceFor(provider string, kind types.ServiceBindingKind, engine string) (bindingSurface, string) {
+	switch kind {
+	case types.ServiceBindingKindDatabase:
+		port, _ := enginePort(engine)
+		scheme, query := "postgresql", "sslmode=require"
+		if engine == engineMySQL {
+			scheme, query = "mysql", ""
+		}
+		base := bindingSurface{defaultPort: port, scheme: scheme, query: query}
+		switch provider {
+		case string(types.CloudProviderAws):
+			base.endpointKey, base.databaseKey, base.credentialKey = "rds_cluster_endpoint", "rds_database_name", "rds_master_credentials_secret_name"
+			return base, ""
+		case string(types.CloudProviderAzure):
+			base.endpointKey, base.databaseKey, base.credentialKey = "azure_db_fqdn", "azure_db_name", "azure_db_credentials_secret_name"
+			return base, ""
+		case string(types.CloudProviderGcp):
+			base.endpointKey, base.databaseKey, base.credentialKey = "cloud_sql_ip", "cloud_sql_database", "cloud_sql_credentials_secret"
+			return base, ""
+		case string(types.CloudProviderHetzner):
+			return bindingSurface{}, hetznerDataBindingUnbuilt
+		}
+	case types.ServiceBindingKindCache:
+		switch provider {
+		case string(types.CloudProviderAws):
+			s := bindingSurface{endpointKey: "redis_primary_endpoint_address", defaultPort: "6379"}
+			// ElastiCache runs with in-transit encryption and a password user of the user group; only the
+			// Redis replication group writes that user's secret (Valkey serverless does not).
+			if engine != string(types.CacheEngineValkey) {
+				s.credentialKey, s.scheme = "redis_credentials_secret_name", "rediss"
+			}
+			return s, ""
+		case string(types.CloudProviderAzure):
+			// Azure Managed Redis is TLS-only on its single port (10000), not 6379.
+			return bindingSurface{endpointKey: "azure_cache_hostname", portKey: "azure_cache_port", defaultPort: "10000", credentialKey: "azure_cache_credentials_secret_name", scheme: "rediss"}, ""
+		case string(types.CloudProviderGcp):
+			return bindingSurface{endpointKey: "memorystore_host", portKey: "memorystore_port", defaultPort: "6379"}, ""
+		case string(types.CloudProviderHetzner):
+			return bindingSurface{}, hetznerDataBindingUnbuilt
+		}
+	case bindingKindBucket:
+		return bindingSurface{}, bucketUnavailableReason(provider)
+	}
+	return bindingSurface{}, ""
+}
+
+// CredentialSecretOutputKey maps a (provider, binding kind) to the tofu output holding the NAME of the
+// secret-store secret with the resource's credentials — the ExternalSecret RemoteKey source. "" → this
+// cloud provisions no such secret for the kind, so RenderExternalSecret reports the facet unsatisfiable
+// and resolveBindings renders no secretKeyRef for it (never a reference to a Secret nobody writes).
+// Before #10683 it ignored the provider and answered the AWS output on every cloud, which is how an
+// Azure or GCP database binding came to reference a Secret that never existed (service ledger D5).
+// The engine is not needed: every engine of a kind shares one credential output per cloud.
+func CredentialSecretOutputKey(provider, kind string) string {
+	s, _ := bindingSurfaceFor(provider, types.ServiceBindingKind(kind), "")
+	return s.credentialKey
 }
 
 // endpointOutputKey maps a (provider, backing-kind) to the tofu output holding that resource's
 // connection endpoint in Alethia's own per-cloud project templates. "" → no endpoint output for
 // that pair, so resolveBindings reports the facet unresolvable + omits it (fail-closed, #710) rather
-// than injecting an empty endpoint. The case values are tied to the CloudProvider enum so a rename
-// is caught at compile time. The template provisions a SINGLE db/cache per env today, so the
+// than injecting an empty endpoint. The template provisions a SINGLE db/cache per env today, so the
 // binding's target NAME doesn't yet disambiguate (a multi-resource infra lane will add that).
-//
-// Hetzner is intentionally absent: its data services are ArgoCD add-ons (not tofu), so there is no
-// endpoint output — bindings to them stay fail-closed until that lane lands.
 func endpointOutputKey(provider, kind string) string {
-	switch provider {
-	case string(types.CloudProviderAws):
-		switch kind {
-		case "database":
-			return "rds_cluster_endpoint"
-		case "cache":
-			return "redis_primary_endpoint_address"
-		}
-	case string(types.CloudProviderGcp):
-		switch kind {
-		case "database":
-			return "cloud_sql_ip"
-		case "cache":
-			return "memorystore_host"
-		}
-	case string(types.CloudProviderAzure):
-		switch kind {
-		case "database":
-			return "azure_db_fqdn"
-		case "cache":
-			return "azure_cache_hostname"
-		}
-	}
-	return ""
+	s, _ := bindingSurfaceFor(provider, types.ServiceBindingKind(kind), "")
+	return s.endpointKey
 }
 
-// defaultPort is the conventional port for a backing kind (no port output is emitted today).
-//
-// A database's port depends on its ENGINE, not just its kind: MySQL is 3306, Postgres 5432. Passing
-// the wrong one hands the workload a DATABASE_PORT it cannot connect on — and on the keyless path it
-// would also have to match the port the local auth proxy listens on. `engine` is ignored for the
-// other kinds; empty means postgres, which is what every pre-MySQL caller assumed.
+// defaultPort is the conventional port for a backing kind when the cloud's table names none. A
+// database's port depends on its ENGINE (MySQL 3306, Postgres 5432); `engine` is ignored for the
+// other kinds; empty means postgres. The BYO-chart lane uses it directly; first-class bindings go
+// through bindingPort, which knows that Azure Managed Redis listens on 10000.
 func defaultPort(kind, engine string) string {
 	switch kind {
 	case "database":
@@ -91,6 +174,189 @@ func defaultPort(kind, engine string) string {
 	default:
 		return ""
 	}
+}
+
+// bindingPort is a first-class target's port on this cloud: the port output when the table names one
+// and it resolved, else the table's default, else the kind's conventional port.
+func bindingPort(opts Options, s bindingSurface, kind, engine string) string {
+	if s.portKey != "" && opts.Outputs[s.portKey] != "" {
+		return opts.Outputs[s.portKey]
+	}
+	if s.defaultPort != "" {
+		return s.defaultPort
+	}
+	return defaultPort(kind, engine)
+}
+
+// hostRe is what a host or address output must look like before it is written into a connection
+// string template. An output that fails it is not composed (the facet fails closed), so nothing an
+// output holds can reach the ESO template engine as template syntax.
+var hostRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+
+// dbNameRe is the same guard for a database name.
+var dbNameRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// portRe guards a port.
+var portRe = regexp.MustCompile(`^[0-9]{1,5}$`)
+
+// ConnectionStringTemplate returns the ESO template (engine v2) that composes a first-class target's
+// connection string from the secret's `username` and `password` and the resolved host, port and
+// database — or "" when this cloud composes none, or an output it needs is missing or malformed. The
+// credentials stay in the secret store and in the in-cluster Secret: the template carries only their
+// names. Shared by resolveBindings (whether to reference the key) and the ExternalSecret lane (what
+// to write), so the two agree.
+func ConnectionStringTemplate(provider string, t types.ServiceBindingTarget, outputs map[string]string, dbs []types.ProjectDatabaseConfig) string {
+	if t.Address != "" {
+		return "" // a BYO-IaC module exports no connection string contract
+	}
+	engine := ""
+	if t.Kind == types.ServiceBindingKindDatabase {
+		engine = dbEngineForName(dbs, t.Name)
+	}
+	s, reason := bindingSurfaceFor(provider, t.Kind, engine)
+	if reason != "" || s.scheme == "" || s.credentialKey == "" || outputs[s.credentialKey] == "" {
+		return ""
+	}
+	host := outputs[s.endpointKey]
+	port := bindingPort(Options{Outputs: outputs}, s, string(t.Kind), engine)
+	if !hostRe.MatchString(host) || !portRe.MatchString(port) {
+		return ""
+	}
+	out := s.scheme + "://{{ .username | urlquery }}:{{ .password | urlquery }}@" + host + ":" + port
+	if t.Kind == types.ServiceBindingKindDatabase {
+		name := outputs[s.databaseKey]
+		if !dbNameRe.MatchString(name) {
+			return ""
+		}
+		out += "/" + name
+	}
+	if s.query != "" {
+		out += "?" + s.query
+	}
+	return out
+}
+
+// keylessConnectionString is a keyless database's connection string: the local auth proxy on the
+// loopback, the cloud identity as the user and no password (the proxy authenticates upstream with a
+// minted token). Plain text, because it holds no secret. "" when the user or database is unknown.
+func keylessConnectionString(opts Options, t types.ServiceBindingTarget) string {
+	engine := dbEngineForTarget(opts, t)
+	s, reason := bindingSurfaceFor(opts.Provider, t.Kind, engine)
+	if reason != "" || s.scheme == "" {
+		return ""
+	}
+	user, err := keylessDBUsername(opts.Provider, opts.Outputs)
+	if err != nil || user == "" {
+		return ""
+	}
+	name := opts.Outputs[s.databaseKey]
+	if !dbNameRe.MatchString(name) {
+		return ""
+	}
+	port, _ := enginePort(engine)
+	u := url.URL{Scheme: s.scheme, User: url.User(user), Host: authProxyListenHost + ":" + port, Path: "/" + name}
+	if engine != engineMySQL {
+		u.RawQuery = "sslmode=disable" // loopback to the sidecar; the proxy speaks TLS upstream
+	}
+	return u.String()
+}
+
+// BindingFacetProblem says, before anything is provisioned, why one injected facet of a binding
+// cannot reach the workload on this cloud — or "" when it can. It reads only the design (the same
+// table the renderer reads), so the plan refuses exactly what the render would leave out. BYO-IaC
+// targets, queues and project secrets are decided at render time by their own lanes and return "".
+// `engine` is the database's engine family or the cache's engine; `keyless` is whether the bound
+// database is marked iam_auth.
+func BindingFacetProblem(provider string, t types.ServiceBindingTarget, facet types.ServiceBindingFacet, engine string, keyless bool) string {
+	if t.Address != "" {
+		return ""
+	}
+	switch t.Kind {
+	case types.ServiceBindingKindDatabase, types.ServiceBindingKindCache, bindingKindBucket:
+	default:
+		return ""
+	}
+	s, reason := bindingSurfaceFor(provider, t.Kind, engine)
+	if reason != "" {
+		return reason
+	}
+	if s.endpointKey == "" {
+		// A cloud outside the beta table (Alibaba Cloud is parked, Civo is not a beta cloud): the
+		// render reports each facet it cannot resolve, and this gate makes no promise either way.
+		return ""
+	}
+	if keyless {
+		if err := keylessCellSupported(provider, engine); err != nil {
+			return err.Error()
+		}
+	}
+	switch facet {
+	case types.ServiceBindingFacetEndpoint, types.ServiceBindingFacetPort:
+		return ""
+	case types.ServiceBindingFacetDatabase:
+		if t.Kind != types.ServiceBindingKindDatabase {
+			return cacheHasNoDatabaseName
+		}
+		return ""
+	case types.ServiceBindingFacetUsername, types.ServiceBindingFacetPassword, types.ServiceBindingFacetConnectionString:
+		if keyless {
+			return "" // the proxy holds the credential; username and the loopback DSN are plain values
+		}
+		if s.credentialKey == "" {
+			switch provider {
+			case string(types.CloudProviderAws):
+				return awsValkeyCredentialUnbuilt
+			case string(types.CloudProviderGcp):
+				return gcpCacheCredentialUnbuilt
+			}
+			return fmt.Sprintf("Alethia does not hand this %s's credentials to a service on this cloud yet. Inject only the endpoint and port", t.Kind)
+		}
+		return ""
+	case types.ServiceBindingFacetValue:
+		return valueFacetIsSecretOnly
+	}
+	return fmt.Sprintf("The facet %q is not one a binding can inject", facet)
+}
+
+// BindingProblem is one refusal the plan-time gate reports: which binding, which env, and why.
+type BindingProblem struct {
+	Service string
+	Target  types.ServiceBindingTarget
+	Env     string
+	Facet   types.ServiceBindingFacet
+	Reason  string
+}
+
+// BindingProblems runs BindingFacetProblem over every injection of every service in a design, in
+// design order. A bucket binding with no injection is still reported: it would reach nothing.
+func BindingProblems(provider string, services []types.ProjectServiceConfig, dbs []types.ProjectDatabaseConfig, caches []types.ProjectCacheConfig) []BindingProblem {
+	var out []BindingProblem
+	for _, svc := range services {
+		for _, b := range svc.Bindings {
+			engine, keyless := "", false
+			switch b.Target.Kind {
+			case types.ServiceBindingKindDatabase:
+				engine = dbEngineForName(dbs, b.Target.Name)
+				keyless = KeylessDBTarget(b.Target, dbs)
+			case types.ServiceBindingKindCache:
+				for _, c := range caches {
+					if c.Name == b.Target.Name {
+						engine = string(c.Engine)
+					}
+				}
+			}
+			if len(b.Inject) == 0 && b.Target.Kind == bindingKindBucket && b.Target.Address == "" {
+				out = append(out, BindingProblem{Service: svc.Name, Target: b.Target, Reason: bucketUnavailableReason(provider)})
+				continue
+			}
+			for _, inj := range b.Inject {
+				if r := BindingFacetProblem(provider, b.Target, inj.From, engine, keyless); r != "" {
+					out = append(out, BindingProblem{Service: svc.Name, Target: b.Target, Env: inj.Env, Facet: inj.From, Reason: r})
+				}
+			}
+		}
+	}
+	return out
 }
 
 // byoEndpointKey returns a BYO-IaC target's declared endpoint output name — the customer module
@@ -139,6 +405,51 @@ func byoCredentialSatisfiable(opts Options, t types.ServiceBindingTarget, facet 
 	}
 	_, ok := facetProperty(opts.Provider, facet)
 	return ok
+}
+
+// firstClassCredentialGap says why a first-class target's credential facet cannot be materialized on
+// this cloud, or "" when the ExternalSecret lane will write it. It mirrors RenderExternalSecret's skip
+// conditions exactly — store, RemoteKey, facet property or connection template — so resolveBindings
+// references a Secret key only when that key will exist. Names only; never a value.
+func firstClassCredentialGap(opts Options, s bindingSurface, t types.ServiceBindingTarget, facet string) string {
+	if s.credentialKey == "" {
+		return fmt.Sprintf("%s provisions no credential secret for a %s that a service can read", providerLabel(opts.Provider), t.Kind)
+	}
+	if StoreNameFor(opts.Provider) == "" {
+		return fmt.Sprintf("there is no secret store for %s", providerLabel(opts.Provider))
+	}
+	if opts.Outputs[s.credentialKey] == "" {
+		return fmt.Sprintf("the output %q is empty, so there is no credential secret to read", s.credentialKey)
+	}
+	if facet == string(types.ServiceBindingFacetConnectionString) {
+		if ConnectionStringTemplate(opts.Provider, t, opts.Outputs, opts.Databases) == "" {
+			return "the host, port or database name needed to compose the connection string is missing from the outputs"
+		}
+		return ""
+	}
+	if _, ok := facetProperty(opts.Provider, facet); !ok {
+		return fmt.Sprintf("the credential secret has no %q", facet)
+	}
+	return ""
+}
+
+// providerLabel is how a render-time reason names a cloud.
+func providerLabel(provider string) string {
+	switch provider {
+	case string(types.CloudProviderAws):
+		return "AWS"
+	case string(types.CloudProviderAzure):
+		return "Azure"
+	case string(types.CloudProviderGcp):
+		return "Google Cloud"
+	case string(types.CloudProviderHetzner):
+		return "Hetzner"
+	case string(types.CloudProviderAlibaba):
+		return "Alibaba Cloud"
+	case "":
+		return "an unknown cloud"
+	}
+	return provider
 }
 
 // resolveBindings turns a service's W3 bindings into container env: non-secret facets
@@ -295,6 +606,24 @@ func resolveBindings(serviceName string, opts Options, bindings []types.ServiceB
 				}
 			}
 		}
+		// A first-class kind this cloud cannot bind at all (a Hetzner in-cluster database or cache, a
+		// bucket anywhere until per-service bucket identity exists) is reported ONCE with its sentence
+		// and omitted whole — the same sentence the plan-time gate refuses with.
+		var surface bindingSurface
+		if b.Target.Address == "" {
+			engine := ""
+			if b.Target.Kind == types.ServiceBindingKindDatabase {
+				engine = dbEngineForTarget(opts, b.Target)
+			}
+			var reason string
+			surface, reason = bindingSurfaceFor(opts.Provider, b.Target.Kind, engine)
+			if reason != "" {
+				r.unresolved = append(r.unresolved, fmt.Sprintf(
+					"binding %s→%s/%s: %s — binding omitted (fail-closed)",
+					serviceName, b.Target.Kind, b.Target.Name, reason))
+				continue
+			}
+		}
 		for _, inj := range b.Inject {
 			if IsCredentialFacet(string(inj.From)) {
 				if keyless {
@@ -310,6 +639,19 @@ func resolveBindings(serviceName string, opts Options, bindings []types.ServiceB
 							continue
 						}
 						r.env = append(r.env, types.ServiceEnvVar{Name: inj.Env, Value: user})
+					}
+					// The connection string points at the local proxy with the identity as user and no
+					// password — a plain value. Before #10683 it was dropped without a report, so a
+					// workload reading DATABASE_URL booted with nothing.
+					if inj.From == types.ServiceBindingFacetConnectionString {
+						dsn := keylessConnectionString(opts, b.Target)
+						if dsn == "" {
+							r.unresolved = append(r.unresolved, fmt.Sprintf(
+								"keyless binding facet %q (env %s) for %s→%s/%s: the identity user or the database name is not in the outputs — env omitted",
+								inj.From, inj.Env, serviceName, b.Target.Kind, b.Target.Name))
+							continue
+						}
+						r.env = append(r.env, types.ServiceEnvVar{Name: inj.Env, Value: dsn})
 					}
 					continue
 				}
@@ -344,13 +686,26 @@ func resolveBindings(serviceName string, opts Options, bindings []types.ServiceB
 				// customer module exports a master-credentials secret this cloud's ESO store can
 				// materialize for this facet — the SAME predicate RenderExternalSecret uses, so the
 				// workload never references a Secret the ExternalSecret lane won't create (mirrors
-				// #686). First-class targets keep the existing always-emit path (their platform
-				// master secret always exists), so their output is byte-identical.
+				// #686).
 				if b.Target.Address != "" && !byoCredentialSatisfiable(opts, b.Target, string(inj.From)) {
 					r.unresolved = append(r.unresolved, fmt.Sprintf(
 						"binding credential facet %q (env %s) for %s→%s/%s: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)",
 						inj.From, inj.Env, serviceName, b.Target.Kind, b.Target.Name))
 					continue
+				}
+				// First-class targets are fail-closed the same way (service ledger D5). They used to
+				// always emit, on the belief that a platform master secret always exists; it existed
+				// only for an AWS database, so every Azure/GCP database and every cache referenced a
+				// Secret no ExternalSecret wrote. Now the reference is emitted only when the ExternalSecret
+				// lane will write the key: the cloud has a store, the credential output resolved, and the
+				// facet is in it (username/password) or composable from it (connection_string).
+				if b.Target.Address == "" {
+					if why := firstClassCredentialGap(opts, surface, b.Target, string(inj.From)); why != "" {
+						r.unresolved = append(r.unresolved, fmt.Sprintf(
+							"binding credential facet %q (env %s) for %s→%s/%s: %s — env omitted (fail-closed)",
+							inj.From, inj.Env, serviceName, b.Target.Kind, b.Target.Name, why))
+						continue
+					}
 				}
 				r.secretEnv = append(r.secretEnv, AppSecretEnv{
 					Env:        inj.Env,
@@ -369,16 +724,24 @@ func resolveBindings(serviceName string, opts Options, bindings []types.ServiceB
 					// BYO-IaC: the customer module's own output, not the platform template key.
 					value = opts.Outputs[byoEndpointKey(b.Target)]
 				default:
-					value = opts.Outputs[endpointOutputKey(opts.Provider, string(b.Target.Kind))]
+					value = opts.Outputs[surface.endpointKey]
 				}
 			case "port":
-				// BYO-IaC may export a port output; otherwise (and for first-class) use the
-				// conventional default for the kind — engine-aware for databases, so a MySQL
-				// binding gets 3306 rather than silently inheriting Postgres's 5432.
-				if k := byoPortKey(b.Target); k != "" {
-					value = opts.Outputs[k]
-				} else {
+				// BYO-IaC may export a port output; otherwise the cloud's port output or default —
+				// engine-aware for databases (MySQL 3306, not Postgres's 5432) and cloud-aware for
+				// caches (Azure Managed Redis listens on 10000, not 6379).
+				switch {
+				case byoPortKey(b.Target) != "":
+					value = opts.Outputs[byoPortKey(b.Target)]
+				case b.Target.Address != "":
 					value = defaultPort(string(b.Target.Kind), dbEngineForTarget(opts, b.Target))
+				default:
+					value = bindingPort(opts, surface, string(b.Target.Kind), dbEngineForTarget(opts, b.Target))
+				}
+			case "database":
+				// The database name, from the cloud's output (first-class databases only).
+				if b.Target.Address == "" && b.Target.Kind == types.ServiceBindingKindDatabase {
+					value = opts.Outputs[surface.databaseKey]
 				}
 			}
 			if value == "" {
