@@ -17,7 +17,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn(), authorizeDeferred: vi.fn(async (...a: Parameters<typeof import("@/lib/authz/guard")["authorize"]>) => (await import("@/lib/authz/guard")).authorize(...a)) }));
+// #10688: one `authorize` mock that `authorizeDeferred` answers through, bound at hoist time. A
+// dynamic import of the mocked module inside the delegate could resolve to the REAL guard under
+// concurrent calls, which failed the concurrent-approval integration tests.
+const guardMocks = vi.hoisted(() => ({ authorize: vi.fn() }));
+vi.mock("@/lib/authz/guard", () => ({ authorize: guardMocks.authorize, authorizeDeferred: vi.fn((...a: unknown[]) => guardMocks.authorize(...a)) }));
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(), withScope: vi.fn(), getServiceDb: vi.fn() }));
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 vi.mock("@/lib/auth/owner", () => ({ requireOwner: vi.fn() }));

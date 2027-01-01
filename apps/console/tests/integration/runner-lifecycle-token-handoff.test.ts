@@ -34,13 +34,17 @@ import { describeIfDb } from "./db";
 
 vi.mock("@/lib/cli/auth", () => ({ verifyCliToken: vi.fn() }));
 vi.mock("@/lib/auth/scope", () => ({ getActiveScope: vi.fn() }));
+// #10688: one `authorize` mock that `authorizeDeferred` answers through, bound at hoist time. A
+// dynamic import of the mocked module inside the delegate could resolve to the REAL guard under
+// concurrent calls, which failed the concurrent-approval integration tests.
+const guardMocks = vi.hoisted(() => ({ authorize: vi.fn() }));
 vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 	// Real: the runner-deploy route asks it which identity arm the credential gets.
 	userIdIsTheCaller: (await importOriginal<typeof import("@/lib/authz/guard")>())
 		.userIdIsTheCaller,
-	authorize: vi.fn(),
+	authorize: guardMocks.authorize,
 	// #10688: the job actions authorize deferred (no row on allow); it answers what `authorize` answers.
-	authorizeDeferred: vi.fn(async (...a: Parameters<typeof import("@/lib/authz/guard")["authorize"]>) => (await import("@/lib/authz/guard")).authorize(...a)),
+	authorizeDeferred: vi.fn((...a: unknown[]) => guardMocks.authorize(...a)),
 	authorizeCli: vi.fn(),
 	ensureCliOrgAccess: vi.fn(),
 }));
