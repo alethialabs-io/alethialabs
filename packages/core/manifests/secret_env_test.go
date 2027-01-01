@@ -292,3 +292,46 @@ func TestSecretEnvProblems(t *testing.T) {
 		t.Fatalf("a keyless database beside secret variables must be refused, got %v", p)
 	}
 }
+
+// TestSecretEnvProblems_NamesAndUnknownClouds: an invalid or repeated variable name is refused by name,
+// a cloud the contract does not list still gets a sentence, and each problem reads as one sentence
+// naming the service and, where there is one, the variable.
+func TestSecretEnvProblems_NamesAndUnknownClouds(t *testing.T) {
+	bad := secretDesign(SecretEnvStoreAWS, false)
+	bad[0].SecretEnv = append(bad[0].SecretEnv, types.ServiceSecretEnvVar{Name: "9LIVES", Ref: "x"}, bad[0].SecretEnv[0])
+	p := SecretEnvProblems(providerAWS, secretEnvTestEnv, bad, nil)
+	if len(p) != 2 || p[0].Variable != "9LIVES" || p[1].Variable != "STRIPE_KEY" {
+		t.Fatalf("want the invalid and the repeated name refused, got %v", p)
+	}
+	if s := p[0].String(); !strings.Contains(s, `service "web", secret variable 9LIVES:`) {
+		t.Errorf("a variable's problem must name the service and the variable: %q", s)
+	}
+	civo := SecretEnvProblems("civo", secretEnvTestEnv, secretDesign(SecretEnvStoreAWS, false), nil)
+	if len(civo) != 1 || civo[0].Reason == "" || civo[0].Variable != "" {
+		t.Fatalf("a cloud the contract does not list must still be refused with a sentence, got %v", civo)
+	}
+	if s := civo[0].String(); !strings.HasPrefix(s, `service "web": `) {
+		t.Errorf("a service's problem must name the service: %q", s)
+	}
+	_, skipped, _ := FromServices(secretDesign(SecretEnvStoreAWS, false), Options{Namespace: "default", Provider: "civo", EnvironmentID: secretEnvTestEnv})
+	found := false
+	for _, s := range skipped {
+		found = found || strings.Contains(s, "builds no secret store")
+	}
+	if !found {
+		t.Errorf("the render must report a cloud with no store, got %v", skipped)
+	}
+}
+
+// TestMergeSecretEnvResolution_OneServiceAccount: if the pod already runs as another ServiceAccount, the
+// secret wiring is dropped and reported rather than half-applied.
+func TestMergeSecretEnvResolution_OneServiceAccount(t *testing.T) {
+	r := bindingResolution{saName: "db-keyless"}
+	sec := secretEnvResolution{saName: "web-bucket", store: &secretEnvStoreSpec{}, secretEnv: []AppSecretEnv{{Env: "K"}}}
+	if got := mergeSecretEnvResolution(&r, sec, "web"); got != nil || len(r.secretEnv) != 0 || r.saName != "db-keyless" {
+		t.Fatalf("a second ServiceAccount must drop the secret wiring, got store %v env %v sa %q", got, r.secretEnv, r.saName)
+	}
+	if len(r.unresolved) != 1 || !strings.Contains(r.unresolved[0], "one ServiceAccount") {
+		t.Errorf("the drop must be reported, got %v", r.unresolved)
+	}
+}

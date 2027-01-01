@@ -65,10 +65,9 @@ func judgeGoldenSecretEnv(o goldenSecretEnvObservation, want goldenSecretEnvWant
 			entry = e
 		}
 	}
-	switch {
-	case entry == nil:
+	if entry == nil {
 		bad = append(bad, fmt.Sprintf("the design holds no secret variable %s on %s", want.Name, want.Service))
-	default:
+	} else {
 		keys := make([]string, 0, len(entry))
 		for k := range entry {
 			keys = append(keys, k)

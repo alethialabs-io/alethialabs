@@ -242,7 +242,7 @@ func (p *awsProvider) ProviderTfvars(config *types.ProjectConfig) map[string]int
 	}
 	// Secret environment variables (#10684): the read grant of each service's own identity, written
 	// ONLY when a service has a secret variable, so every other design's tfvars are unchanged.
-	if sb := secretEnvBindingsTfvar(config); len(sb) > 0 {
+	if sb := secretEnvBindingsTfvar(config, string(types.CloudProviderAws)); len(sb) > 0 {
 		tfvars["secret_env_bindings"] = sb
 	}
 

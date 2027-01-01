@@ -21,12 +21,14 @@ import (
 
 // validateSecretEnv refuses the first problem with a service's secret environment variables.
 func validateSecretEnv(config *types.ProjectConfig, cloud string) error {
-	for _, p := range manifests.SecretEnvProblems(cloud, config.EnvironmentID, config.Services, config.Databases) {
-		field := fmt.Sprintf("service %q's secret environment variables", p.Service)
-		if p.Variable != "" {
-			field = fmt.Sprintf("service %q's secret environment variable %s", p.Service, p.Variable)
-		}
-		return configError(field, "declared", p.Reason)
+	problems := manifests.SecretEnvProblems(cloud, config.EnvironmentID, config.Services, config.Databases)
+	if len(problems) == 0 {
+		return nil
 	}
-	return nil
+	p := problems[0]
+	field := fmt.Sprintf("service %q's secret environment variables", p.Service)
+	if p.Variable != "" {
+		field = fmt.Sprintf("service %q's secret environment variable %s", p.Service, p.Variable)
+	}
+	return configError(field, "declared", p.Reason)
 }
