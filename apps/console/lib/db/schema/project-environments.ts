@@ -42,6 +42,11 @@ import { jobs } from "./jobs";
 import { projectFabrics } from "./project-fabrics";
 import { projects } from "./projects";
 
+/** The release rule's closed set (GP-D2-05). Order is strictest first. */
+export const RELEASE_RULES = ["person", "on_push"] as const;
+/** One stored release rule. */
+export type ReleaseRule = (typeof RELEASE_RULES)[number];
+
 export const projectEnvironments = pgTable(
 	"project_environments",
 	{
@@ -137,6 +142,20 @@ export const projectEnvironments = pgTable(
 		engine_last_applied_job_id: uuid().references((): AnyPgColumn => jobs.id, {
 			onDelete: "set null",
 		}),
+		// --- The release rule (GP-D2-05): who must approve a new version of the app here --------
+		// `person` = one single-use approval for each new version; `on_push` = a built image and its
+		// environment variables ship with no person. NULL = never set: the environment follows its
+		// STAGE's default (production → person, every other stage → on_push), read by
+		// `releaseRuleFor` (lib/approvals/release-rule.ts). The default is not a column DEFAULT
+		// because it depends on `stage`: a constant default would hand a new production environment
+		// `on_push`, and a stored value would not follow an environment whose stage later changes.
+		// Changing it is an owner's console request through an approval; no agent or token may.
+		// Whatever it says, a change to cloud resources or cost always waits for a person.
+		release_rule: text({ enum: RELEASE_RULES }),
+		// Who set it, and when — NULL while the stage default applies. SET NULL on erasure: the
+		// Activity entry (`environment.release_rule_changed`) keeps the actor and the approval.
+		release_rule_set_by: uuid().references(() => profiles.id, { onDelete: "set null" }),
+		release_rule_set_at: timestamp({ withTimezone: true }),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 		updated_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},
@@ -157,8 +176,25 @@ export const projectEnvironments = pgTable(
 			"project_environments_engine_last_applied_version",
 			sql`engine_last_applied IS NULL OR engine_last_applied ~ '^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$'`,
 		),
+		// The release rule's closed set. A value outside it cannot be stored; the reader still
+		// treats one it does not know as `person`, for a row written by a newer release.
+		check(
+			"project_environments_release_rule_value",
+			sql`release_rule IS NULL OR release_rule IN ('person', 'on_push')`,
+		),
+		// An explicit rule always says when it was set, and the stage default never claims a time.
+		// `set_by` is not paired: erasing the person who set it nulls that column alone.
+		check(
+			"project_environments_release_rule_set_at",
+			sql`(release_rule IS NULL) = (release_rule_set_at IS NULL)`,
+		),
+		check(
+			"project_environments_release_rule_set_by",
+			sql`release_rule IS NOT NULL OR release_rule_set_by IS NULL`,
+		),
 	],
 );
+
 
 export type ProjectEnvironment = typeof projectEnvironments.$inferSelect;
 export type NewProjectEnvironment = typeof projectEnvironments.$inferInsert;
