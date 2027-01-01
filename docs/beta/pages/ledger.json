@@ -1611,7 +1611,7 @@
       "covers": [],
       "section": "settings",
       "plan": "free",
-      "stage": "audited",
+      "stage": "building",
       "web": {
         "list_standard": "n/a",
         "filter_stores": [],
@@ -1625,18 +1625,23 @@
           "The organization's agent policy."
         ]
       },
-      "cli": [],
+      "cli": [
+        "agent policy"
+      ],
       "mcp": {
         "remote": [],
-        "local": []
+        "local": [
+          "agent_policy"
+        ]
       },
       "parity_gaps": [
         {
           "gap": "No CLI and no MCP for the agent policy.",
-          "status": "open"
+          "status": "closed",
+          "note": "`alethia agent policy` reads the policy (GET /api/cli/agent-policy, the page's own read `readAgentPolicyFor`, `org:view`, a service token within its scopes): agent access, kept off production, request lifetime, the Enterprise controls flag, whether the caller can change it and, if not, who can. The local MCP serves it as agent_policy, read-only. Read-only by ruling (2026-12-31): changing the policy stays a person's job in the console; no CLI command, route or MCP tool writes it, so an agent cannot change its own limits. The remote MCP does not carry it."
         }
       ],
-      "design": null,
+      "design": "management/design/org-settings-2026-12-31/agents (Proposed: one sentence per row, Enterprise rows hidden until their write path, no off banner, shorter turn-off confirm, read-only names who can change it)",
       "issues": [],
       "prs": [],
       "measurements": null,
@@ -1647,6 +1652,18 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-31",
+          "event": "design-approved",
+          "stage": "design-approved",
+          "note": "Founder approved all three points: hide the two Enterprise rows until they can be changed (one line on Pro), drop the 'Agent access is off' banner, add a read-only `alethia agent policy`."
+        },
+        {
+          "date": "2026-12-31",
+          "event": "building",
+          "stage": "building",
+          "note": "Built to the Proposed design (Δ1–Δ5) with `alethia agent policy`; the org's name, the edition and who holds Manage agents now come from the server read, so the page hydrates without a mismatch."
         }
       ]
     },

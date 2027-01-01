@@ -1,0 +1,18 @@
+{
+	"policy": {
+		"organization": "string",
+		"agent_access_enabled": false,
+		"agents_kept_off_production": false,
+		"approval_ttl_minutes": 1,
+		"enterprise_controls": false,
+		"can_manage": false,
+		"managed_by": {
+			"names": [
+				"string"
+			],
+			"more": 0
+		},
+		"updated_at": "2026-01-01T00:00:00.000Z",
+		"updated_by": "string"
+	}
+}
