@@ -37,7 +37,7 @@ import {
 import { postureWordText } from "@/components/clusters/clusters-facets";
 import { KubeconfigDownload } from "@/components/clusters/kubeconfig-download/kubeconfig-download";
 import { MissingClusterActions } from "@/components/clusters/missing-cluster-actions";
-import { ClusterSupportNotice, ClusterVersionFact, runningVersion } from "@/components/clusters/cluster-version";
+import { ClusterSupportNotice, ClusterVersionFact, SentenceTime, runningVersion } from "@/components/clusters/cluster-version";
 import { RelativeStamp } from "@/components/environments/env-ui";
 import { envHref, projectHref } from "@/lib/routing";
 import type { ClusterListItem } from "@/lib/rpc/procedures/clusters";
@@ -132,10 +132,13 @@ function ObservationLine({ observed, envStatus }: { observed: Observed; envStatu
 	const { observation } = observed;
 	const tAll = useTranslations("environments");
 	const t = useTranslations("environments.clusters.detail");
-	/** A rich-text slot that renders `at` as a relative time. */
+	/**
+	 * A rich-text slot that renders `at` as a relative time. Inside a sentence, so it is as wide as its
+	 * text: RelativeStamp's fixed slot left a blank gap before the comma that follows it.
+	 */
 	const stamp = (at: string) =>
 		function When() {
-			return <RelativeStamp at={at} />;
+			return <SentenceTime at={at} />;
 		};
 	return (
 		<div data-slot="cluster-observed" className="flex flex-col gap-1 text-ui-sm text-text-tertiary">
@@ -442,7 +445,7 @@ function Details({ cluster: data }: { cluster: ClusterListItem }) {
 					label={tr("facts.drift")}
 					sub={
 						facts.drift && !missing && facts.drift.drifted > 0
-							? tr.rich("checkedAt", { when: () => <RelativeStamp at={facts.drift?.checked_at ?? ""} /> })
+							? tr.rich("checkedAt", { when: () => <SentenceTime at={facts.drift?.checked_at ?? ""} /> })
 							: undefined
 					}
 				>
@@ -453,7 +456,7 @@ function Details({ cluster: data }: { cluster: ClusterListItem }) {
 					) : facts.drift.drifted > 0 ? (
 						tr("drifted", { count: facts.drift.drifted })
 					) : (
-						tr.rich("inSync", { when: () => <RelativeStamp at={facts.drift?.checked_at ?? ""} /> })
+						tr.rich("inSync", { when: () => <SentenceTime at={facts.drift?.checked_at ?? ""} /> })
 					)}
 				</Fact>
 				<Fact label={tr("facts.monthlyEstimate")}>

@@ -13,16 +13,26 @@
 //     its own line — never in the running slot.
 //
 // Server-loaded: the view arrives with the record's read, so nothing here fetches. Dates of support
-// are calendar days, rendered in UTC so the server and the browser print the same text; the read
-// time is a RelativeStamp, which renders only after hydration.
+// are calendar days, rendered in UTC so the server and the browser print the same text. A read time
+// sits INSIDE a sentence, so it is a SentenceTime: the UTC date until hydration, then "2 h ago" —
+// never the fixed-width slot RelativeStamp holds open, which left a blank gap mid-sentence.
 
-import { RelativeStamp } from "@/components/environments/env-ui";
+import { useRelativeTime } from "@/components/time/relative-time";
 import type { ClusterVersionView, SupportView } from "@/lib/clusters/version-readback";
 import { formatDate } from "@repo/format";
 import { Notice } from "@repo/ui/notice";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+
+/**
+ * A relative time inside a sentence ("Read from the cloud 2 h ago"). As wide as its own text, so the
+ * words around it close up; hydration-safe through `useRelativeTime` (the UTC date until hydrated).
+ */
+export function SentenceTime({ at }: { at: string }) {
+	const rel = useRelativeTime();
+	return <time dateTime={at}>{rel(at)}</time>;
+}
 
 /** A support end or a table's date (YYYY-MM-DD), as a calendar day that reads the same everywhere. */
 function day(ymd: string): string {
@@ -45,7 +55,7 @@ function httpsUrl(url: string): string | null {
 function SupportBadge({ support }: { support: SupportView }) {
 	const t = useTranslations("environments.clusters.record.version");
 	if (support.warning === "none") return null;
-	const label = support.warning === "ended" ? t("supportEnded") : t("daysLeft", { days: support.daysLeft });
+	const label = support.warning === "ended" ? t("unsupported") : t("daysLeft", { days: support.daysLeft });
 	return (
 		<StatusBadge
 			status={support.warning}
@@ -83,10 +93,18 @@ export function ClusterVersionFact({ view }: { view: ClusterVersionView }) {
 	if (view.state === "not_read") {
 		return (
 			<div data-slot="cluster-version" data-state="not_read">
-				<span className="text-text-tertiary">{t("notRead")}</span>
-				<span className="block text-ui-xs text-text-tertiary">
-					{view.lastReadAt ? t.rich("lastRead", { when: () => <RelativeStamp at={view.lastReadAt ?? ""} /> }) : t("neverRead")}
-				</span>
+				{/* Said once: "Never read from the cloud" when no read ever landed; otherwise "Not read
+				    yet" over when the last one did. */}
+				{view.lastReadAt ? (
+					<>
+						<span className="text-text-tertiary">{t("notRead")}</span>
+						<span className="block text-ui-xs text-text-tertiary">
+							{t.rich("lastRead", { when: () => <SentenceTime at={view.lastReadAt ?? ""} /> })}
+						</span>
+					</>
+				) : (
+					<span className="text-text-tertiary">{t("neverRead")}</span>
+				)}
 				{view.designed && <span className="block text-ui-xs text-text-tertiary">{t("designedOnly", { designed: view.designed })}</span>}
 			</div>
 		);
@@ -97,7 +115,7 @@ export function ClusterVersionFact({ view }: { view: ClusterVersionView }) {
 			<span className="font-mono">{view.running}</span>
 			{view.platformVersion && <span className="font-mono text-text-tertiary"> · {view.platformVersion}</span>}
 			<span className="block text-ui-xs text-text-tertiary">
-				{t.rich("readAt", { when: () => <RelativeStamp at={view.readAt} /> })}
+				{t.rich("readAt", { when: () => <SentenceTime at={view.readAt} /> })}
 			</span>
 			<span className="block text-ui-xs text-text-tertiary" data-slot="cluster-version-drift">
 				<DriftLine view={view} />
@@ -116,7 +134,10 @@ export function ClusterVersionFact({ view }: { view: ClusterVersionView }) {
 			<span className="mt-1 block text-ui-xs text-text-secondary" data-slot="cluster-version-support">
 				{support ? (
 					<>
-						{t(`supportEnds.${support.plan}`, { date: day(support.end) })}
+						{/* Past tense once the date has gone by: "ended 23 Mar 2026", never "ends". */}
+						{support.warning === "ended"
+							? t(`supportEnded.${support.plan}`, { date: day(support.end) })
+							: t(`supportEnds.${support.plan}`, { date: day(support.end) })}
 						<SupportBadge support={support} />
 						<span className="block text-text-tertiary">
 							{support.source === "dated_table" && support.asOf

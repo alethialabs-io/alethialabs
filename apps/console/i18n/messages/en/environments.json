@@ -174,14 +174,19 @@
 				"supportFromTable": "From the <source>published schedule</source>, as of {asOf}.",
 				"supportUnknown": "End of support unknown",
 				"daysLeft": "{days, plural, one {# day left} other {# days left}}",
-				"supportEnded": "Support ended",
 				"noticeSoon": "Support for Kubernetes {version} on this cluster ends on {date}, in {days, plural, one {# day} other {# days}}.",
 				"noticeEnded": "Support for Kubernetes {version} on this cluster ended on {date}.",
-				"noticeNext": "Upgrade it to a supported version."
+				"noticeNext": "Upgrade it to a supported version.",
+				"unsupported": "Unsupported",
+				"supportEnded": {
+					"standard": "Standard support ended {date}",
+					"extended": "Extended support ended {date}",
+					"upstream": "Upstream patches ended {date}"
+				}
 			}
 		},
 		"kubernetesRunning": "Kubernetes {version}",
-		"kubernetesDesigned": "Kubernetes {version} · designed, not read yet"
+		"kubernetesDesigned": "Designed: Kubernetes {version} · not read yet"
 	},
 	"missingCluster": {
 		"marked": "Marked {name} as destroyed",

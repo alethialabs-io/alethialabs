@@ -8,7 +8,7 @@
 // is its own state and never puts the designed version in the running slot.
 
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ClusterSupportNotice, ClusterVersionFact, runningVersion } from "@/components/clusters/cluster-version";
 import type { ClusterVersionView, SupportView } from "@/lib/clusters/version-readback";
 import { NOT_READ, READ_AHEAD } from "./fixtures";
@@ -35,7 +35,8 @@ describe("ClusterVersionFact", () => {
 	it("not read: says so, names the designed version only as designed, and never as the running one", () => {
 		render(<ClusterVersionFact view={{ ...NOT_READ, designed: "1.30" }} />);
 		expect(fact()).toHaveAttribute("data-state", "not_read");
-		expect(screen.getByText("Not read yet")).toBeInTheDocument();
+		// Said once: never read is the specific line, with no "Not read yet" above it.
+		expect(screen.queryByText("Not read yet")).toBeNull();
 		expect(screen.getByText("Never read from the cloud")).toBeInTheDocument();
 		expect(screen.getByText("Designed: 1.30")).toBeInTheDocument();
 		expect(fact().querySelector(".font-mono")).toBeNull();
@@ -156,5 +157,174 @@ describe("ClusterSupportNotice", () => {
 		const notice = screen.getByRole("status");
 		expect(notice).toHaveAttribute("data-tone", "problem");
 		expect(notice).toHaveTextContent("ended on 23 Mar 2026");
+	});
+});
+
+/**
+ * The text a reader sees, one entry per visual line: a `block` element starts a new line, inline
+ * pieces join, and a status badge reads as `[label]` so it is visible in the list.
+ */
+function visualLines(root: Element): string[] {
+	const out: string[] = [];
+	let current = "";
+	const flush = () => {
+		const line = current.replace(/\s+/g, " ").trim();
+		if (line) out.push(line);
+		current = "";
+	};
+	const walk = (node: Node) => {
+		for (const child of Array.from(node.childNodes)) {
+			if (child.nodeType === Node.TEXT_NODE) {
+				current += child.textContent ?? "";
+				continue;
+			}
+			if (!(child instanceof Element)) continue;
+			if (child.getAttribute("aria-hidden") === "true") continue;
+			if (child.classList.contains("vx-status")) {
+				current += ` [${child.textContent ?? ""}]`;
+				continue;
+			}
+			if (child.classList.contains("block")) {
+				flush();
+				walk(child);
+				flush();
+				continue;
+			}
+			walk(child);
+		}
+	};
+	walk(root);
+	flush();
+	return out;
+}
+
+/**
+ * THE READ STATES, AS TEXT (#10792 look round 4). No read-back can be reached on the sandbox, so this
+ * is the visual check: each state rendered, and every line it shows compared word for word with what
+ * the design's wording rules ask for. The running version leads; the designed one appears only in a
+ * sentence that names it as designed; drift is words; a date gone by is past tense; a table-sourced
+ * date says when it was copied. The PR body lists these strings.
+ */
+describe("the Kubernetes fact and notice, line by line, per state", () => {
+	beforeAll(() => {
+		vi.useFakeTimers({ now: new Date("2027-01-01T10:00:00Z"), toFake: ["Date"] });
+	});
+	afterAll(() => {
+		vi.useRealTimers();
+	});
+
+	const API = ["Standard support ends 26 Nov 2027", "From the cloud's API, at the read."];
+	const cases: { name: string; view: ClusterVersionView; fact: string[]; notice: string | null }[] = [
+		{
+			name: "in step",
+			view: read({ running: "1.30", drift: { status: "none", level: null } }),
+			fact: ["1.30 · eks.9", "Read from the cloud 2 h ago", "The design says 1.30 too.", ...API],
+			notice: null,
+		},
+		{
+			name: "ahead",
+			view: read(),
+			fact: ["1.31 · eks.9", "Read from the cloud 2 h ago", "Ahead of the designed 1.30: the cloud upgraded it.", ...API],
+			notice: null,
+		},
+		{
+			name: "behind, with a node pool on another version",
+			view: read({ running: "1.29", drift: { status: "behind", level: "minor" }, nodePools: [{ name: "workers", version: "1.28" }] }),
+			fact: ["1.29 · eks.9", "Read from the cloud 2 h ago", "Behind the designed 1.30.", "Node pool workers runs 1.28", ...API],
+			notice: null,
+		},
+		{
+			name: "unpinned",
+			view: read({ designed: null, drift: { status: "unpinned", level: null } }),
+			fact: ["1.31 · eks.9", "Read from the cloud 2 h ago", "The design pins no version, so there is nothing to compare.", ...API],
+			notice: null,
+		},
+		{
+			name: "support in 60 days",
+			view: read({ support: support({ end: "2027-02-28", daysLeft: 58, warning: "within_60_days" }) }),
+			fact: [
+				"1.31 · eks.9",
+				"Read from the cloud 2 h ago",
+				"Ahead of the designed 1.30: the cloud upgraded it.",
+				"Standard support ends 28 Feb 2027 [58 days left]",
+				"From the cloud's API, at the read.",
+			],
+			notice: "Support for Kubernetes 1.31 on this cluster ends on 28 Feb 2027, in 58 days. Upgrade it to a supported version.",
+		},
+		{
+			name: "support in 30 days",
+			view: read({ support: support({ end: "2027-01-20", daysLeft: 19, warning: "within_30_days" }) }),
+			fact: [
+				"1.31 · eks.9",
+				"Read from the cloud 2 h ago",
+				"Ahead of the designed 1.30: the cloud upgraded it.",
+				"Standard support ends 20 Jan 2027 [19 days left]",
+				"From the cloud's API, at the read.",
+			],
+			notice: "Support for Kubernetes 1.31 on this cluster ends on 20 Jan 2027, in 19 days. Upgrade it to a supported version.",
+		},
+		{
+			name: "support ended",
+			view: read({ support: support({ end: "2026-03-23", daysLeft: -284, warning: "ended" }) }),
+			fact: [
+				"1.31 · eks.9",
+				"Read from the cloud 2 h ago",
+				"Ahead of the designed 1.30: the cloud upgraded it.",
+				"Standard support ended 23 Mar 2026 [Unsupported]",
+				"From the cloud's API, at the read.",
+			],
+			notice: "Support for Kubernetes 1.31 on this cluster ended on 23 Mar 2026. Upgrade it to a supported version.",
+		},
+		{
+			name: "support from a dated table",
+			view: read({
+				support: support({
+					plan: "upstream",
+					end: "2027-02-28",
+					daysLeft: 58,
+					warning: "within_60_days",
+					source: "dated_table",
+					sourceUrl: "https://kubernetes.io/releases/",
+					asOf: "2026-12-31",
+				}),
+			}),
+			fact: [
+				"1.31 · eks.9",
+				"Read from the cloud 2 h ago",
+				"Ahead of the designed 1.30: the cloud upgraded it.",
+				"Upstream patches end 28 Feb 2027 [58 days left]",
+				"From the published schedule, as of 31 Dec 2026.",
+			],
+			notice: "Support for Kubernetes 1.31 on this cluster ends on 28 Feb 2027, in 58 days. Upgrade it to a supported version.",
+		},
+		{
+			name: "never read",
+			view: { ...NOT_READ, designed: "1.30" },
+			fact: ["Never read from the cloud", "Designed: 1.30"],
+			notice: null,
+		},
+		{
+			name: "not read, read before",
+			view: { ...NOT_READ, designed: "1.30", lastReadAt: "2027-01-01T09:00:00Z" },
+			fact: ["Not read yet", "Last read 1 h ago", "Designed: 1.30"],
+			notice: null,
+		},
+	];
+
+	it.each(cases)("$name", ({ view, fact: want, notice }) => {
+		const { unmount } = render(
+			<>
+				<ClusterSupportNotice view={view} />
+				<ClusterVersionFact view={view} />
+			</>,
+		);
+		const lines = visualLines(fact());
+		const shown = document.querySelector('[data-slot="cluster-support-notice"]');
+		const noticeText = shown ? (shown.textContent ?? "").replace(/\s+/g, " ").trim() : null;
+		// Printed so the CI log carries the rendered text of every state, for a person to read.
+		console.info(`[version-fact] ${JSON.stringify(lines)} notice=${JSON.stringify(noticeText)}`);
+		expect(lines).toEqual(want);
+		expect(noticeText).toBe(notice);
+		unmount();
 	});
 });

@@ -174,14 +174,19 @@
 				"supportFromTable": "От <source>публикувания график</source>, към {asOf}.",
 				"supportUnknown": "Краят на поддръжката е неизвестен",
 				"daysLeft": "{days, plural, one {остава # ден} other {остават # дни}}",
-				"supportEnded": "Поддръжката е приключила",
 				"noticeSoon": "Поддръжката на Kubernetes {version} за този клъстер приключва на {date}, след {days, plural, one {# ден} other {# дни}}.",
 				"noticeEnded": "Поддръжката на Kubernetes {version} за този клъстер е приключила на {date}.",
-				"noticeNext": "Обновете го до поддържана версия."
+				"noticeNext": "Обновете го до поддържана версия.",
+				"unsupported": "Без поддръжка",
+				"supportEnded": {
+					"standard": "Стандартната поддръжка приключи на {date}",
+					"extended": "Разширената поддръжка приключи на {date}",
+					"upstream": "Корекциите от проекта приключиха на {date}"
+				}
 			}
 		},
 		"kubernetesRunning": "Kubernetes {version}",
-		"kubernetesDesigned": "Kubernetes {version} · по дизайн, още не е прочетена"
+		"kubernetesDesigned": "По дизайн: Kubernetes {version} · още не е прочетена"
 	},
 	"missingCluster": {
 		"marked": "{name} е маркирана като унищожена",
