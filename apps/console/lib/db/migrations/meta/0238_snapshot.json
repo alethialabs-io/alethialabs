@@ -1,5 +1,5 @@
 {
-  "id": "65affa35-5c71-4931-8957-58733f20cd86",
+  "id": "9e9b7d5a-7314-45f5-89e4-f3c880e14f69",
   "prevId": "5e8ff7f7-781e-4add-bac2-a14a60501bb7",
   "version": "7",
   "dialect": "postgresql",
@@ -8362,19 +8362,19 @@
         },
         "project_services_readiness_probe_shape": {
           "name": "project_services_readiness_probe_shape",
-          "value": "readiness_probe IS NULL OR (jsonb_typeof(readiness_probe) = 'object' AND readiness_probe->>'type' IN ('http', 'tcp') AND jsonb_typeof(readiness_probe->'port') = 'number' AND (readiness_probe->>'port')::numeric BETWEEN 1 AND 65535 AND (readiness_probe->>'type' <> 'http' OR left(readiness_probe->>'path', 1) = '/'))"
+          "value": "readiness_probe IS NULL OR (jsonb_typeof(readiness_probe) = 'object' AND readiness_probe->>'type' IN ('http', 'tcp') AND jsonb_typeof(readiness_probe->'port') = 'number' AND (readiness_probe->>'port')::numeric BETWEEN 1 AND 65535 AND (readiness_probe->>'type' <> 'http' OR left(readiness_probe->>'path', 1) = '/')) IS TRUE"
         },
         "project_services_liveness_probe_shape": {
           "name": "project_services_liveness_probe_shape",
-          "value": "liveness_probe IS NULL OR (jsonb_typeof(liveness_probe) = 'object' AND liveness_probe->>'type' IN ('http', 'tcp') AND jsonb_typeof(liveness_probe->'port') = 'number' AND (liveness_probe->>'port')::numeric BETWEEN 1 AND 65535 AND (liveness_probe->>'type' <> 'http' OR left(liveness_probe->>'path', 1) = '/'))"
+          "value": "liveness_probe IS NULL OR (jsonb_typeof(liveness_probe) = 'object' AND liveness_probe->>'type' IN ('http', 'tcp') AND jsonb_typeof(liveness_probe->'port') = 'number' AND (liveness_probe->>'port')::numeric BETWEEN 1 AND 65535 AND (liveness_probe->>'type' <> 'http' OR left(liveness_probe->>'path', 1) = '/')) IS TRUE"
         },
         "project_services_disruption_budget_min": {
           "name": "project_services_disruption_budget_min",
-          "value": "disruption_budget IS NULL OR (jsonb_typeof(disruption_budget->'max_unavailable') = 'number' AND (disruption_budget->>'max_unavailable')::numeric BETWEEN 1 AND 100)"
+          "value": "disruption_budget IS NULL OR (jsonb_typeof(disruption_budget->'max_unavailable') = 'number' AND (disruption_budget->>'max_unavailable')::numeric BETWEEN 1 AND 100) IS TRUE"
         },
         "project_services_autoscale_bounds": {
           "name": "project_services_autoscale_bounds",
-          "value": "autoscale IS NULL OR (jsonb_typeof(autoscale->'min_replicas') = 'number' AND jsonb_typeof(autoscale->'max_replicas') = 'number' AND jsonb_typeof(autoscale->'cpu_target_percent') = 'number' AND (autoscale->>'min_replicas')::numeric BETWEEN 1 AND 100 AND (autoscale->>'max_replicas')::numeric BETWEEN 1 AND 100 AND (autoscale->>'min_replicas')::numeric <= (autoscale->>'max_replicas')::numeric AND (autoscale->>'cpu_target_percent')::numeric BETWEEN 10 AND 95)"
+          "value": "autoscale IS NULL OR (jsonb_typeof(autoscale->'min_replicas') = 'number' AND jsonb_typeof(autoscale->'max_replicas') = 'number' AND jsonb_typeof(autoscale->'cpu_target_percent') = 'number' AND (autoscale->>'min_replicas')::numeric BETWEEN 1 AND 100 AND (autoscale->>'max_replicas')::numeric BETWEEN 1 AND 100 AND (autoscale->>'min_replicas')::numeric <= (autoscale->>'max_replicas')::numeric AND (autoscale->>'cpu_target_percent')::numeric BETWEEN 10 AND 95) IS TRUE"
         }
       },
       "isRLSEnabled": false

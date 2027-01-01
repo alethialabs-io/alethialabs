@@ -1009,19 +1009,24 @@ export const projectServices = pgTable(
 	],
 );
 
-/** A CHECK body admitting NULL or a split probe the contract accepts: http|tcp, a port, an http path. */
+/**
+ * A CHECK body admitting NULL or a split probe the contract accepts: http|tcp, a port, an http path.
+ * The conjunction is wrapped in `IS TRUE` because a missing key reads as SQL NULL, and a CHECK that
+ * evaluates to NULL PASSES — without it `{"type":"http","port":80}` (no path) would be admitted.
+ */
 function serviceProbeCheck(column: "readiness_probe" | "liveness_probe") {
 	return sql.raw(
 		`${column} IS NULL OR (jsonb_typeof(${column}) = 'object'` +
 			` AND ${column}->>'type' IN ('http', 'tcp')` +
 			` AND jsonb_typeof(${column}->'port') = 'number'` +
 			` AND (${column}->>'port')::numeric BETWEEN 1 AND 65535` +
-			` AND (${column}->>'type' <> 'http' OR left(${column}->>'path', 1) = '/'))`,
+			` AND (${column}->>'type' <> 'http' OR left(${column}->>'path', 1) = '/')) IS TRUE`,
 	);
 }
 
 /**
- * The closed rules of the design contract's service fields, as CHECKs on project_services. What a
+ * The closed rules of the design contract's service fields, as CHECKs on project_services. Each JSONB
+ * body ends in `IS TRUE` for the reason {@link serviceProbeCheck} gives: a missing key must refuse. What a
  * CHECK cannot say — "a cron job NEEDS a schedule", which would refuse rows saved before the field
  * existed — stays with the design validator alone.
  */
@@ -1047,7 +1052,7 @@ function serviceContractChecks() {
 			"project_services_disruption_budget_min",
 			sql.raw(
 				"disruption_budget IS NULL OR (jsonb_typeof(disruption_budget->'max_unavailable') = 'number'" +
-					" AND (disruption_budget->>'max_unavailable')::numeric BETWEEN 1 AND 100)",
+					" AND (disruption_budget->>'max_unavailable')::numeric BETWEEN 1 AND 100) IS TRUE",
 			),
 		),
 		check(
@@ -1059,7 +1064,7 @@ function serviceContractChecks() {
 					" AND (autoscale->>'min_replicas')::numeric BETWEEN 1 AND 100" +
 					" AND (autoscale->>'max_replicas')::numeric BETWEEN 1 AND 100" +
 					" AND (autoscale->>'min_replicas')::numeric <= (autoscale->>'max_replicas')::numeric" +
-					" AND (autoscale->>'cpu_target_percent')::numeric BETWEEN 10 AND 95)",
+					" AND (autoscale->>'cpu_target_percent')::numeric BETWEEN 10 AND 95) IS TRUE",
 			),
 		),
 	];

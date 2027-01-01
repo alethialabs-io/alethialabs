@@ -97,7 +97,11 @@ describeIfDb("project_services — the design contract's service columns", () =>
 		["a probe type outside http|tcp", PLAIN, sql`readiness_probe = '{"type":"exec","port":80}'::jsonb`, "project_services_readiness_probe_shape"],
 		["a probe port out of range", PLAIN, sql`liveness_probe = '{"type":"tcp","port":70000}'::jsonb`, "project_services_liveness_probe_shape"],
 		["an http probe whose path is a URL", PLAIN, sql`readiness_probe = '{"type":"http","port":80,"path":"http://evil.example/"}'::jsonb`, "project_services_readiness_probe_shape"],
+		// A missing key reads as SQL NULL, and a CHECK that evaluates to NULL passes; these pin `IS TRUE`.
 		["an http probe with no path", PLAIN, sql`liveness_probe = '{"type":"http","port":80}'::jsonb`, "project_services_liveness_probe_shape"],
+		["a probe with no type", PLAIN, sql`readiness_probe = '{"port":80}'::jsonb`, "project_services_readiness_probe_shape"],
+		["a probe with no port", PLAIN, sql`readiness_probe = '{"type":"tcp"}'::jsonb`, "project_services_readiness_probe_shape"],
+		["autoscale with no CPU target", PLAIN, sql`autoscale = '{"min_replicas":1,"max_replicas":2}'::jsonb`, "project_services_autoscale_bounds"],
 	])("refuses %s", async (_label, id, set, constraint) => {
 		expect(await refused(id, set)).toContain(constraint);
 	});
