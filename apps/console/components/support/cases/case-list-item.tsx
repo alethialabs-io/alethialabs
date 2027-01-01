@@ -10,12 +10,6 @@ import { CaseStatusBadge } from "./case-status-badge";
 import { CaseTime } from "./case-time";
 import { formatCaseNumber } from "./case-query";
 
-// `formatCaseNumber` lives in the pure `case-query` module (non-React callers — the toasts,
-// the approval card — import it from there). Re-exported here only because components/shell/notifications-popover.tsx, outside
-// the support area, still imports it from this path; delete this line once it points at
-// ./case-query.
-export { formatCaseNumber };
-
 /**
  * The list's frame and one row's box. The rule between rows is the list's (`divide-y`), not each
  * row's, because every row is now the only child of its `li` — a row's own `last:border-b-0` would

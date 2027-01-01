@@ -61,6 +61,10 @@ vi.mock("@/lib/rpc/server", () => ({
 				}),
 			},
 		),
+		// The bell's read mark, prefetched beside the workspace reads.
+		notifications: {
+			mark: { queryOptions: () => ({ queryKey: [["notifications", "mark"]], queryFn: async () => ({ seenAt: null }) }) },
+		},
 	}),
 }));
 
