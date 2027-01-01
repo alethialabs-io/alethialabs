@@ -14,6 +14,7 @@ import { displayName } from "@/lib/user-display";
 import type { GroupedFilterGroup } from "@repo/ui/grouped-filter-dialog";
 import { OWNER_BYPASS_RESOURCE } from "@/lib/validations/sso-enforcement";
 import type { ActivityDetails } from "@/types/jsonb.types";
+import { formatMonthlyDelta } from "@repo/format";
 
 /** A friendly singular noun for a resource type. */
 const NOUNS: Record<string, string> = {
@@ -129,6 +130,54 @@ const IDENTITY_PREDICATES: Record<string, (row: ActivityRow, ctx: ActivityContex
 };
 
 /**
+ * The environment lifecycle and approval events (#10688, DECISIONS A-34): the real names, written after
+ * the thing they say happened. Each row's recorded name is the environment's (the catalogue's
+ * `{environment}`), so "created environment staging", "asked to deploy production", "checked drift on
+ * production: in sync". A row with no recorded name falls back to the live lookup, then "an environment".
+ */
+const LIFECYCLE_PREDICATES: Record<string, (env: string) => Predicate> = {
+	"environment.created": (env) => ({ lead: "created environment", target: env }),
+	"plan.queued": (env) => ({ lead: "planned", target: env }),
+	"plan.succeeded": (env) => ({ lead: "finished the plan of", target: env }),
+	"plan.failed": (env) => ({ lead: "failed to plan", target: env }),
+	"plan.cancelled": (env) => ({ lead: "stopped the plan of", target: env }),
+	"deploy.requested": (env) => ({ lead: "asked to deploy", target: env }),
+	"deploy.succeeded": (env) => ({ lead: "shipped", target: env }),
+	"deploy.failed": (env) => ({ lead: "failed to deploy", target: env }),
+	"deploy.cancelled": (env) => ({ lead: "stopped deploying", target: env }),
+	"environment.destroy_requested": (env) => ({ lead: "asked to destroy environment", target: env }),
+	"environment.destroyed": (env) => ({ lead: "destroyed environment", target: env }),
+	"environment.destroy_failed": (env) => ({ lead: "failed to destroy environment", target: env }),
+	"environment.destroy_cancelled": (env) => ({ lead: "stopped destroying environment", target: env }),
+	"drift.checked": (env) => ({ lead: "checked drift on", target: `${env}: in sync` }),
+	"drift.found": (env) => ({ lead: "found drift on", target: env }),
+	"drift.failed": (env) => ({ lead: "could not check drift on", target: env }),
+	"approval.requested": (env) => ({ lead: "asked a person to approve a change to", target: env }),
+	"approval.approved": (env) => ({ lead: "approved a change to", target: env }),
+	"approval.denied": (env) => ({ lead: "declined a change to", target: env }),
+	"approval.expired": (env) => ({ lead: "let the approval of a change to expire on", target: env }),
+	"promotion.approved": (env) => ({ lead: "approved the promotion to", target: env }),
+	"promotion.rejected": (env) => ({ lead: "rejected the promotion to", target: env }),
+};
+
+/** The environment a lifecycle row names: its recorded name, else the live lookup, else "an environment". */
+function environmentOf(row: ActivityRow, ctx: ActivityContext): string {
+	return row.resourceName ?? (row.environmentId ? ctx.resolveName("environment", row.environmentId) : null) ?? "an environment";
+}
+
+/**
+ * A plan reference as one detail line: the digest it is bound to and the monthly cost change — the
+ * numbers an approval or a finished plan carries (never plan output). Null for a row with none.
+ */
+export function planDetail(details: ActivityDetails | null | undefined): string | null {
+	if (!details || details.kind !== "plan") return null;
+	const digest = details.plan_sha256;
+	const parts = [`plan sha256 ${digest.slice(0, 4)}…${digest.slice(-4)}`];
+	if (details.cost_delta_monthly !== null) parts.push(formatMonthlyDelta(details.cost_delta_monthly));
+	return parts.join(" · ");
+}
+
+/**
  * The release's own actions (#6927, lib/deletion/release.ts). Both rows are written on the project
  * with the `project/environment` reference as their name, so the name is the target as it is.
  */
@@ -167,6 +216,8 @@ const EVIDENCE_ACTIONS = new Set([
 	"git_bot_credential.saved",
 	"git_bot_credential.removed",
 	"org.purge",
+	// A declined approval's reason is the decider's own words, shown as data (#10688).
+	"approval.denied",
 ]);
 
 /**
@@ -175,7 +226,10 @@ const EVIDENCE_ACTIONS = new Set([
  */
 export function hasFeedLabel(action: string, resourceType: string): boolean {
 	return (
-		(Object.hasOwn(IDENTITY_PREDICATES, action) || Object.hasOwn(RELEASE_PREDICATES, action) || Object.hasOwn(PAST_VERB, action)) &&
+		(Object.hasOwn(IDENTITY_PREDICATES, action) ||
+			Object.hasOwn(RELEASE_PREDICATES, action) ||
+			Object.hasOwn(LIFECYCLE_PREDICATES, action) ||
+			Object.hasOwn(PAST_VERB, action)) &&
 		Object.hasOwn(NOUNS, resourceType)
 	);
 }
@@ -315,7 +369,12 @@ export function describeEvent(row: ActivityRow, ctx: ActivityContext): Described
 			}) || `${row.actorId.slice(0, 8)}…`;
 	const denied = !row.decision;
 	const identity = Object.hasOwn(IDENTITY_PREDICATES, row.action) ? IDENTITY_PREDICATES[row.action] : undefined;
-	const { lead, target } = identity
+	// A lifecycle or approval row is named by its event (#10688); older rows carry none and read as before.
+	const lifecycleKey = row.event ?? row.action;
+	const lifecycle = Object.hasOwn(LIFECYCLE_PREDICATES, lifecycleKey) ? LIFECYCLE_PREDICATES[lifecycleKey] : undefined;
+	const { lead, target } = lifecycle && !denied
+		? lifecycle(environmentOf(row, ctx))
+		: identity
 		? identity(row, ctx)
 		: denied
 			? { lead: "was denied", target: deniedTarget(row, ctx) }
@@ -329,7 +388,7 @@ export function describeEvent(row: ActivityRow, ctx: ActivityContext): Described
 			? row.actorEmail
 			: null;
 	// A release carries its record in `details` (#6927): what was handed over, and why.
-	const record = denied ? null : releaseDetail(row.details);
+	const record = denied ? null : (releaseDetail(row.details) ?? planDetail(row.details));
 	return { actor, lead, target, denied, detail, record };
 }
 

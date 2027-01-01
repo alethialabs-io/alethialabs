@@ -46,6 +46,7 @@ import { ApprovalError } from "@/lib/approvals/refusal";
 import { ApplyAuthorizationError, requireApplyAuthorization } from "@/lib/approvals/types";
 import type { Actor } from "@/lib/authz/types";
 import { applyApprovals, jobs, orgAgentPolicy, projectEnvironments } from "@/lib/db/schema";
+import { ApprovalOutbox } from "@/lib/approvals/events";
 
 const ORG = "00000000-0000-4000-8000-0000000000aa";
 const USER = "00000000-0000-4000-8000-000000000001";
@@ -451,19 +452,19 @@ describe("deciding an in-product agent's request", () => {
 
 	it("the agent cannot decide its own request", async () => {
 		const fake = decideSetup(false);
-		expect(await codeOf(decideApproval(fake.db, decider(AGENT), APPROVAL, { decision: "approve" }, NOW))).toBe("not_a_person");
+		expect(await codeOf(decideApproval(fake.db, decider(AGENT), APPROVAL, { decision: "approve" }, new ApprovalOutbox(), NOW))).toBe("not_a_person");
 	});
 
 	it("the requester's own person is refused when the org requires a different approver", async () => {
 		const fake = decideSetup(true);
-		expect(await codeOf(decideApproval(fake.db, decider(PERSON), APPROVAL, { decision: "approve" }, NOW))).toBe(
+		expect(await codeOf(decideApproval(fake.db, decider(PERSON), APPROVAL, { decision: "approve" }, new ApprovalOutbox(), NOW))).toBe(
 			"self_approval",
 		);
 	});
 
 	it("a community build has no different-approver rule, so the toggle alone refuses nothing", async () => {
 		const fake = decideSetup(true, "community");
-		await expect(decideApproval(fake.db, decider(PERSON), APPROVAL, { decision: "approve" }, NOW)).resolves.toMatchObject({
+		await expect(decideApproval(fake.db, decider(PERSON), APPROVAL, { decision: "approve" }, new ApprovalOutbox(), NOW)).resolves.toMatchObject({
 			ok: true,
 		});
 	});
@@ -471,14 +472,14 @@ describe("deciding an in-product agent's request", () => {
 	it("another person may approve it when the org requires a different approver", async () => {
 		const fake = decideSetup(true);
 		const other: Actor = { userId: OTHER_PERSON, orgId: ORG, credential: "session" };
-		await expect(decideApproval(fake.db, decider(other), APPROVAL, { decision: "approve" }, NOW)).resolves.toMatchObject({
+		await expect(decideApproval(fake.db, decider(other), APPROVAL, { decision: "approve" }, new ApprovalOutbox(), NOW)).resolves.toMatchObject({
 			ok: true,
 		});
 	});
 
 	it("the requester's own person may approve it when the org does not require a different approver", async () => {
 		const fake = decideSetup(false);
-		await expect(decideApproval(fake.db, decider(PERSON), APPROVAL, { decision: "approve" }, NOW)).resolves.toMatchObject({
+		await expect(decideApproval(fake.db, decider(PERSON), APPROVAL, { decision: "approve" }, new ApprovalOutbox(), NOW)).resolves.toMatchObject({
 			ok: true,
 		});
 	});

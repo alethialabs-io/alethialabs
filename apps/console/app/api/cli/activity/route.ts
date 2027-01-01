@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { authorizeCli } from "@/lib/authz/guard";
 import { getServiceDb } from "@/lib/db";
 import { authzActivityLog, user } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import { cliActivityResponse } from "@/lib/validations/cli-contract";
+import { activityReadScopeOf, activityRetentionFloor } from "@/lib/queries/activity";
 
 /** Default + maximum page sizes for the activity log. */
 const DEFAULT_LIMIT = 50;
@@ -28,6 +29,9 @@ export async function GET(req: Request) {
 		: DEFAULT_LIMIT;
 
 	try {
+		// The plan's retention horizon, from the actor's org (A-39, #10688): the CLI reads no further
+		// back than the console does.
+		const scope = await activityReadScopeOf(actor);
 		const rows = await getServiceDb()
 			.select({
 				id: authzActivityLog.id,
@@ -43,7 +47,12 @@ export async function GET(req: Request) {
 			})
 			.from(authzActivityLog)
 			.leftJoin(user, eq(authzActivityLog.actor_id, user.id))
-			.where(eq(authzActivityLog.org_id, actor.orgId))
+			.where(
+				and(
+					eq(authzActivityLog.org_id, scope.orgId),
+					gte(authzActivityLog.ts, activityRetentionFloor(scope.retentionDays)),
+				),
+			)
 			.orderBy(desc(authzActivityLog.id))
 			.limit(limit);
 

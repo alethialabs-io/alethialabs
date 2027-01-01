@@ -56,6 +56,7 @@ import { authorize, currentActor } from "@/lib/authz/guard";
 import type { Action } from "@/lib/authz/registry";
 import { ForbiddenError, type ResourceRef } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
+import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 
 interface DbRow {
 	id: number;
@@ -139,11 +140,15 @@ function forwardingPort(limit = 10_000): ActivityExportPort {
 	};
 }
 
+/** The caller: org-1, with its plan's entitlements resolved on the scope (as getActiveScope does). */
+const ACTOR = { orgId: "org-1", entitlements: COMMUNITY_ENTITLEMENTS };
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	enterprise.port = forwardingPort();
-	vi.mocked(currentActor).mockResolvedValue({ orgId: "org-1" } as never);
-	vi.mocked(authorize).mockResolvedValue({ orgId: "org-1" } as never);
+	// #10688: the read is clamped to the plan's retention, read off the scope's resolved entitlements.
+	vi.mocked(currentActor).mockResolvedValue(ACTOR as never);
+	vi.mocked(authorize).mockResolvedValue(ACTOR as never);
 	mockPdp();
 });
 
@@ -258,7 +263,7 @@ describe("getActivityExportCsv", () => {
 		mockDb([dbRow()]);
 		await getActivityExportCsv();
 		expect(pdp.enforce).toHaveBeenCalledWith(
-			{ orgId: "org-1" },
+			ACTOR,
 			"export_activity",
 			{ type: "activity" },
 		);
@@ -337,7 +342,7 @@ describe("activity.permissions", () => {
 			canExport: false,
 			exportEntitled: true,
 		});
-		expect(pdp.can).toHaveBeenCalledWith({ orgId: "org-1" }, "view_activity", {
+		expect(pdp.can).toHaveBeenCalledWith(ACTOR, "view_activity", {
 			type: "activity",
 		});
 		expect(pdp.enforce).not.toHaveBeenCalled();
@@ -351,5 +356,51 @@ describe("activity.permissions", () => {
 			canExport: false,
 			exportEntitled: false,
 		});
+	});
+});
+
+// #10688 (DECISIONS A-39): the export reads no further back than the plan's retention, and the reader
+// it hands the port answers nothing for an organization other than the caller's — whatever the port
+// asks for, the export never reads across orgs.
+describe("getActivityExportCsv — the plan's retention and the caller's org", () => {
+	const DAY = 24 * 60 * 60 * 1000;
+
+	it("clamps the export to the plan's retention horizon", async () => {
+		vi.mocked(getEntitlements).mockReturnValue({ activityExport: true } as never);
+		const before = Date.now();
+		mockDb([dbRow()]);
+		const result = await getActivityExportCsv();
+		expect(result.ok).toBe(true);
+		const floors = vi.mocked(gte).mock.calls.map(([, v]) => v).filter((v): v is Date => v instanceof Date);
+		expect(floors).toHaveLength(1);
+		const days = COMMUNITY_ENTITLEMENTS.quotas.activityRetentionDays;
+		expect(floors[0]?.getTime()).toBeGreaterThanOrEqual(before - days * DAY - 1000);
+		expect(floors[0]?.getTime()).toBeLessThanOrEqual(Date.now() - days * DAY + 1000);
+	});
+
+	it("a wider plan reads further back", async () => {
+		vi.mocked(getEntitlements).mockReturnValue({ activityExport: true } as never);
+		const wide = { ...COMMUNITY_ENTITLEMENTS, quotas: { ...COMMUNITY_ENTITLEMENTS.quotas, activityRetentionDays: 365 } };
+		vi.mocked(currentActor).mockResolvedValue({ orgId: "org-1", entitlements: wide } as never);
+		mockDb([dbRow()]);
+		await getActivityExportCsv();
+		const floor = vi.mocked(gte).mock.calls.map(([, v]) => v).find((v): v is Date => v instanceof Date);
+		expect(Date.now() - (floor?.getTime() ?? 0)).toBeGreaterThan(364 * DAY);
+	});
+
+	it("reads nothing when the port asks for another organization's entries", async () => {
+		vi.mocked(getEntitlements).mockReturnValue({ activityExport: true } as never);
+		let handed: readonly unknown[] = ["unset"];
+		enterprise.port = {
+			exportCsv: async (_input, ctx) => {
+				handed = await ctx.readEntries({ organizationId: "org-other", limit: 10 });
+				return { ok: true, value: "header" };
+			},
+		};
+		const db = vi.fn();
+		vi.mocked(getServiceDb).mockImplementation(db);
+		await getActivityExportCsv();
+		expect(handed).toEqual([]);
+		expect(db).not.toHaveBeenCalled();
 	});
 });

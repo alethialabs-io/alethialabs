@@ -7,7 +7,19 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn() }));
+vi.mock("@/lib/authz/guard", () => {
+	const authorize = vi.fn();
+	// #10688: the job actions authorize deferred (no row on allow); it answers what `authorize` answers.
+	const authorizeDeferred = vi.fn((...args: Parameters<typeof authorize>) => authorize(...args));
+	return { authorize, authorizeDeferred };
+});
+// #10688: the job actions record their catalogued event AFTER the job exists; the row writer is not
+// this file's subject (tests/lib/events/record.test.ts), so the two recorders are spies.
+vi.mock("@/lib/authz/activity", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/authz/activity")>()),
+	recordAllowed: vi.fn(),
+	recordActivity: vi.fn(),
+}));
 vi.mock("@/lib/db", () => ({
 	withActorScope: vi.fn(),
 	withScope: vi.fn(),

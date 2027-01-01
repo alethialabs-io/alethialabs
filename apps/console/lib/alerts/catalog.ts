@@ -74,6 +74,12 @@ export const USAGE_THRESHOLD_KEY = "system.usage.threshold";
  */
 export const AUTHZ_REPAIR_OVERDUE_EVENT = "system.platform.authz_repair_overdue";
 
+/**
+ * Raised on the operator org when an Activity-log event could not be written (lib/events/lost-write.ts,
+ * #10688): the record is missing a row, so a person must look at the log store. Latched per process.
+ */
+export const ACTIVITY_WRITE_LOST_EVENT = "system.platform.activity_write_lost";
+
 /** The events a customer organization can alert on. */
 const CUSTOMER_CATEGORIES: CatalogCategory[] = [
 	{
@@ -223,6 +229,9 @@ const OPERATOR_CATEGORIES: CatalogCategory[] = [
 			// Raised by the tuple-repair worker (lib/authz/tuple-repair.ts): access changes not enforced in
 			// the tuple store after 15 minutes, or parked after repeated failures, in any organization.
 			ev("platform.authz_repair_overdue", AUTHZ_REPAIR_OVERDUE_EVENT, "Access changes not enforced in the tuple store", "critical"),
+			// Raised by the Activity log's writers (lib/events/lost-write.ts) when an event could not be written:
+			// the team record is missing a row. Counted on alethia.activity.write_lost too; latched per process.
+			ev("platform.activity_write_lost", ACTIVITY_WRITE_LOST_EVENT, "Activity log write lost", "critical"),
 		],
 	},
 ];
