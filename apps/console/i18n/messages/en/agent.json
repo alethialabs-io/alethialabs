@@ -415,7 +415,9 @@
 			"degraded": "{count} degraded",
 			"outOfSync": "{count} out of sync",
 			"warnings": "{count, plural, one {# warning} other {# warnings}}",
-			"allHealthy": "all healthy"
+			"allHealthy": "all healthy",
+			"certificates": "{count, plural, one {# certificate not issued} other {# certificates not issued}}",
+			"undelegated": "domain not delegated"
 		},
 		"drift": {
 			"installs": "<file>{fileName}</file> in your apps repo installs chart <chart>{chartName}</chart> {seeded}. Set <field>spec.source.targetRevision</field> in that file to <version>{desired}</version> to move it.",
@@ -493,6 +495,16 @@
 			"refused": "The last renewal was refused. Re-run the deploy.",
 			"expiresDetail": "For a private GitLab or Bitbucket repository, ArgoCD's token expires a few hours after each deploy unless a bot credential renews it. Connect a GitLab or Bitbucket bot credential under Connectors, then re-run the deploy.",
 			"lastRenewed": "Last renewed {when}."
+		},
+		"certificate": {
+			"acme": "The certificate for this service is not issued yet. cert-manager reports: {reason}",
+			"acm": "The certificate for this environment's domain was not issued. AWS Certificate Manager reports: {reason}"
+		},
+		"delegation": {
+			"title": "Domain not delegated",
+			"setThese": "Set these name servers for {domain} at your domain's registrar. Its hostnames and certificates work once the registrar points there.",
+			"currently": "The registrar points the domain at {servers} now. This is checked again each time this status is read.",
+			"none": "The registrar points the domain at no name servers now. This is checked again each time this status is read."
 		}
 	},
 	"widgets": {

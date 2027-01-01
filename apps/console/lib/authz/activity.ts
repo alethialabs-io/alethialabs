@@ -25,7 +25,8 @@ import {
 	ForbiddenError,
 	type ResourceRef,
 } from "@/lib/authz/types";
-import { log } from "@/lib/observability/log";
+import { reportLostActivityWrite } from "@/lib/events/lost-write";
+import { legacyEventId } from "@/lib/events/catalogue";
 import { actorFromScope, systemActor, type EventActorOverride } from "@/lib/events/actor";
 import { recordActivityEvent, type EventPlace } from "@/lib/events/record";
 import type { EventDetails } from "@/types/jsonb.types";
@@ -118,7 +119,10 @@ export function recordActivity(
 		decision: opts?.decision ?? true,
 		reason: opts?.reason ?? null,
 		details: opts?.details ?? null,
-	}).catch((err) => log.error("[authz] activity write failed", { err }));
+	}).catch((err: unknown) =>
+		// Counted and alerted, never swallowed (#10688): a lost row is a hole in the team record.
+		reportLostActivityWrite({ path: "pdp", event: opts?.event ?? legacyEventId(action, resource.type), orgId: actor.orgId }, err),
+	);
 }
 
 /**

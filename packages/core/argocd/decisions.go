@@ -17,7 +17,8 @@ import (
 type InfraServiceDecision struct {
 	// Service is the infra service the decision is about.
 	// One of: "external-dns" | "external-secrets-store" | "external-secrets-store-xacct" | "ingress" |
-	// "storage-class" | "argocd-url" | "apps-repo" | "waf".
+	// "storage-class" | "argocd-url" | "apps-repo" | "waf", and only when they render
+	// "ingress-traefik" | "cert-manager-hetzner-webhook".
 	Service string `json:"service"`
 	// Status is "installed" or "skipped".
 	Status string `json:"status"`
@@ -51,8 +52,21 @@ func InfraServiceDecisions(f *InfraFacts) []InfraServiceDecision {
 	if d, ok := externalSecretsXacctStoreDecision(f); ok {
 		decisions = append(decisions, d)
 	}
+	// The platform Traefik and the Hetzner DNS01 webhook are each their own ArgoCD Application, so
+	// each gets its own record when it renders — that is what lets the e2e assertion expect the
+	// Application by name. Recorded only then, like the cross-account store above.
+	if f.PlatformTraefikEnabled() {
+		decisions = append(decisions, InfraServiceDecision{Service: "ingress-traefik", Status: infraStatusInstalled, Reason: platformTraefikReason})
+	}
+	if f.CertManagerHetznerWebhookEnabled() {
+		decisions = append(decisions, InfraServiceDecision{Service: "cert-manager-hetzner-webhook", Status: infraStatusInstalled,
+			Reason: "installed (cert-manager-webhook-hetzner) — the ClusterIssuer's DNS01 challenges are written to Hetzner DNS through Hetzner's webhook, with the Hetzner Cloud API token."})
+	}
 	return decisions
 }
+
+// platformTraefikReason is what the platform Traefik's records say: what it is and which class to use.
+const platformTraefikReason = "installed (Traefik, platform) — this cloud brings no ingress controller, so the platform runs one behind a cloud load balancer; public services' Ingress objects use the alethia-traefik class and get their certificate from cert-manager."
 
 // appsRepoDecision mirrors the user-apps.yaml render gate ({{- if .AppsDestinationRepo }}):
 // when the project wired an apps-destination repo, the runner registers the environment's
@@ -138,9 +152,13 @@ func certManagerDecision(f *InfraFacts) InfraServiceDecision {
 	d := InfraServiceDecision{Service: "cert-manager"}
 	if f.CertManagerIssuerEnabled() {
 		d.Status = infraStatusInstalled
+		how := "reusing external-dns's identity"
+		if f.CertManagerSolver() == CertManagerHetznerSolver {
+			how = "Hetzner's webhook, with the Hetzner Cloud API token external-dns also uses"
+		}
 		d.Reason = fmt.Sprintf(
-			"installed (cert-manager) — the %q ClusterIssuer solves ACME DNS01 challenges for %s via the %s solver, reusing external-dns's identity.",
-			CertManagerIssuerName, f.DomainName, f.CertManagerSolver())
+			"installed (cert-manager) — the %q ClusterIssuer solves ACME DNS01 challenges for %s via the %s solver, %s.",
+			CertManagerIssuerName, f.DomainName, f.CertManagerSolver(), how)
 		return d
 	}
 	// Installed, but ISSUER-FREE. This deploy cannot solve a DNS01 challenge — and does not need to:
@@ -164,11 +182,12 @@ func certManagerDecision(f *InfraFacts) InfraServiceDecision {
 }
 
 // certManagerSkipReason explains WHICH half of the gate was missing. The cloud-specific arms are
-// the load-bearing ones: on Alibaba and Hetzner this is a permanent product gap, not a setting the
-// operator can turn on, and saying so is the difference between an honest N/A and a bug report.
+// the load-bearing ones: on Alibaba this is a permanent product gap, not a setting the operator can
+// turn on, and saying so is the difference between an honest N/A and a bug report. Hetzner is no
+// longer one (#10685): its webhook issues once the Cloud API token is there.
 func certManagerSkipReason(f *InfraFacts) string {
-	if !f.ManagedCertificate {
-		return "no managed certificate was requested for this project — turn the managed-certificate switch on to have cert-manager issue and renew one in-cluster."
+	if !f.ManagedCertificate && !f.PublicIngressNeedsIssuer() {
+		return "no managed certificate was requested for this project, and no public service needs one — turn the managed-certificate switch on, or make a service public, to have cert-manager issue and renew one in-cluster."
 	}
 	if !f.DNSEnabled {
 		return "DNS is disabled for this project — cert-manager solves ACME challenges over DNS01, so enable DNS (with a domain) to issue a certificate."
@@ -180,8 +199,6 @@ func certManagerSkipReason(f *InfraFacts) string {
 	switch f.Provider {
 	case "alibaba":
 		return "cert-manager ships no AliDNS DNS01 solver — issuing in-cluster on Alibaba needs the third-party cert-manager-webhook-alidns, so no ClusterIssuer is created rather than one whose challenges would hang pending forever."
-	case "hetzner":
-		return "cert-manager ships no Hetzner DNS01 solver — issuing in-cluster on Hetzner needs a third-party webhook (the same gap external-dns covers with its webhook sidecar), so no ClusterIssuer is created rather than one whose challenges would hang pending forever."
 	}
 	if f.DNSConnector != "" && f.DNSConnector != "native" {
 		return fmt.Sprintf("the %s DNS connector manages this domain, so the cloud's own zone is not authoritative for it — a cloud DNS01 solver would write its challenge record into a zone the ACME server never queries. Issuing through the connector is not wired yet.", f.DNSConnector)
@@ -193,6 +210,8 @@ func certManagerSkipReason(f *InfraFacts) string {
 		return "the external-dns workload-identity or Cloud DNS managed-zone output is not present — cert-manager's clouddns solver could not find or write the zone, so it is skipped."
 	case "azure":
 		return "the external-dns managed-identity, resource-group, subscription or tenant fact is not present — cert-manager's azuredns solver would have no identity to write the challenge record with, so it is skipped."
+	case "hetzner":
+		return "connect a Hetzner Cloud API token — cert-manager's Hetzner webhook needs it to write the challenge record, so no ClusterIssuer is created rather than one whose challenges would hang pending forever."
 	}
 	return "no in-cluster certificate issuer for this configuration — cert-manager is skipped rather than shipped unable to issue."
 }
@@ -354,8 +373,9 @@ func perProviderDecision(service string, f *InfraFacts, table map[string]provide
 
 // ingressControllers is the per-cloud ingress-controller table: one entry per cloud that
 // actually wires a controller. AWS ships the ALB controller in-template
-// (infra/templates/argocd/aws-load-balancer-controller.yaml); no other cloud has one yet, so
-// every other cloud is ABSENT and records ingressNoControllerReason unchanged.
+// (infra/templates/argocd/aws-load-balancer-controller.yaml), GCP's is built in, Azure's is AGIC
+// when an Application Gateway exists, and Hetzner's is the platform Traefik (#10685). A cloud ABSENT
+// here (alibaba) records ingressNoControllerReason unchanged.
 //
 // Adding a cloud is ONE ENTRY here — and the e2e assertion's own provider-keyed maps
 // (test/e2e/argocd_assert.go infraServiceArgoApps / infraServiceNoApp) need the matching
@@ -397,10 +417,20 @@ var ingressControllers = map[string]providerDecision{
 			return f.AzureIngressClient != "" && f.AzureAppGatewayName != ""
 		},
 		installedReason: "installed (Application Gateway Ingress Controller) — Ingress objects with ingressClassName azure-application-gateway become listeners and routing rules on the project's Application Gateway.",
-		skippedReason: func(_ *InfraFacts) string {
-			return "no Application Gateway is provisioned for this project — a v2 gateway is a standing hourly cost, so it is opt-in (azure_application_gateway_enabled, which follows the WAF switch when unset) and needs a template-provisioned VNet to carve its dedicated subnet. Install the Traefik add-on to expose Ingress objects through a cloud load balancer instead."
+		skippedReason: func(f *InfraFacts) string {
+			if f.PlatformTraefikEnabled() {
+				// The Application Gateway controller is what this record is about, and its
+				// Application is what the e2e assertion expects under it; the platform Traefik that
+				// serves Ingress objects instead has its own record, "ingress-traefik".
+				return "no Application Gateway is provisioned for this project, so its controller is not installed — Ingress objects are served by the platform Traefik instead (ingressClassName alethia-traefik, see ingress-traefik). A v2 gateway is a standing hourly cost, so it is opt-in (azure_application_gateway_enabled, which follows the WAF switch when unset)."
+			}
+			return "the Application Gateway is provisioned, but the ingress controller's managed-identity output (ingress_client_id) is not present — AGIC would authenticate to nothing, so it is not installed."
 		},
 	},
+	// Hetzner sells no ingress controller, so the platform installs Traefik permanently
+	// (infra/templates/argocd/traefik.yaml, gated on PlatformTraefikEnabled). Its Application is
+	// "alethia-ingress", in test/e2e/argocd_assert.go under this cloud.
+	"hetzner": {installedReason: platformTraefikReason},
 }
 
 // ingressNoControllerReason is what a cloud with no ingress controller records. It names Traefik,

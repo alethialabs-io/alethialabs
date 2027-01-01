@@ -11,6 +11,7 @@ import { refineProjectName } from "@/lib/validations/project-name-rule";
 import { environmentNameSchema, namespaceSchema } from "@/lib/validations/names";
 import { appsPathSchema } from "@/lib/validations/apps-path";
 import { serviceWorkloadTypeUnavailableReason } from "@/lib/validations/service-workload-types";
+import { refineDesignServiceExposure } from "@/lib/validations/service-exposure";
 import {
 	bindingTargetGateReason,
 	clusterContractSchema,
@@ -832,7 +833,9 @@ const serviceItemSchema = servicesInsert
 	})
 	.superRefine((service, ctx) => refineServiceContract(service, ctx));
 
-export const projectFormSchema = z.object({
+// The design's fields, unrefined: zod refuses `.extend` on a refined object, and designSaveSchema
+// extends this. Both exported schemas add the same whole-design refinements.
+const projectFormObject = z.object({
 	project: projectSchema,
 	network: networkSchema,
 	cluster: clusterSchema,
@@ -851,6 +854,9 @@ export const projectFormSchema = z.object({
 	services: z.array(serviceItemSchema).default([]),
 });
 
+/** The deploy's design: every field above, plus the rules that read several services or the DNS (#10685). */
+export const projectFormSchema = projectFormObject.superRefine((design, ctx) => refineDesignServiceExposure(design, ctx));
+
 /**
  * The board's SAVE: the same design as {@link projectFormSchema}, except that the project may have
  * no cloud account yet (#7272).
@@ -865,14 +871,16 @@ export const projectFormSchema = z.object({
  * An empty or absent account is stored as NULL — the column is a nullable uuid, and the canvas
  * projects "no account" as `""` (`graphToForm`), which the column would refuse.
  */
-export const designSaveSchema = projectFormSchema.extend({
-	project: projectSchema.extend({
-		cloud_identity_id: z
-			.string()
-			.nullish()
-			.transform((id) => id || null),
-	}),
-});
+export const designSaveSchema = projectFormObject
+	.extend({
+		project: projectSchema.extend({
+			cloud_identity_id: z
+				.string()
+				.nullish()
+				.transform((id) => id || null),
+		}),
+	})
+	.superRefine((design, ctx) => refineDesignServiceExposure(design, ctx));
 
 export type ProjectFormData = z.infer<typeof projectFormSchema>;
 export type ProjectFormInput = z.input<typeof projectFormSchema>;

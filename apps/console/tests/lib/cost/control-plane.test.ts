@@ -33,6 +33,7 @@ function input(over: Partial<CostInput> = {}): CostInput {
 		applicationWaf: false,
 		nosqlCount: 0,
 		secretsCount: 0,
+		publicServices: 0,
 		...over,
 	};
 }

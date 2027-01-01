@@ -6,6 +6,7 @@ package argocd
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -165,5 +166,91 @@ func TestGitopsStatusJSONShape(t *testing.T) {
 	b, _ = json.Marshal(GitopsStatus{Mode: "direct"})
 	if string(b) != `{"mode":"direct"}` {
 		t.Errorf("direct-mode wire shape = %s, want only mode", b)
+	}
+}
+
+// TestParseServiceCertificates reads a Certificate and a Challenge list in cert-manager v1's shape
+// (testdata/certificates) and requires one entry per public service whose certificate is not Ready
+// (#10685): the Ready=False message, the failing challenge's reason where one exists, nothing for an
+// issued certificate, and nothing for a Certificate that is not a service's `<service>-tls`.
+func TestParseServiceCertificates(t *testing.T) {
+	certs, err := os.ReadFile("testdata/certificates/certificates.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	challenges, err := os.ReadFile("testdata/certificates/challenges.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseServiceCertificates(certs, challenges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["api"]; ok {
+		t.Error("api: an issued certificate was reported")
+	}
+	if _, ok := got["customer-own"]; ok {
+		t.Error("a Certificate outside the <service>-tls convention was reported as a service's")
+	}
+	web := got["web"]
+	if web.Reason != "DoesNotExist" || web.Message != "Issuing certificate as Secret does not exist" {
+		t.Errorf("web: %+v", web)
+	}
+	if !strings.HasPrefix(web.Challenge, "Waiting for DNS-01 challenge propagation") {
+		t.Errorf("web: challenge %q, want the pending challenge's reason", web.Challenge)
+	}
+	admin := got["admin"]
+	if admin.Reason != "Failed" || !strings.Contains(admin.Message, "rateLimited") || admin.Challenge != "" {
+		t.Errorf("admin: %+v", admin)
+	}
+	if fresh := got["fresh"]; fresh.Reason != "Pending" || fresh.Message == "" {
+		t.Errorf("fresh: a certificate with no status yet must read as pending, got %+v", fresh)
+	}
+	if len(got) != 3 {
+		t.Errorf("got %d entries, want 3: %v", len(got), got)
+	}
+}
+
+// TestParseServiceCertificatesWithoutChallenges keeps the certificate reasons when the challenge
+// read failed or returned nothing, and gives nil when every certificate is issued.
+func TestParseServiceCertificatesWithoutChallenges(t *testing.T) {
+	certs, err := os.ReadFile("testdata/certificates/certificates.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseServiceCertificates(certs, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["web"].Challenge != "" || got["web"].Reason != "DoesNotExist" {
+		t.Errorf("web without challenges: %+v", got["web"])
+	}
+	if got, err := parseServiceCertificates(certs, []byte("not json")); err != nil || got["admin"].Reason != "Failed" {
+		t.Errorf("an unparseable challenge list must be ignored: %v %v", got, err)
+	}
+	issued := []byte(`{"items":[{"spec":{"secretName":"api-tls"},"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}`)
+	if got, err := parseServiceCertificates(issued, nil); err != nil || got != nil {
+		t.Errorf("all issued: got %v, %v; want nil", got, err)
+	}
+	if _, err := parseServiceCertificates([]byte("{"), nil); err == nil {
+		t.Error("a malformed certificate list must be an error")
+	}
+}
+
+// TestGitopsStatusCarriesCertificates pins the wire key the console reads (`certificates`, each
+// entry `reason` / `message` / `challenge`) and that an empty map is left out.
+func TestGitopsStatusCarriesCertificates(t *testing.T) {
+	raw, err := json.Marshal(GitopsStatus{Mode: "gitops", Certificates: map[string]CertificateStatus{
+		"web": {Reason: "Failed", Message: "m", Challenge: "c"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"certificates":{"web":{"reason":"Failed","message":"m","challenge":"c"}}`; !strings.Contains(string(raw), want) {
+		t.Errorf("%s does not contain %s", raw, want)
+	}
+	raw, _ = json.Marshal(GitopsStatus{Mode: "gitops"})
+	if strings.Contains(string(raw), "certificates") {
+		t.Errorf("an empty certificate map was serialised: %s", raw)
 	}
 }

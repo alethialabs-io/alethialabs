@@ -25,6 +25,8 @@ import { readPlanCounts } from "./full-review";
 import { approvalKind } from "./kinds";
 import { approvalVerb } from "./policy";
 import { ApprovalError } from "./refusal";
+import { actorFromScope, systemActor } from "@/lib/events/actor";
+import type { ApprovalOutbox } from "./events";
 import { DECIDER_SESSION_MAX_AGE_MS } from "./session-age";
 import { changedResources, FULL_REVIEW_RESOURCE_THRESHOLD, type ReviewKind, reviewKind } from "./review-kind";
 
@@ -71,12 +73,18 @@ export type DecisionResult = { ok: true; approval: ApplyApproval } | { ok: false
  * Decides approval `approvalId` for `decider`, in `db` opened in the decider's tenancy scope. Throws
  * an {@link ApprovalError} for a refusal that changes nothing; returns `{ ok: false }` for one that is
  * also recorded on the row (it expired, or its plan was superseded), so the caller commits that.
+ *
+ * The Activity row it causes (#10688) goes to `outbox`, written once the caller's transaction commits
+ * (lib/approvals/events.ts `withApprovalRecord`): `approval.approved` or `approval.denied` as the
+ * deciding person, or `approval.expired` as Alethia when the request had run out. A refusal that changes
+ * nothing records nothing here (the PDP records a denied verb itself).
  */
 export async function decideApproval(
 	db: Executor,
 	decider: Decider,
 	approvalId: string,
 	input: DecisionInput,
+	outbox: ApprovalOutbox,
 	now: Date = new Date(),
 ): Promise<DecisionResult> {
 	const { actor } = decider;
@@ -107,7 +115,9 @@ export async function decideApproval(
 	}
 	if (approval.expires_at.getTime() <= now.getTime()) {
 		resolveApprovalWaiting(approval.org_id, "apply", approval.id, "expired");
-		return { ok: false, error: await markVoid(db, approval.id, "expire", "That approval expired before it was decided.") };
+		const error = await markVoid(db, approval.id, "expire", "That approval expired before it was decided.");
+		outbox.add({ event: "approval.expired", actor: systemActor("schedule"), approval });
+		return { ok: false, error };
 	}
 	const stale = await bindingStaleReason(db, approval);
 	if (stale) {
@@ -170,6 +180,10 @@ export async function decideApproval(
 	if (!decided) throw new ApprovalError("not_pending", "That approval was decided by someone else first.");
 	// Decided: nobody is waiting on a person any more (lib/alerts/approval-alerts.ts).
 	resolveApprovalWaiting(decided.org_id, "apply", decided.id);
+	// A decision is made in a console session only (checked at the top), so its surface is the console.
+	const by = actorFromScope(actor, { via: "console" });
+	if (decided.status === "approved") outbox.add({ event: "approval.approved", actor: by, approval: decided });
+	else outbox.add({ event: "approval.denied", actor: by, approval: decided });
 	return { ok: true, approval: decided };
 }
 

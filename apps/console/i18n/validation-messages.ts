@@ -27,7 +27,11 @@ export const VALIDATION_MESSAGES_BG: Readonly<Record<string, string>> = {
 	"A credential must live at least a day": "Идентификационните данни трябва да важат поне ден",
 	"A cron job needs a schedule": "Задачата по разписание има нужда от разписание",
 	"A group value is at most 512 characters": "Стойността на групата е най-много 512 символа",
+	"A hostname applies only to a public service. Make the service public, or clear the hostname.":
+		"Hostname се задава само на публична услуга. Направете услугата публична или изчистете hostname.",
 	"A project name is required": "Въведете име на проекта",
+	"A public service needs a domain for this environment. Set a domain on the DNS node, or make the service private.":
+		"Публичната услуга има нужда от домейн за тази среда. Задайте домейн във възела DNS или направете услугата частна.",
 	"A schedule applies only to a cron job": "Разписание се задава само на задача по разписание",
 	"A secret reference is a store path, not a value": "Препратката към secret е път в хранилището, а не стойност",
 	"A secret reference is required": "Въведете препратка към secret",
@@ -36,6 +40,10 @@ export const VALIDATION_MESSAGES_BG: Readonly<Record<string, string>> = {
 	"A webhook, Splunk or Datadog destination needs its secret; an S3 destination takes none.":
 		"Webhook, Splunk или Datadog дестинацията има нужда от своя secret; S3 дестинацията не приема такъв.",
 	"Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address.": "Добавете поне една латинска, кирилска или гръцка буква или цифра, за да получи проектът адрес.",
+	"Another environment in this organization already serves this address. Choose another hostname, or make that environment's service private first.":
+		"Друга среда в тази организация вече обслужва този адрес. Изберете друг hostname или първо направете услугата в онази среда частна.",
+	"Another public service in this environment answers on this hostname. Give one of them its own hostname, or make one private.":
+		"Друга публична услуга в тази среда отговаря на този hostname. Дайте на една от тях собствен hostname или направете едната частна.",
 	"An HTTP check needs a path starting with /": "HTTP проверката има нужда от път, който започва с /",
 	"An S3 destination takes no secret.": "S3 дестинацията не приема secret.",
 	"An organization name is required.": "Въведете име на организацията.",

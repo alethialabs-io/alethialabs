@@ -84,8 +84,22 @@ type Options struct {
 	Namespace string
 	// ServiceAccount to bind (e.g. a workload-identity KSA); optional.
 	ServiceAccount string
-	// Base domain; when set, each app gets an Ingress at "<name>.<domain>".
+	// Base domain. Each effectively public service (EffectivelyPublic) gets an Ingress at
+	// "<hostname or name>.<domain>"; with no domain no service has a hostname.
 	Domain string
+	// IngressGroup is the aws-load-balancer-controller IngressGroup every public service of the
+	// environment joins, so they share one ALB (set by the provisioner from the environment id).
+	// Empty → no group: each Ingress gets its own ALB, as before the group existed. AWS only.
+	IngressGroup string
+	// LegacyIngresses names the app Ingresses already on the cluster in the shape the renderer gave
+	// them before #10685 (LegacyIngressNames). A service the design has not switched explicitly — no
+	// `public` and no `hostname` in the snapshot — keeps exactly that shape, so a hostname that
+	// answers today is not moved to another load balancer or controller by an upgrade. Nil → none.
+	LegacyIngresses map[string]bool
+	// LegacyIngressesUnread is set when the cluster's Ingresses could not be read. Every service the
+	// design has not switched explicitly then keeps the pre-#10685 shape: an unread cluster never
+	// causes a move.
+	LegacyIngressesUnread bool
 	// Outputs are the provision's tofu outputs (endpoint values etc.), used to resolve a W3
 	// binding's non-secret facets into concrete env values. Nil/empty is fine — a service with
 	// no bindings needs none. The per-cloud endpoint output keys are selected by Provider.

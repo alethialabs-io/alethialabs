@@ -8,11 +8,14 @@
 // Each alert-scheduler tick records every live (pending or approved-unused) apply/release/delete
 // approval and every pending access-change request past its expiry as `expired` — the same transition the request and decide
 // paths already make when they meet one (the machine's `expire` event) — and resolves its "Waiting on
-// a person" alert with reason `expired`, which is told like any resolve.
+// a person" alert with reason `expired`, which is told like any resolve. Each expired apply approval is
+// also an `approval.expired` Activity row, by Alethia (#10688), written once its update has committed.
 
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import { accessChangeRequests, applyApprovals } from "@/lib/db/schema";
+import { APPROVAL_RECORD_COLUMNS, ApprovalOutbox } from "@/lib/approvals/events";
+import { systemActor } from "@/lib/events/actor";
 import { APPLY_APPROVAL_EVENTS } from "@/lib/state-machines/apply-approval";
 import { resolveApprovalWaiting } from "./approval-alerts";
 
@@ -51,8 +54,14 @@ export async function sweepExpiredApprovals(db = getServiceDb()): Promise<Approv
 				inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]),
 			),
 		)
-		.returning({ id: applyApprovals.id, org_id: applyApprovals.org_id });
-	for (const row of approvals) resolveApprovalWaiting(row.org_id, "apply", row.id, "expired");
+		.returning(APPROVAL_RECORD_COLUMNS);
+	// The update has committed (the service role, no transaction around it): each expiry is a row now.
+	const outbox = new ApprovalOutbox();
+	for (const row of approvals) {
+		resolveApprovalWaiting(row.org_id, "apply", row.id, "expired");
+		outbox.add({ event: "approval.expired", actor: systemActor("schedule"), approval: row });
+	}
+	await outbox.flush();
 
 	const dueChanges = db
 		.select({ id: accessChangeRequests.id })
