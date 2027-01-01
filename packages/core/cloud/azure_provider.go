@@ -92,7 +92,7 @@ var (
 		"aks_node_desired_size", "aks_node_max_size", "aks_node_min_size", "aks_spot_enabled", "azure_cache_multi_az",
 		"azure_cache_sku_name", "azure_db_backup_retention_days", "azure_db_engine",
 		"azure_db_engine_version", "azure_db_iam_auth", "azure_db_port", "azure_db_sku_name",
-		"azure_dns_domain", "azure_dns_enabled", "azure_dns_zone_name", "azure_waf_enabled",
+		"azure_dns_domain", "azure_dns_enabled", "azure_dns_zone_name", "azure_waf_enabled", "bucket_bindings",
 		"classification_tags", "cosmos_db_collections", "create_azure_cache", "create_azure_db",
 		"create_cosmos_db", "create_service_bus", "create_storage_account", "custom_secret_keepers", "custom_secrets",
 		"environment", "existing_resource_group_name", "location", "project_name", "provision_acr", "provision_aks", "provision_vnet",
@@ -196,6 +196,12 @@ func (p *azureProvider) ProviderTfvars(config *types.ProjectConfig) map[string]i
 
 		// Azure DB
 		"create_azure_db": len(config.Databases) > 0,
+	}
+
+	// Per-service bucket identity (#10824): written ONLY when a service is bound to a bucket, so a
+	// design with none renders byte-identical tfvars and plans no change.
+	if bb := bucketBindingsTfvar(config); len(bb) > 0 {
+		tfvars["bucket_bindings"] = bb
 	}
 
 	if len(config.Databases) > 0 {

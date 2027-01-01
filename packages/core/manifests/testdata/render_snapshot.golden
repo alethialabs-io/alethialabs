@@ -449,6 +449,119 @@ spec:
                   drop:
                     - ALL
 
+--- file media.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: media-bucket
+  namespace: default
+  annotations:
+    eks.amazonaws.com/role-arn: "arn:aws:iam::556074788436:role/alethia-bkt-media-0a1b2c3d"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: media
+    spec:
+      serviceAccountName: media-bucket
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: media
+          image: "ghcr.io/acme/media:1"
+          ports:
+            - containerPort: 8080
+          env:
+            - name: "MEDIA_BUCKET"
+              value: "acme-s3-ue1-production-assets"
+            - name: "AWS_REGION"
+              value: "us-east-1"
+            - name: "S3_BUCKET"
+              value: "acme-s3-ue1-production-assets"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+spec:
+  selector:
+    app.kubernetes.io/name: media
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+  annotations:
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-1:556074788436:certificate/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+    alb.ingress.kubernetes.io/listen-ports: "[{\"HTTP\":80},{\"HTTPS\":443}]"
+    alb.ingress.kubernetes.io/scheme: "internet-facing"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/target-type: "ip"
+spec:
+  ingressClassName: alb
+  rules:
+    - host: "media.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: media
+                port:
+                  number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+
 --- file migrate.yaml
 apiVersion: batch/v1
 kind: Job
@@ -1146,6 +1259,113 @@ spec:
                   drop:
                     - ALL
 
+--- file media.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: media-bucket
+  namespace: default
+  labels:
+    azure.workload.identity/use: "true"
+  annotations:
+    azure.workload.identity/client-id: "00000000-0000-0000-0000-0000000000dd"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: media
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: media-bucket
+      containers:
+        - name: media
+          image: "ghcr.io/acme/media:1"
+          ports:
+            - containerPort: 8080
+          env:
+            - name: "MEDIA_BUCKET"
+              value: "assets"
+            - name: "AZURE_STORAGE_ACCOUNT"
+              value: "stacmeprod"
+            - name: "AZURE_STORAGE_CONTAINER"
+              value: "assets"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+spec:
+  selector:
+    app.kubernetes.io/name: media
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+spec:
+  rules:
+    - host: "media.az.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: media
+                port:
+                  number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+
 --- file migrate.yaml
 apiVersion: batch/v1
 kind: Job
@@ -1416,6 +1636,7 @@ unbuilt: repo-sourced service not built yet (resolved_image empty)
 nightly: a cron job needs a schedule, and this one has none, so it is not deployed
 frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
 keyless binding heartbeat→database/keyless-db: no azure_db_fqdn output for keyless Entra auth — binding omitted (fail-closed)
+bucket binding(s) of media: the bucket_binding_identities output is empty, so no bucket identity was built for this environment — no bucket env and no bucket identity rendered (fail-closed)
 --- keyless
 [
   {
@@ -1748,6 +1969,74 @@ spec:
                   drop:
                     - ALL
 
+--- file media.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: media
+    spec:
+      containers:
+        - name: media
+          image: "ghcr.io/acme/media:1"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+spec:
+  selector:
+    app.kubernetes.io/name: media
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+
 --- file migrate.yaml
 apiVersion: batch/v1
 kind: Job
@@ -1975,6 +2264,7 @@ unbuilt: repo-sourced service not built yet (resolved_image empty)
 nightly: a cron job needs a schedule, and this one has none, so it is not deployed
 frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
 keyless binding heartbeat→database/keyless-db: keyless DB auth requires namespace "default" (the Workload-Identity subject), got "apps" — binding omitted (fail-closed)
+bucket binding(s) of media: Binding a bucket is built for AWS and Azure, not for GCP yet. — no bucket env and no bucket identity rendered (fail-closed)
 --- keyless
 [
   {
@@ -2376,6 +2666,94 @@ spec:
                   drop:
                     - ALL
 
+--- file media.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: media
+    spec:
+      containers:
+        - name: media
+          image: "ghcr.io/acme/media:1"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: media
+spec:
+  selector:
+    app.kubernetes.io/name: media
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: media
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: media
+spec:
+  rules:
+    - host: "media.gcp.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: media
+                port:
+                  number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: media
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+
 --- file migrate.yaml
 apiVersion: batch/v1
 kind: Job
@@ -2645,6 +3023,7 @@ unbuilt: repo-sourced service not built yet (resolved_image empty)
 nightly: a cron job needs a schedule, and this one has none, so it is not deployed
 frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
 keyless binding heartbeat→database/keyless-db: Unavailable on Hetzner. Postgres runs in-cluster via CloudNativePG — there is no managed instance and no cloud identity plane to mint database tokens against. This database keeps a generated password. — binding omitted (fail-closed)
+bucket binding(s) of media: Binding a bucket on Hetzner needs an Object Storage key limited to that bucket. Hetzner can limit a key to one bucket with a bucket policy, but a key can only be created by hand in the Hetzner Console, so Alethia cannot create one per service. Remove the binding to deploy now; Alethia never hands a service the project's own storage key — no bucket env and no bucket identity rendered (fail-closed)
 --- keyless
 [
   {
@@ -3042,6 +3421,94 @@ spec:
                   drop:
                     - ALL
 
+--- file media.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: media
+    spec:
+      containers:
+        - name: media
+          image: "ghcr.io/acme/media:1"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+spec:
+  selector:
+    app.kubernetes.io/name: media
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+spec:
+  rules:
+    - host: "media.hz.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: media
+                port:
+                  number: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+
 --- file migrate.yaml
 apiVersion: batch/v1
 kind: Job
@@ -3315,6 +3782,7 @@ nightly: a cron job needs a schedule, and this one has none, so it is not deploy
 frontend: port 7000's name "Not A Name" is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it
 binding facet "endpoint" (env PGHOST) for heartbeat→database/keyless-db could not be resolved — env omitted
 binding credential facet "username" (env PGUSER) for heartbeat→database/keyless-db: an unknown cloud provisions no credential secret for a database that a service can read — env omitted (fail-closed)
+bucket binding(s) of media: Binding a bucket is not built for this cloud. Remove the binding to deploy now — no bucket env and no bucket identity rendered (fail-closed)
 --- keyless
 null
 --- file api.yaml
@@ -3627,6 +4095,74 @@ spec:
                 capabilities:
                   drop:
                     - ALL
+
+--- file media.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: media
+    spec:
+      containers:
+        - name: media
+          image: "ghcr.io/acme/media:1"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+spec:
+  selector:
+    app.kubernetes.io/name: media
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: media
+  namespace: default
+  labels:
+    app.kubernetes.io/name: media
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: media
 
 --- file migrate.yaml
 apiVersion: batch/v1

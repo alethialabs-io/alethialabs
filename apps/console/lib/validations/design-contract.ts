@@ -343,8 +343,10 @@ export const DESIGN_CONTRACT_BINDING_TARGETS: readonly DesignContractBindingTarg
 		offered: false,
 		owner: 10683,
 		unavailable: {
-			gcp: "Binding a bucket is built for AWS, Azure and Hetzner, not for GCP yet.",
-			alibaba: "Binding a bucket is built for AWS, Azure and Hetzner, not for Alibaba Cloud yet.",
+			gcp: "Binding a bucket is built for AWS and Azure, not for GCP yet.",
+			alibaba: "Binding a bucket is built for AWS and Azure, not for Alibaba Cloud yet.",
+			hetzner:
+				"Binding a bucket on Hetzner needs an Object Storage key limited to that bucket. Hetzner can limit a key to one bucket with a bucket policy, but a key can only be created by hand in the Hetzner Console, so Alethia cannot create one per service. Remove the binding to deploy now; Alethia never hands a service the project's own storage key",
 		},
 	},
 ];

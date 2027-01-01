@@ -98,6 +98,7 @@
 				"$TURBO_ROOT$/packages/core/api/testdata/*",
 				"$TURBO_ROOT$/packages/core/verify/testdata/forward_receipt.json",
 				"$TURBO_ROOT$/packages/core/verify/receipt.go",
+				"$TURBO_ROOT$/packages/core/names/names_gen.go",
 				"$TURBO_ROOT$/packages/core/argocd/addon_identity.go",
 				"$TURBO_ROOT$/packages/core/argocd/byo_reserved_namespaces.json",
 				"$TURBO_ROOT$/packages/core/argocd/placement_reserved.go",

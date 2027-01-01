@@ -68,16 +68,15 @@ const (
 	valueFacetIsSecretOnly     = "The \"value\" facet belongs to a secret binding. Use endpoint, port, database, username, password or connection_string here"
 )
 
-// bucketBindingUnavailable says, per cloud, why a bucket binding cannot be handed to a service yet.
-// A bucket is reached with a cloud identity that can touch ONLY that bucket; until Alethia creates one
-// per service, the binding is refused rather than served with a node, account or provisioner
-// credential, which would reach every bucket the credential can (#10683).
+// bucketBindingUnavailable says, per cloud, why a bucket binding cannot be handed to a service there.
+// A bucket is reached with a cloud identity that can touch ONLY that bucket. AWS and Azure build one
+// per service (bucket_identity.go, #10824) and are absent here; every other cloud refuses the binding
+// rather than serve it with a node, account, provisioner or project credential, which would reach
+// every bucket that credential can.
 var bucketBindingUnavailable = map[string]string{
-	string(types.CloudProviderAws):     "Binding a bucket on AWS needs a role that can reach only that bucket, and Alethia does not create one per service yet. Remove the binding to deploy now; Alethia never hands a service the node's or the account's credentials instead",
-	string(types.CloudProviderAzure):   "Binding a bucket on Azure needs a managed identity that can reach only that container, and Alethia does not create one per service yet. Remove the binding to deploy now; Alethia never hands a service the storage account key instead",
-	string(types.CloudProviderHetzner): "Binding a bucket on Hetzner needs an Object Storage key limited to that bucket, and Hetzner keys reach every bucket in the project. Remove the binding to deploy now; Alethia never hands a service the project's own storage key",
-	string(types.CloudProviderGcp):     "Binding a bucket is built for AWS, Azure and Hetzner, not for GCP yet.",
-	string(types.CloudProviderAlibaba): "Binding a bucket is built for AWS, Azure and Hetzner, not for Alibaba Cloud yet.",
+	string(types.CloudProviderHetzner): "Binding a bucket on Hetzner needs an Object Storage key limited to that bucket. Hetzner can limit a key to one bucket with a bucket policy, but a key can only be created by hand in the Hetzner Console, so Alethia cannot create one per service. Remove the binding to deploy now; Alethia never hands a service the project's own storage key",
+	string(types.CloudProviderGcp):     "Binding a bucket is built for AWS and Azure, not for GCP yet.",
+	string(types.CloudProviderAlibaba): "Binding a bucket is built for AWS and Azure, not for Alibaba Cloud yet.",
 }
 
 // bucketUnavailableReason returns bucketBindingUnavailable's sentence, with a generic one for a cloud
@@ -134,6 +133,11 @@ func bindingSurfaceFor(provider string, kind types.ServiceBindingKind, engine st
 			return bindingSurface{defaultPort: "6379", inCluster: true}, ""
 		}
 	case bindingKindBucket:
+		// No table row: a bucket resolves through the service's own identity (bucket_identity.go),
+		// not through an endpoint or credential output.
+		if BucketIdentityBuilt(provider) {
+			return bindingSurface{}, ""
+		}
 		return bindingSurface{}, bucketUnavailableReason(provider)
 	case types.ServiceBindingKindQueue, types.ServiceBindingKindSecret:
 		// Not this table's: queues and project secrets resolve through their own lanes.
@@ -283,6 +287,13 @@ func BindingFacetProblem(provider string, t types.ServiceBindingTarget, facet ty
 	if reason != "" {
 		return reason
 	}
+	if t.Kind == bindingKindBucket {
+		// A cloud that builds the identity hands over the bucket's name and nothing else.
+		if facet == types.ServiceBindingFacetEndpoint {
+			return ""
+		}
+		return bucketFacetOnlyEndpoint
+	}
 	if s.inCluster {
 		// Hetzner: the port is set (the conventional one, as before #10683); every other facet is left
 		// out and named. Reported, not refused — this design deployed before, and its pod now starts,
@@ -375,7 +386,7 @@ func BindingProblems(provider string, services []types.ProjectServiceConfig, dbs
 			case types.ServiceBindingKindQueue, types.ServiceBindingKindSecret:
 				// no engine: BindingFacetProblem leaves these kinds to their lanes
 			}
-			if len(b.Inject) == 0 && b.Target.Kind == bindingKindBucket && b.Target.Address == "" {
+			if len(b.Inject) == 0 && b.Target.Kind == bindingKindBucket && b.Target.Address == "" && !BucketIdentityBuilt(provider) {
 				out = append(out, BindingProblem{Service: svc.Name, Target: b.Target, Reason: bucketUnavailableReason(provider), Refuse: true})
 				continue
 			}
@@ -509,8 +520,11 @@ type bindingResolution struct {
 	saAnnotations map[string]string // rendered onto the emitted KSA (GCP GSA / Azure client-id)
 	saLabels      map[string]string
 	podLabels     map[string]string // stamped on the pod template (Azure WI webhook keys on the POD)
-	unresolved    []string
-	keyless       []KeylessBindingDecision
+	// conventionalEnv are names a cloud SDK reads by convention (AWS_REGION, S3_BUCKET, …), added by
+	// FromServices only where the service does not set the same name itself.
+	conventionalEnv []types.ServiceEnvVar
+	unresolved      []string
+	keyless         []KeylessBindingDecision
 }
 
 // KeylessBindingStatus is what happened to one keyless database binding at render time. Two states,
@@ -596,6 +610,11 @@ func resolveBindings(serviceName string, opts Options, bindings []types.ServiceB
 	var r bindingResolution
 	proxied := map[string]bool{} // one auth proxy per keyless target (dedup across bindings)
 	for _, b := range bindings {
+		// A first-class bucket resolves through the service's own identity, for all its buckets at
+		// once (resolveBucketBindings, below), not facet by facet.
+		if isFirstClassBucket(b) {
+			continue
+		}
 		// A binding uses keyless auth whenever the operator marked the bound database `iam_auth`
 		// (unconditional since #1513 — there is no flag). Whether this cloud × engine cell CAN honor
 		// that is a separate question, asked by keylessDBSidecar below — it fails the binding closed
@@ -792,5 +811,26 @@ func resolveBindings(serviceName string, opts Options, bindings []types.ServiceB
 			r.env = append(r.env, types.ServiceEnvVar{Name: inj.Env, Value: value})
 		}
 	}
+	return mergeBucketResolution(serviceName, r, resolveBucketBindings(serviceName, opts, bindings))
+}
+
+// mergeBucketResolution adds a service's bucket wiring to the rest of its bindings. A pod runs as ONE
+// ServiceAccount: when a keyless database already claimed it, the bucket wiring is omitted whole and
+// reported (the plan refuses this pairing first, BucketBindingProblems) rather than replacing the
+// database's identity or rendering a bucket name with no identity behind it.
+func mergeBucketResolution(serviceName string, r bindingResolution, b bucketResolution) bindingResolution {
+	r.unresolved = append(r.unresolved, b.unresolved...)
+	if b.saName == "" {
+		return r
+	}
+	if r.saName != "" {
+		r.unresolved = append(r.unresolved, fmt.Sprintf(
+			"bucket binding(s) of %s: the pod already runs as %q for a keyless database, and a pod has one ServiceAccount — no bucket env and no bucket identity rendered (fail-closed)",
+			serviceName, r.saName))
+		return r
+	}
+	r.saName, r.saAnnotations, r.saLabels, r.podLabels = b.saName, b.saAnnotations, b.saLabels, b.podLabels
+	r.env = append(r.env, b.env...)
+	r.conventionalEnv = append(r.conventionalEnv, b.conventional...)
 	return r
 }

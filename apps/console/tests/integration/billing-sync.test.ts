@@ -856,3 +856,104 @@ describeIfDb("billing sync: a subscription on an earlier price keeps its plan", 
 		expect(r?.aiStripeSubscriptionId).toBe(ai);
 	});
 });
+
+describeIfDb("billing sync: a subscription is applied only for the organisation's own customer", () => {
+	afterAll(async () => {
+		const db = getServiceDb();
+		if (touchedOrgs.length === 0) return;
+		await db.delete(organizationBilling).where(inArray(organizationBilling.organizationId, touchedOrgs));
+		await db.delete(organization).where(inArray(organization.id, touchedOrgs));
+	});
+
+	/** A fresh org whose customer was stored before any purchase, as `ensureCustomer` stores it. */
+	async function orgWithCustomer(customerId: string): Promise<string> {
+		const org = await freshOrg();
+		await getServiceDb()
+			.insert(organizationBilling)
+			.values({ organizationId: org, plan: "community", status: "none", stripeCustomerId: customerId });
+		return org;
+	}
+
+	/** `subscription(input)` on `customerId` instead of the org's fixture customer. */
+	function on(customerId: string, input: FixtureInput): Stripe.Subscription {
+		return { ...subscription(input), customer: customerId };
+	}
+
+	it("applies an event for the organisation's own customer", async () => {
+		const own = `cus_own_${randomUUID().slice(0, 8)}`;
+		const org = await orgWithCustomer(own);
+		const y = subId("y");
+		expect(await syncSubscriptionToBilling(on(own, { id: y, orgId: org, status: "active" }), at(1))).toBe("applied");
+		const r = await row(org);
+		expect(r?.stripeSubscriptionId).toBe(y);
+		expect(r?.stripeCustomerId).toBe(own);
+		expect(r?.plan).toBe("pro");
+	});
+
+	it("ignores an event for another customer and keeps the organisation's customer", async () => {
+		const own = `cus_own_${randomUUID().slice(0, 8)}`;
+		const org = await orgWithCustomer(own);
+		// The row holds nothing live, so without the customer rule this subscription would take it.
+		const z = subId("z");
+		expect(await syncSubscriptionToBilling(on(`cus_other_${randomUUID().slice(0, 8)}`, { id: z, orgId: org, status: "active" }), at(1))).toBe(
+			"ignored",
+		);
+		const r = await row(org);
+		expect(r?.stripeCustomerId).toBe(own);
+		expect(r?.stripeSubscriptionId).toBeNull();
+		expect(r?.plan).toBe("community");
+		expect(r?.status).toBe("none");
+	});
+
+	it("an ended subscription of another customer cannot end the organisation's plan either", async () => {
+		const own = `cus_own_${randomUUID().slice(0, 8)}`;
+		const org = await orgWithCustomer(own);
+		const y = subId("y");
+		await syncSubscriptionToBilling(on(own, { id: y, orgId: org, status: "active" }), at(1));
+		// The same subscription id on another customer is not the org's subscription.
+		expect(await syncSubscriptionToBilling(on(`cus_other_${randomUUID().slice(0, 8)}`, { id: y, orgId: org, status: "canceled" }), at(2))).toBe(
+			"ignored",
+		);
+		expect((await row(org))?.status).toBe("active");
+	});
+
+	it("links an organisation with no customer once, and refuses an attempt to re-link it to a different customer", async () => {
+		const org = await freshOrg();
+		const first = `cus_first_${randomUUID().slice(0, 8)}`;
+		const y = subId("y");
+		await syncSubscriptionToBilling(on(first, { id: y, orgId: org, status: "active" }), at(1));
+		await syncSubscriptionToBilling(on(first, { id: y, orgId: org, status: "canceled" }), at(2));
+		expect((await row(org))?.stripeCustomerId).toBe(first);
+		// The row holds nothing live now; a subscription of a different customer still does not take it.
+		const z = subId("z");
+		expect(await syncSubscriptionToBilling(on(`cus_second_${randomUUID().slice(0, 8)}`, { id: z, orgId: org, status: "active" }), at(3))).toBe(
+			"ignored",
+		);
+		const r = await row(org);
+		expect(r?.stripeCustomerId).toBe(first);
+		expect(r?.stripeSubscriptionId).toBe(y);
+	});
+
+	it("the server's own create-a-team binding may replace the stored customer of a row holding nothing live", async () => {
+		const own = `cus_own_${randomUUID().slice(0, 8)}`;
+		const org = await orgWithCustomer(own);
+		const payer = `cus_payer_${randomUUID().slice(0, 8)}`;
+		const x = subId("x");
+		expect(await syncSubscriptionToBilling(on(payer, { id: x, orgId: org, status: "active" }), { replaceCustomer: true })).toBe("applied");
+		const r = await row(org);
+		expect(r?.stripeCustomerId).toBe(payer);
+		expect(r?.stripeSubscriptionId).toBe(x);
+	});
+
+	it("the AI subscription of another customer does not set the organisation's AI tier", async () => {
+		const own = `cus_own_${randomUUID().slice(0, 8)}`;
+		const org = await orgWithCustomer(own);
+		const ai = subId("ai");
+		expect(
+			await syncSubscriptionToBilling(on(`cus_other_${randomUUID().slice(0, 8)}`, { id: ai, orgId: org, status: "active", priceId: PRICE_AI_PLUS }), at(1)),
+		).toBe("ignored");
+		expect((await row(org))?.aiStripeSubscriptionId).toBeNull();
+		expect(await syncSubscriptionToBilling(on(own, { id: ai, orgId: org, status: "active", priceId: PRICE_AI_PLUS }), at(2))).toBe("applied");
+		expect((await row(org))?.aiTier).toBe("ai_plus");
+	});
+});
