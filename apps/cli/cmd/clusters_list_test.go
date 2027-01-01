@@ -166,6 +166,28 @@ func TestClusterRowsVersionAndSupport(t *testing.T) {
 		t.Errorf("ended support cell = %q", got)
 	}
 
+	// Drift in words for each status, with and without a designed version to name.
+	for _, tc := range []struct {
+		drift    string
+		designed *string
+		want     string
+	}{
+		{"ahead", nil, " (ahead of the design)"},
+		{"behind", strPtr("1.31"), " (behind 1.31)"},
+		{"behind", nil, " (behind the design)"},
+		{"unpinned", nil, " (unpinned)"},
+		{"none", strPtr("1.31"), ""},
+	} {
+		if got := clusterDriftSuffix(&api.ClusterVersion{VersionDrift: tc.drift, VersionDesigned: tc.designed}); got != tc.want {
+			t.Errorf("clusterDriftSuffix(%s) = %q, want %q", tc.drift, got, tc.want)
+		}
+	}
+	// Far from its end: the days, with no warning mark.
+	far := &api.ClusterVersion{SupportEnd: strPtr("2027-11-26"), SupportDaysLeft: intPtr(329), SupportWarning: strPtr("none")}
+	if got := clusterSupportCell(far, ui.FormatTable); got != "ends 2027-11-26 (329 days)" {
+		t.Errorf("support cell far off = %q", got)
+	}
+
 	csv := clusterRows([]api.ClusterSummary{read, notRead}, ui.FormatCSV)
 	if clusterCell(t, csv[0], "Version") != "1.32" || clusterCell(t, csv[1], "Version") != "" {
 		t.Errorf("csv version values = %q, %q: running version, empty when not read", clusterCell(t, csv[0], "Version"), clusterCell(t, csv[1], "Version"))
