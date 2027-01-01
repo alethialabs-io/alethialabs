@@ -597,19 +597,20 @@ export async function runRpcTenancySuite(opts: {
 			({ approval: seeded.approvalX, plan: seeded.approvalPlanX, grant: seeded.grantX } = await seedAgents(ORG_X, "x"));
 			({ approval: seeded.approvalY, plan: seeded.approvalPlanY, grant: seeded.grantY } = await seedAgents(ORG_Y, "y"));
 			// #6127's markers, on the billing records #6118 seeded above (both on a live Team plan): an AI
-			// cap and a distinct paid period per org; then one invoice per org and one more project in X.
+			// cap and a distinct paid period per org; then one invoice per org, billed to
+			// that org's own Stripe customer (the invoice list shows no other), and one more project in X.
 			// U's `manage_billing` in X is granted per read (`billingAdminInX`), never suite-wide.
 			await db
 				.update(organizationBilling)
-				.set({ aiOrgWeeklyCapCredits: 1111, currentPeriodStart: X_PERIOD.start, currentPeriodEnd: X_PERIOD.end })
+				.set({ aiOrgWeeklyCapCredits: 1111, stripeCustomerId: `cus_it6127_x_${ORG_X.slice(0, 8)}`, currentPeriodStart: X_PERIOD.start, currentPeriodEnd: X_PERIOD.end })
 				.where(eq(organizationBilling.organizationId, ORG_X));
 			await db
 				.update(organizationBilling)
-				.set({ aiOrgWeeklyCapCredits: 2222, currentPeriodStart: Y_PERIOD.start, currentPeriodEnd: Y_PERIOD.end })
+				.set({ aiOrgWeeklyCapCredits: 2222, stripeCustomerId: `cus_it6127_y_${ORG_Y.slice(0, 8)}`, currentPeriodStart: Y_PERIOD.start, currentPeriodEnd: Y_PERIOD.end })
 				.where(eq(organizationBilling.organizationId, ORG_Y));
 			await db.insert(invoice).values([
-				{ organizationId: ORG_X, stripeInvoiceId: `in_it6127_x_${ORG_X.slice(0, 8)}`, number: "IT-6127-X", facturaStatus: "issued", pdfKey: "test/IT-6127-X.pdf", status: "paid", amountTotal: 100, currency: "usd", paidAt: X_PERIOD.start },
-				{ organizationId: ORG_Y, stripeInvoiceId: `in_it6127_y_${ORG_Y.slice(0, 8)}`, number: "IT-6127-Y", facturaStatus: "issued", pdfKey: "test/IT-6127-Y.pdf", status: "paid", amountTotal: 200, currency: "usd", paidAt: Y_PERIOD.start },
+				{ organizationId: ORG_X, stripeInvoiceId: `in_it6127_x_${ORG_X.slice(0, 8)}`, stripeCustomerId: `cus_it6127_x_${ORG_X.slice(0, 8)}`, number: "IT-6127-X", facturaStatus: "issued", pdfKey: "test/IT-6127-X.pdf", status: "paid", amountTotal: 100, currency: "usd", paidAt: X_PERIOD.start },
+				{ organizationId: ORG_Y, stripeInvoiceId: `in_it6127_y_${ORG_Y.slice(0, 8)}`, stripeCustomerId: `cus_it6127_y_${ORG_Y.slice(0, 8)}`, number: "IT-6127-Y", facturaStatus: "issued", pdfKey: "test/IT-6127-Y.pdf", status: "paid", amountTotal: 200, currency: "usd", paidAt: Y_PERIOD.start },
 			]);
 			await db.insert(projects).values({
 				id: USAGE_PROJECT_X,
