@@ -1,6 +1,6 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"$comment": "SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io> SPDX-License-Identifier: AGPL-3.0-only. The front matter of one beta evidence record. docs/beta/README.md defines the predicates B1-B9, which predicates take a record, and the directory each record lives in. It also defines the A3 record: one outside developer's run, which the beta plan's acceptance item A3 reads and which is not a predicate.",
+	"$comment": "SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io> SPDX-License-Identifier: AGPL-3.0-only. The front matter of one beta evidence record. docs/beta/README.md defines the predicates B1-B9, which predicates take a record, and the directory each record lives in. It also defines the A3 record: one outside developer's run, which the beta plan's acceptance item A3 reads and which is not a predicate. B11, B12, B13, B15, B16, B17 and B19 are the PROPOSED exit predicates scripts/programme-rollup.mjs evaluates in its own section (one per line of the final-beta exit checklist); their records live in docs/beta/evidence/b1N/. B10 and B18 take no record: they are read from proof bundles accepted by demos/proofs/check-proof-integrity.sh, never typed. B14 takes none either: it is read from the A3 records, whose minutesToApp says the tester reached a running app.",
 	"title": "Beta evidence record",
 	"description": "The YAML front matter of one evidence record, parsed to JSON. One record is one observation: one predicate, one cloud (or all), one moment, one build, one verdict.",
 	"type": "object",
@@ -12,8 +12,8 @@
 			"const": 1
 		},
 		"predicate": {
-			"description": "The beta predicate this record is evidence for, or A3 for one outside developer's run (acceptance item A3, not a predicate).",
-			"enum": ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "A3"]
+			"description": "The beta predicate this record is evidence for, or A3 for one outside developer's run (acceptance item A3, not a predicate). B10, B14 and B18 are absent on purpose: they are derived (from golden proof bundles and from A3 records), and a record cannot make them true.",
+			"enum": ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "B11", "B12", "B13", "B15", "B16", "B17", "B19", "A3"]
 		},
 		"cloud": {
 			"description": "The cloud observed, or `all` for a predicate that is not per cloud. The five slugs are B1's offered set and must change with it.",
@@ -69,11 +69,11 @@
 			"enum": ["cli", "agent"]
 		},
 		"substrate": {
-			"description": "B3 agent path: whether the run reached a real cloud or the stub runner.",
+			"description": "B3 agent path and B11: whether the run reached a real cloud or the stub runner.",
 			"enum": ["real", "stub"]
 		},
 		"approvedBy": {
-			"description": "B3 agent path: who decided each apply and destroy approval. `maintainer` or `cohort`: that person clicked it. `operator-on-instruction`: the operating Claude session clicked it in the maintainer's own signed-in console, on the maintainer's explicit instruction in chat. Counted for B3 by maintainer ruling (2026-12-12), and named so the record never says a person decided when none did. The agent driving the MCP path still cannot approve through MCP: no tool approves.",
+			"description": "B3 agent path and B11: who decided each apply and destroy approval. A B11 pass needs `maintainer` or `cohort`: a person's own click. `maintainer` or `cohort`: that person clicked it. `operator-on-instruction`: the operating Claude session clicked it in the maintainer's own signed-in console, on the maintainer's explicit instruction in chat. Counted for B3 by maintainer ruling (2026-12-12), and named so the record never says a person decided when none did. The agent driving the MCP path still cannot approve through MCP: no tool approves.",
 			"enum": ["maintainer", "cohort", "operator-on-instruction"]
 		},
 		"events": {
@@ -117,6 +117,11 @@
 			"type": "integer",
 			"minimum": 0
 		},
+		"minutesToApp": {
+			"description": "A3 (read by B14): whole minutes from the organisation's creation to the golden app answering on its HTTPS hostname. Absent when the run stopped before a running app.",
+			"type": "integer",
+			"minimum": 0
+		},
 		"minutesToRunning": {
 			"description": "A3: whole minutes from the organisation's creation to a running cluster. Absent when the run stopped before one.",
 			"type": "integer",
@@ -135,12 +140,12 @@
 		},
 		{
 			"$comment": "Per-cloud predicates name one cloud.",
-			"if": { "properties": { "predicate": { "enum": ["B2", "B3", "B4", "A3"] } }, "required": ["predicate"] },
+			"if": { "properties": { "predicate": { "enum": ["B2", "B3", "B4", "B11", "B12", "A3"] } }, "required": ["predicate"] },
 			"then": { "properties": { "cloud": { "enum": ["aws", "gcp", "azure", "hetzner", "alibaba"] } } }
 		},
 		{
 			"$comment": "Predicates that are not per cloud use all.",
-			"if": { "properties": { "predicate": { "enum": ["B1", "B5", "B6", "B7", "B8"] } }, "required": ["predicate"] },
+			"if": { "properties": { "predicate": { "enum": ["B1", "B5", "B6", "B7", "B8", "B13", "B15", "B16", "B17", "B19"] } }, "required": ["predicate"] },
 			"then": { "properties": { "cloud": { "const": "all" } } }
 		},
 		{
@@ -192,14 +197,33 @@
 			}
 		},
 		{
-			"$comment": "substrate and approvedBy belong to the B3 agent path only.",
+			"$comment": "substrate and approvedBy belong to the B3 agent path and to B11 only.",
 			"if": {
 				"anyOf": [{ "required": ["substrate"] }, { "required": ["approvedBy"] }]
 			},
 			"then": {
-				"properties": { "predicate": { "const": "B3" }, "path": { "const": "agent" } },
-				"required": ["predicate", "path"]
+				"anyOf": [
+					{
+						"properties": { "predicate": { "const": "B3" }, "path": { "const": "agent" } },
+						"required": ["predicate", "path"]
+					},
+					{ "properties": { "predicate": { "const": "B11" } }, "required": ["predicate"] }
+				]
 			}
+		},
+		{
+			"$comment": "B11 (R-GOLDEN-AGENT, exit line E3) states its substrate and who approved; a pass is a real cloud, approved by a person's own click.",
+			"if": { "properties": { "predicate": { "const": "B11" } }, "required": ["predicate"] },
+			"then": {
+				"required": ["substrate", "approvedBy"],
+				"if": { "properties": { "verdict": { "const": "pass" } }, "required": ["verdict"] },
+				"then": { "properties": { "substrate": { "const": "real" }, "approvedBy": { "enum": ["maintainer", "cohort"] } } }
+			}
+		},
+		{
+			"$comment": "B15 (R-COLD-AGENT, exit line E16) names which agent ran: the cold agent with MCP and the CLI, or the shell-only agent.",
+			"if": { "properties": { "predicate": { "const": "B15" } }, "required": ["predicate"] },
+			"then": { "required": ["aspect"], "properties": { "aspect": { "enum": ["cold-agent", "shell-only"] } } }
 		},
 		{
 			"$comment": "B5 lists its events; a pass needs all five.",
@@ -288,6 +312,7 @@
 							{ "required": ["connected"] },
 							{ "required": ["unaided"] },
 							{ "required": ["minutesToFirstPlan"] },
+							{ "required": ["minutesToApp"] },
 							{ "required": ["minutesToRunning"] },
 							{ "required": ["consentGiven"] }
 						]
