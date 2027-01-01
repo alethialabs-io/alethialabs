@@ -255,8 +255,8 @@ describe("saveOrgGeneral — better-auth's refusals in the contract's kinds", ()
 			ok: false,
 			error: {
 				kind: "validation",
-				message: "That slug is taken — try another.",
-				fields: { slug: ["That slug is taken — try another."] },
+				message: "That URL is taken. Try another.",
+				fields: { slug: ["That URL is taken. Try another."] },
 			},
 		});
 	});
@@ -267,8 +267,8 @@ describe("saveOrgGeneral — better-auth's refusals in the contract's kinds", ()
 			ok: false,
 			error: {
 				kind: "validation",
-				message: "That slug is taken — try another.",
-				fields: { slug: ["That slug is taken — try another."] },
+				message: "That URL is taken. Try another.",
+				fields: { slug: ["That URL is taken. Try another."] },
 			},
 		});
 	});

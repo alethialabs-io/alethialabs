@@ -178,7 +178,9 @@ export function OrgLogoUpload({ name, logo, onChange, size = 56 }: OrgLogoUpload
 	return (
 		<div className="space-y-2">
 			<div className="flex items-center gap-4">
-				<OrgAvatar name={name} logo={logo} size={size} />
+				{/* Round, as the org switcher and the top bar crop it: the preview shows the logo the way
+				    people will see it everywhere else (page look 2026-12-31). */}
+				<OrgAvatar name={name} logo={logo} size={size} className="rounded-full" />
 				<input
 					ref={inputRef}
 					type="file"
