@@ -416,7 +416,16 @@ describeIfDb("backup and restore tables and row security (GP-D7-07, GP-D7-08)", 
 		).toMatch(/restore_drills_succeeded/);
 		expect(await refusalText(() => seedDrill(drill(c, passed({ signature_key_id: null }))))).toMatch(/restore_drills_receipt_signed/);
 		expect(await refusalText(() => seedDrill(drill(c, passed({ signature_key_id: "not-a-key-id" }))))).toMatch(/restore_drills_signature_key_id/);
-		expect(await refusalText(() => seedDrill(drill(c, passed({ signature_algorithm: "rsa" }))))).toMatch(/restore_drills_signature_algorithm/);
+		// An algorithm outside the list is a type error in TypeScript, so it is written in SQL.
+		const other = await seedProject(ORG_A);
+		const open = await seedDrill(drill(other));
+		expect(
+			await refusalText(() =>
+				getServiceDb().execute(
+					sql`update restore_drills set receipt_ref = 'evd_x', receipt_digest = ${DIGEST}, signature_key_id = ${KEY_ID}, signature_algorithm = 'rsa' where id = ${open.id}`,
+				),
+			),
+		).toMatch(/restore_drills_signature_algorithm/);
 		expect(await refusalText(() => seedDrill(drill(c, passed({ checks: [{ check: "select_1", outcome: "fail" }] }))))).toMatch(/restore_drills_succeeded/);
 		expect(await refusalText(() => seedDrill(drill(c, passed({ checks: [] }))))).toMatch(/restore_drills_succeeded/);
 		expect(await refusalText(() => seedDrill(drill(c, passed({ drill_instance_deleted_at: null }))))).toMatch(/restore_drills_succeeded/);
