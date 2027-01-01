@@ -278,7 +278,8 @@ export async function organizationApi(
 }
 
 /**
- * Grants `orgId` the `organizations` entitlement by writing a team/active billing record.
+ * Grants `orgId` the `organizations` entitlement by writing a pro/active billing record, keeping a
+ * live (`active`/`trialing`) status the row already holds.
  *
  * INVITING IS A PAID FEATURE, ENFORCED AT THE ENDPOINT. `app/api/auth/[...all]/route.ts` gates
  * `invite-member` on the `organizations` entitlement, so an org resolving COMMUNITY entitlements
@@ -290,10 +291,19 @@ export async function organizationApi(
  * untouched, and rbac.spec.ts's community-vs-Pro ladder still reads the real refusal there.
  */
 export async function grantOrganizationsEntitlement(orgId: string): Promise<{ plan: string; status: string }> {
+	// A row that already holds a live plan keeps its status: where Stripe IS configured, the team
+	// persona's org is on a real `trialing` subscription, and overwriting it with `active` made the
+	// row contradict Stripe. The billing page reads its state from the row (the same source as the
+	// shell chip and entitlements), so the fixture must not invent a different one.
 	await db()`
 		insert into organization_billing (organization_id, plan, status)
 		values (${orgId}, 'pro', 'active')
-		on conflict (organization_id) do update set plan = 'pro', status = 'active'`;
+		on conflict (organization_id) do update set
+			plan = 'pro',
+			status = case
+				when organization_billing.status in ('active', 'trialing') then organization_billing.status
+				else 'active'
+			end`;
 	const rows = await db()<{ plan: string; status: string }[]>`
 		select plan, status from organization_billing where organization_id = ${orgId}`;
 	const row = rows[0];

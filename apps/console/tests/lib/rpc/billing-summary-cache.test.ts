@@ -37,11 +37,17 @@ vi.mock("@/lib/billing/pricing", () => ({
 	getAllAiPrices: vi.fn(),
 	getPlanPrice: async () => ({ currency: "usd", amounts: {} }),
 }));
-vi.mock("@/lib/db", () => ({
-	getServiceDb: () => ({
-		select: () => ({ from: () => ({ where: async () => [{ n: 3 }] }) }),
-	}),
-}));
+// The member count answers `{ n }`; the viewer's own membership (`readCanRedeem`, `.limit(1)`) and the
+// seat holders (`readSeatHolders`, joined to the user) answer no rows — this file is about the cache.
+vi.mock("@/lib/db", () => {
+	/** A `where` that is awaitable as the count and also takes `.limit()`. */
+	const where = () => Object.assign(Promise.resolve([{ n: 3 }]), { limit: async () => [] });
+	return {
+		getServiceDb: () => ({
+			select: () => ({ from: () => ({ where, innerJoin: () => ({ where: async () => [] }) }) }),
+		}),
+	};
+});
 
 import { forgetSubscription, SUBSCRIPTION_CACHE_TTL_MS } from "@/lib/billing/subscription-cache";
 import { getBillingSummary } from "@/lib/rpc/procedures/billing";

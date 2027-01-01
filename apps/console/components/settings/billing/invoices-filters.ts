@@ -39,10 +39,22 @@ export const DEFAULT_INVOICE_FILTERS: InvoiceFilters = {
 };
 
 /**
- * The Billing page's Invoices section: the first page of five, no filter — a preview with a link
- * to the full list, not a list of its own. Shared with the route's prefetch.
+ * The Billing page's Invoices section: the first page of three, no filter — a preview with a link
+ * to the full list, not a list of its own (org-settings design 2026-12-31, billing Δ7). Shared with
+ * the route's prefetch.
  */
-export const RECENT_INVOICES_INPUT: InvoiceListParams = { limit: 5 };
+export const RECENT_INVOICES_INPUT: InvoiceListParams = { limit: 3 };
+
+/** The Invoices page's two tabs (billing Δ7), by their value in the address (`?tab=`). */
+export type InvoicesTab = "invoices" | "payments";
+
+/**
+ * The tab an address's `tab` parameter names: Payments only when it says so. Here, not in the tabs
+ * component, because the RSC page reads it too to prefetch the tab's first page.
+ */
+export function invoicesTabOf(value: string | string[] | null | undefined): InvoicesTab {
+	return value === "payments" ? "payments" : "invoices";
+}
 
 /**
  * The status facet's option values, in display order (grayscale — no domain color). Mirrors

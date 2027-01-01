@@ -1179,7 +1179,12 @@ controls:
     surface: apps/console/components/settings/billing/payment-methods-card.tsx
     # `removeCard` is `detachPaymentMethod` through the mutation contract (#6127).
     mutation: removeCard
-    control: { role: button, name: "Remove card" }
+    # Since the org-settings design of 2026-12-31 the row's actions are a ⋯ menu: the trigger is named
+    # "Card actions: <brand> •••• <last4>" (not "Actions for …", which would also match the guest-pass
+    # rows' menus), and "Remove card" is its last item. The dialog's confirm button carries the same
+    # words, which is why the control is the MENUITEM.
+    reach: [{ menu: "Card actions" }]
+    control: { role: menuitem, name: "Remove card" }
     confirm: alert-dialog
     rung: confirm
     confirm_action: "Remove card"
@@ -1216,8 +1221,11 @@ controls:
     mutation: revokeGuestPassCode
     # NOT `"Cancel"`: the matcher is a word-bounded substring, so that name also resolved to the
     # subscription's "Cancel plan" on this page, and the spec opened the plan's dialog and asked it
-    # for "Cancel pass" (#8076). The row's button is labelled "Cancel pass <n>" for exactly this.
-    control: { role: button, name: "Cancel pass <n>" }
+    # for "Cancel pass" (#8076). Since the org-settings design of 2026-12-31 (billing Δ10) it is the
+    # row menu's item: the row's ⋯ trigger is named "Actions for the pass given <date>", and the
+    # menu item "Cancel pass" is the only one in that menu.
+    reach: [{ menu: "Actions for the pass given" }]
+    control: { role: menuitem, name: "Cancel pass" }
     confirm: alert-dialog
     rung: confirm
     confirm_action: "Cancel pass"

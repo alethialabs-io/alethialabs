@@ -29,6 +29,7 @@ export function RadioCardGroup({
 	options,
 	columns = 1,
 	ariaLabel,
+	disabled = false,
 }: {
 	value: string;
 	onChange: (value: string) => void;
@@ -36,6 +37,8 @@ export function RadioCardGroup({
 	/** 1 = stacked (default), 2 = two-up when the CONTAINER is at least 28rem wide. */
 	columns?: 1 | 2;
 	ariaLabel?: string;
+	/** Every card is locked while a request is in flight (Start Pro on Billing). */
+	disabled?: boolean;
 }) {
 	const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -50,7 +53,7 @@ export function RadioCardGroup({
 		// The next card that can be chosen, wrapping; none other than this one leaves focus where it is.
 		for (let step = 1; step < options.length; step++) {
 			const next = (index + delta * step + options.length * step) % options.length;
-			if (options[next].unavailable) continue;
+			if (disabled || options[next].unavailable) continue;
 			onChange(options[next].value);
 			refs.current[next]?.focus();
 			return;
@@ -81,6 +84,7 @@ export function RadioCardGroup({
 							role="radio"
 							aria-checked={selected}
 							aria-disabled={unavailable || undefined}
+							disabled={disabled}
 							tabIndex={selected || (!value && i === 0) ? 0 : -1}
 							onClick={() => {
 								if (!unavailable) onChange(opt.value);

@@ -53,7 +53,7 @@ import {
 	type SectionDef,
 } from "./config-schema";
 import { provenanceNote, regionCodes, withSelected } from "./capability-options";
-import { RadioCardGroup } from "./radio-card-group";
+import { RadioCardGroup } from "@/components/forms/radio-card-group";
 import { ConnectorSelect } from "./connector-select";
 
 type Config = Record<string, unknown>;

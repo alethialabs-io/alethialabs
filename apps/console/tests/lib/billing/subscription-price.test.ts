@@ -11,6 +11,7 @@ import {
 	listedAmountIn,
 	type PaddlePlanTransactionView,
 	paddleSubscriptionUnitAmount,
+	saleSeatQuote,
 	type StripeSubscriptionPriceView,
 	stripeSubscriptionUnitAmount,
 	taxExcludedNote,
@@ -113,3 +114,29 @@ describe("taxExcludedNote", () => {
 		expect(taxExcludedNote("usd")).toBe("excl. tax");
 	});
 });
+
+describe("saleSeatQuote: what a purchase would charge per seat, in the charge's currency", () => {
+	const usdOnly = {
+		// `getPlanPrice` on a USD-only Price: the euro figure is the catalogue's, and there is no quote.
+		amounts: { usd: money(2000, "usd"), eur: money(1800, "eur") },
+		priceQuote: null,
+	};
+
+	it("quotes nothing in euros when Stripe sells and its Price bills only dollars", () => {
+		expect(saleSeatQuote(usdOnly, "pro", "eur", true)).toBeNull();
+	});
+
+	it("quotes Stripe's figure and its quote when the Price bills the currency", () => {
+		const live = { amounts: { usd: money(2000, "usd"), eur: money(1900, "eur") }, priceQuote: "q1" };
+		expect(saleSeatQuote(live, "pro", "eur", true)).toEqual({ amount: money(1900, "eur"), priceQuote: "q1" });
+	});
+
+	it("quotes the catalogue, with no quote, only where Stripe does not sell", () => {
+		expect(saleSeatQuote(usdOnly, "pro", "eur", false)).toEqual({ amount: money(1800, "eur"), priceQuote: null });
+	});
+
+	it("quotes nothing for a plan with no list price", () => {
+		expect(saleSeatQuote({ amounts: {}, priceQuote: null }, "enterprise", "usd", false)).toBeNull();
+	});
+});
+

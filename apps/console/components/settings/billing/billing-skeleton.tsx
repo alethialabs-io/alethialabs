@@ -5,7 +5,7 @@
 // route's `loading.tsx` AND by the panel while its summary is pending, so the two are one shape.
 // It used to be a generic two-box skeleton, and four or more titled sections replaced it.
 //
-// What it draws is what EVERY hosted org's page starts with: the current-plan card (its AI-tier
+// What it draws is what EVERY hosted org's page starts with: the toolbar row, the current-plan card (its AI-tier
 // row included — the AI card itself lives on the Usage page, #6133), and one section below. What follows (cards, charges, invoices) depends on whether a Stripe
 // customer exists and on the viewer's permission, so it is not promised: content that appears
 // BELOW the drawn shape moves nothing that was already on screen.
@@ -27,6 +27,12 @@ function SectionTitle() {
 export function BillingSkeleton() {
 	return (
 		<div aria-busy="true">
+			{/* The toolbar row (Δ9): the page's description on the left and "Redeem a code" on the right,
+			    so the page does not move down by a row when the summary lands. */}
+			<div className="mb-6 flex items-center justify-between gap-4">
+				<Skeleton className="h-4 w-56" />
+				<Skeleton className="h-8 w-28 rounded-md" />
+			</div>
 			{/* Current plan: name + badges and tagline on the left, the price on the right, then the
 			    AI-tier row, then the sunken footer with the plan action. */}
 			<section className="mb-[18px]">

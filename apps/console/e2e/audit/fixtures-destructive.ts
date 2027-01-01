@@ -898,12 +898,21 @@ export const FIXTURE_SEEDERS: ReadonlyMap<string, FixtureSeeder> = new Map<strin
 			// the confirmation and presses **Cancel**. It never activates the mutation — that is
 			// enforced by `assertNeverPressed`, not promised. So the fixture is seedable, and
 			// leaving `stripe_subscription_id` NULL is what keeps the seeding offline.
-			writes: "`organization_billing` at plan enterprise / status active with a period end and NO stripe_subscription_id",
+			//
+			// Since the org-settings design of 2026-12-31 the page offers Cancel plan only when a provider
+			// subscription backs the plan (`BillingSummary.subscribed`, `hasPlanSubscription`): an
+			// `active` row with no subscription id is an off-provider GRANT, and offering to cancel it
+			// was the defect. So the row now names a subscription id that resolves to nothing. The
+			// summary's Stripe read of it fails (test mode, a read) and falls back to the row, as it does
+			// for a subscription deleted upstream (`getBillingSummary`); the panel then renders Cancel
+			// plan. The mutation is still never pressed, so nothing is ever sent to cancel it.
+			writes: "`organization_billing` at plan enterprise / status active with a period end and a stripe_subscription_id that resolves to nothing",
 			seed: async (scope) => {
 				const sql = db();
 				await sql`
 					update organization_billing
-					   set current_period_end = now() + interval '30 days'
+					   set current_period_end = now() + interval '30 days',
+					       stripe_subscription_id = 'sub_audit_fixture_unresolvable'
 					 where organization_id = ${scope.owner.orgId}`;
 			},
 		},
@@ -1496,9 +1505,9 @@ export async function seedDestructiveFixtures(
  *
  * It is a fixture, not a bypass, on the same argument that one makes: the gate itself stays
  * exercised, because `ownerHobby`'s org is untouched and `rbac.spec.ts` still reads the real
- * refusal there. And `stripe_subscription_id` is deliberately NOT written — `getBillingSummary`
- * calls Stripe only when it is non-null, so leaving it NULL is what keeps the seeding offline while
- * still rendering the billing panel's Cancel control (see the `active-subscription` seeder).
+ * refusal there. And `stripe_subscription_id` is deliberately NOT written here — the grant is an
+ * off-provider one, which is what it models. Only the `active-subscription` seeder adds an id, and
+ * only for the entry that needs the Cancel control (see its comment).
  */
 async function grantEntitlements(orgId: string): Promise<void> {
 	const sql = db();

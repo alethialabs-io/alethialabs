@@ -14,9 +14,12 @@
 // `[]` and rendered as "No saved cards", which told a paying customer they had none.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Plus } from "lucide-react";
+import { CreditCard, MoreHorizontal, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { formatDate } from "@repo/format";
+import { EmptyState } from "@repo/ui/empty";
+import { dateLocaleFor } from "@/i18n/locales";
 import {
 	makeDefaultCard,
 	recordCardSaved,
@@ -38,6 +41,13 @@ import {
 	SettingsSection,
 } from "@/components/settings/settings-ui";
 import { Badge } from "@repo/ui/badge";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@repo/ui/dropdown-menu";
 import { Button } from "@repo/ui/button";
 import { Notice } from "@repo/ui/notice";
 import { notify } from "@repo/ui/notify";
@@ -49,7 +59,6 @@ import {
 	DialogTitle,
 } from "@repo/ui/dialog";
 import { Skeleton } from "@repo/ui/skeleton";
-import { cn } from "@repo/ui/utils";
 
 // `formatBrand` and `formatExpiry` deliberately stay local rather than moving to
 // @repo/format: neither renders a QUANTITY. A card brand is a label to title-case, and a
@@ -98,38 +107,47 @@ function backupIds(cards: PaymentMethodInfo[]): string[] {
 	return cards.filter((c) => c.backupRank !== null).map((c) => c.id);
 }
 
-/** A compact, always-visible inline row action (replaces the old ⋯ dropdown). */
-function RowAction({
-	onClick,
-	disabled,
-	destructive,
-	children,
-}: {
-	onClick: () => void;
-	disabled?: boolean;
-	destructive?: boolean;
-	children: React.ReactNode;
-}) {
+/** The short mark a card brand is drawn with in its tile (the mockup's VISA / MC). */
+const BRAND_MARK: Record<string, string> = {
+	visa: "VISA",
+	mastercard: "MC",
+	amex: "AMEX",
+	discover: "DISC",
+	diners: "DC",
+	jcb: "JCB",
+	unionpay: "UP",
+};
+
+/** The card's brand in a small outlined tile, so a list of cards scans by brand. */
+function BrandTile({ brand }: { brand: string }) {
+	const mark = BRAND_MARK[brand] ?? (brand ? brand.slice(0, 4).toUpperCase() : "CARD");
 	return (
-		<button
-			type="button"
-			onClick={onClick}
-			disabled={disabled}
-			className={cn(
-				"rounded-sm px-2 py-1 text-ui-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40",
-				destructive
-					? "text-destructive hover:bg-destructive/10"
-					: "text-text-secondary hover:bg-surface-sunken hover:text-text-primary",
-			)}
+		<span
+			aria-hidden
+			className="flex h-7 w-10 shrink-0 items-center justify-center rounded-sm border border-border font-mono text-ui-3xs text-text-secondary"
 		>
-			{children}
-		</button>
+			{mark}
+		</span>
 	);
 }
 
-/** The Payment methods section: the saved cards, their row actions, and the add-card dialog. */
-export function PaymentMethodsCard() {
+/**
+ * A backup card's label (org-settings design 2026-12-31, billing Δ11): the rank only when there is
+ * more than one backup — "Backup 1" implies a "Backup 2", so a single backup reads "Backup".
+ * `rank` is zero-based, as `backupRank` is.
+ */
+export function backupLabelArgs(rank: number, backupCount: number): { key: "backup"; rank: number } | { key: "backupSingle" } {
+	return backupCount > 1 ? { key: "backup", rank: rank + 1 } : { key: "backupSingle" };
+}
+
+/**
+ * The Payment methods section: the saved cards, their row actions, and the add-card dialog.
+ * `trialEndsAt` is the trial's end while the subscription is trialing: an org with no card then
+ * reads "No card yet" and the date it needs one by (Δ5), instead of the plain empty line.
+ */
+export function PaymentMethodsCard({ trialEndsAt = null }: { trialEndsAt?: string | null } = {}) {
 	const t = useTranslations("billingSettings.paymentMethods");
+	const dateLocale = dateLocaleFor(useLocale());
 	const queryClient = useQueryClient();
 	const read = useQuery(orpc.billing.paymentMethods.queryOptions({ retry: retryUnlessRefused }));
 	// A streamed read is shown only past hydration, and a streamed server error is asked once more
@@ -311,6 +329,16 @@ export function PaymentMethodsCard() {
 							<Skeleton className="h-10 w-full" />
 							<Skeleton className="h-10 w-full" />
 						</div>
+					) : cards.length === 0 && trialEndsAt !== null ? (
+						<EmptyState
+							icon={<CreditCard />}
+							title={t("trialEmptyTitle")}
+							// In UTC, the zone the trial's end is kept in: the same day on the server and in
+							// every browser, with no hydration placeholder.
+							description={t("trialEmptyBody", { date: formatDate(trialEndsAt, "date", "UTC", dateLocale) })}
+							// No second Add button: the section's own "Add payment method" is the one way in,
+							// so the page never carries two controls with one name.
+						/>
 					) : cards.length === 0 ? (
 						<p className="px-[22px] py-6 text-ui-sm text-text-tertiary">
 							{t("empty")}
@@ -319,87 +347,69 @@ export function PaymentMethodsCard() {
 						cards.map((card) => {
 							const rank = card.backupRank;
 							const isBackup = rank !== null;
+							const backupLabel = rank === null ? null : backupLabelArgs(rank, backupCount);
+							const brand = formatBrand(card.brand, t("card"));
 							return (
 								<div
 									key={card.id}
-									className={cn(
-										"flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-[22px] py-[14px] last:border-b-0",
-										// The default card is visually distinct (subtle tint).
-										card.isDefault && "bg-surface-sunken",
-									)}
+									data-testid="payment-method-row"
+									className="flex items-center gap-3 border-b border-border px-[18px] py-3 last:border-b-0"
 								>
-									<div className="flex min-w-0 items-center gap-3">
+									<BrandTile brand={card.brand} />
+									<div className="flex min-w-0 flex-1 flex-col">
 										<span className="text-ui-md font-medium text-text-primary">
-											{formatBrand(card.brand, t("card"))}
-										</span>
-										<span className="font-mono text-ui-sm text-text-secondary">
-											•••• {card.last4}
+											{brand} <span className="font-mono">•••• {card.last4}</span>
 										</span>
 										<span className="font-mono text-ui-xs text-text-tertiary">
 											{t("expires", { date: formatExpiry(card.expMonth, card.expYear) })}
 										</span>
-										{card.isDefault && (
-											<Badge className="px-2 py-[2px] font-mono text-ui-3xs uppercase tracking-[0.1em]">
-												{t("default")}
-											</Badge>
-										)}
-										{isBackup && (
-											<Badge
-												variant="outline"
-												className="border-border-strong px-2 py-[2px] font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary"
-											>
-												{t("backup", { rank: rank + 1 })}
-											</Badge>
-										)}
 									</div>
-									<div className="flex shrink-0 items-center gap-0.5">
-										{isBackup && backupCount > 1 && (
-											<>
+									{/* Every card says what it is to dunning: the default, a backup (ranked once there
+									    are two), or saved and never charged on its own. */}
+									<Badge variant="outline" className="shrink-0 text-ui-2xs font-normal text-text-secondary">
+										{card.isDefault
+											? t("default")
+											: backupLabel
+												? backupLabel.key === "backup"
+													? t("backup", { rank: backupLabel.rank })
+													: t("backupSingle")
+												: t("savedChip")}
+									</Badge>
+									<DropdownMenu>
+										<DropdownMenuTrigger
+											render={
 												<Button
 													variant="ghost"
-													size="icon"
-													className="size-7"
-													aria-label={t("moveUp")}
-													disabled={rank === 0 || busy}
-													onClick={() => moveBackup(card, -1)}
+													size="icon-sm"
+													aria-label={t("rowMenu", { brand, last4: card.last4 })}
+													disabled={busy}
 												>
-													<ChevronUp size={14} />
+													<MoreHorizontal aria-hidden />
 												</Button>
-												<Button
-													variant="ghost"
-													size="icon"
-													className="size-7"
-													aria-label={t("moveDown")}
-													disabled={rank === backupCount - 1 || busy}
-													onClick={() => moveBackup(card, 1)}
-												>
-													<ChevronDown size={14} />
-												</Button>
-											</>
-										)}
-										{!card.isDefault && (
-											<RowAction disabled={busy} onClick={() => makeDefault(card)}>
-												{t("setDefault")}
-											</RowAction>
-										)}
-										{!card.isDefault &&
-											(isBackup ? (
-												<RowAction disabled={busy} onClick={() => removeBackup(card)}>
-													{t("removeBackup")}
-												</RowAction>
-											) : (
-												<RowAction disabled={busy} onClick={() => makeBackup(card)}>
-													{t("makeBackup")}
-												</RowAction>
-											))}
-										<RowAction
-											destructive
-											disabled={busy}
-											onClick={() => setConfirmRemove(card)}
-										>
-											{t("remove")}
-										</RowAction>
-									</div>
+											}
+										/>
+										<DropdownMenuContent align="end" className="min-w-44">
+											{!card.isDefault ? (
+												<DropdownMenuItem onSelect={() => makeDefault(card)}>{t("setDefault")}</DropdownMenuItem>
+											) : null}
+											{!card.isDefault && !isBackup ? (
+												<DropdownMenuItem onSelect={() => makeBackup(card)}>{t("makeBackup")}</DropdownMenuItem>
+											) : null}
+											{isBackup && backupCount > 1 && rank > 0 ? (
+												<DropdownMenuItem onSelect={() => moveBackup(card, -1)}>{t("moveUp")}</DropdownMenuItem>
+											) : null}
+											{isBackup && backupCount > 1 && rank < backupCount - 1 ? (
+												<DropdownMenuItem onSelect={() => moveBackup(card, 1)}>{t("moveDown")}</DropdownMenuItem>
+											) : null}
+											{isBackup ? (
+												<DropdownMenuItem onSelect={() => removeBackup(card)}>{t("removeBackup")}</DropdownMenuItem>
+											) : null}
+											<DropdownMenuSeparator />
+											<DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(card)}>
+												{t("removeCard")}
+											</DropdownMenuItem>
+										</DropdownMenuContent>
+									</DropdownMenu>
 								</div>
 							);
 						})
@@ -416,7 +426,8 @@ export function PaymentMethodsCard() {
 					setAddOpen(next);
 				}}
 			>
-				<DialogContent>
+				{/* Δ5: wide enough for Stripe's own Payment Element; the form inside is Stripe's, never ours. */}
+				<DialogContent className="sm:max-w-[680px]">
 					<DialogHeader>
 						<DialogTitle>{t("dialogTitle")}</DialogTitle>
 						<DialogDescription>{t("dialogDescription")}</DialogDescription>
