@@ -680,11 +680,11 @@ func renderKeylessHelmRefreshers(vc *types.ProjectConfig, irsaRoleArn, runnerIma
 // RenderExternalSecret reports it unsatisfiable); a first-class target uses the platform template
 // key. This branches identically to resolveBindings' credential gate, so the secretKeyRef the
 // workload reads and the ExternalSecret this lane writes stay in lock-step.
-func credentialRemoteOutputKey(t types.ServiceBindingTarget) string {
+func credentialRemoteOutputKey(provider string, t types.ServiceBindingTarget) string {
 	if t.Address != "" {
 		return manifests.ByoCredentialOutputKey(t)
 	}
-	return manifests.CredentialSecretOutputKey(string(t.Kind))
+	return manifests.CredentialSecretOutputKey(provider, string(t.Kind))
 }
 
 // secretStoreRefs maps each project secret NAME → the ESO store it is read through (its name + the
@@ -846,8 +846,11 @@ func writeBindingExternalSecrets(dir string, vc *types.ProjectConfig, outputs ma
 				Namespace:   appNamespace,
 				Target:      b.Target,
 				Provider:    string(vc.Provider),
-				RemoteKey:   outputs[credentialRemoteOutputKey(b.Target)],
+				RemoteKey:   outputs[credentialRemoteOutputKey(string(vc.Provider), b.Target)],
 				Facets:      facets,
+				// Composed from the same table resolveBindings reads, so the connection_string key
+				// exists exactly when the workload references it (#10683).
+				ConnectionTemplate: manifests.ConnectionStringTemplate(string(vc.Provider), b.Target, outputs, vc.Databases),
 			})
 			if renderErr != nil {
 				return skips, count, fmt.Errorf("render ExternalSecret for %s→%s/%s: %w", s.Name, b.Target.Kind, b.Target.Name, renderErr)
