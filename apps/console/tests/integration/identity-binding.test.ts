@@ -39,6 +39,8 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 	// Real: `userIdIsTheCaller`, the pure credential mapping the routes read.
 	...(await importOriginal<typeof import("@/lib/authz/guard")>()),
 	authorize: vi.fn(),
+	// #10688: the job actions authorize deferred (no row on allow); it answers what `authorize` answers.
+	authorizeDeferred: vi.fn(async (...a: Parameters<typeof import("@/lib/authz/guard")["authorize"]>) => (await import("@/lib/authz/guard")).authorize(...a)),
 	currentActor: vi.fn(),
 	authorizeCli: vi.fn(),
 	ensureCliOrgAccess: vi.fn(),

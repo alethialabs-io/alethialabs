@@ -40,6 +40,8 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 		.userIdIsTheCaller,
 	// DESTROY_RUNNER runs the console's `destroyRunner` action, which authorizes first (#5481).
 	authorize: vi.fn(),
+	// #10688: the job actions authorize deferred (no row on allow); it answers what `authorize` answers.
+	authorizeDeferred: vi.fn(async (...a: Parameters<typeof import("@/lib/authz/guard")["authorize"]>) => (await import("@/lib/authz/guard")).authorize(...a)),
 	authorizeCli: vi.fn(),
 	ensureCliOrgAccess: vi.fn(),
 }));
