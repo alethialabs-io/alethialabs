@@ -45,8 +45,11 @@ import { sentence } from "@/i18n/sentences";
 // answered ANY org's name, description and billing address to anyone who could name the id
 // (#5219). Its callers — the `settings.org` read procedure and the CLI route — resolve the org first.
 
-/** The sentence for a slug another organization holds — the create-a-team sheet's too. */
-const SLUG_TAKEN = "That slug is taken — try another.";
+/**
+ * The sentence for an organization URL another organization holds (settings General Δ4: "slug" is an
+ * engineer's word). The create-a-team sheet keeps its own (`components/org/pending-paid-setup.ts`).
+ */
+const SLUG_TAKEN = sentence("orgUrlTaken");
 
 /** better-auth's own code for a slug another organization holds (`/organization/update`). */
 const BETTER_AUTH_SLUG_TAKEN = "ORGANIZATION_SLUG_ALREADY_TAKEN";

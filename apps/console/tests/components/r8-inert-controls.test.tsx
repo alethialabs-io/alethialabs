@@ -133,12 +133,15 @@ describe("RepositorySelector — Link buttons", () => {
 });
 
 describe("OrgGeneral — Transfer", () => {
-	it("is disabled and says ownership transfer is coming soon", async () => {
+	it("is disabled, and its row says in visible text that transfer is not available yet", async () => {
 		renderOrgGeneral();
 		const transfer = await screen.findByRole("button", { name: "Transfer" });
+		const why = "Making another member the owner is not available yet.";
 		expect(transfer).toBeDisabled();
-		expect(transfer).toHaveAccessibleDescription("Ownership transfer is coming soon");
-		expect(transfer.closest('[data-slot="disabled-reason"]')).toHaveAttribute("tabindex", "0");
+		expect(transfer).toHaveAccessibleDescription(why);
+		// The reason is the row's own sentence, never only a tooltip on a button that takes no focus.
+		expect(screen.getByText(why)).toBeVisible();
+		expect(transfer.closest('[data-slot="disabled-reason"]')).toBeNull();
 	});
 });
 
