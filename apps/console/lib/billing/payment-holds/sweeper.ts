@@ -448,8 +448,9 @@ export async function linkSetupToOrg(input: {
 	}
 
 	// An "ignored" sync beside a row naming X itself is #5549's rank guard keeping a later state (C76),
-	// and X is linked.
-	const synced = await syncSubscriptionToBilling(linked);
+	// and X is linked. The link is the server binding X's customer to the org (its setup record names X and
+	// the customer), so X's customer may replace one the org's row stores (`replaceCustomer`).
+	const synced = await syncSubscriptionToBilling(linked, { replaceCustomer: true });
 	if (synced === "unplaced") {
 		// X is live on a Price the console cannot place, so the sync wrote no plan (and alerted once, naming the
 		// price). Marking the setup linked would record a team that holds nothing of what was paid for, so it

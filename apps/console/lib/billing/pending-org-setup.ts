@@ -1094,7 +1094,8 @@ export async function settleOpenSetup(
 	}
 	let billing = await getOrgBilling(orgId);
 	if (billing?.stripeSubscriptionId !== sub.id) {
-		await syncSubscriptionToBilling(sub);
+		// The link's own sync (`linkSetupToOrg`), finished here: it may bind X's customer to the org.
+		await syncSubscriptionToBilling(sub, { replaceCustomer: true });
 		billing = await getOrgBilling(orgId);
 	}
 	if (billing?.stripeSubscriptionId === sub.id) {

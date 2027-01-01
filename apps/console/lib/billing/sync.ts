@@ -181,6 +181,13 @@ export interface SyncOptions {
 	 * passes it to run R2 and D6b′ (lib/billing/org-plan-row.ts).
 	 */
 	onPlanWrite?: (write: PlanSlotWrite) => void;
+	/**
+	 * Lets the org-plan write replace a DIFFERENT customer stored on the org's row. Only the server's own
+	 * create-a-team bindings pass it (the link, the setup closer finishing one, and the operator's moved
+	 * release; `SubscriptionBillingWrite.replaceCustomer` in lib/billing/queries.ts names them). Without it
+	 * a subscription of another customer is `ignored` (`customerMayApply`).
+	 */
+	replaceCustomer?: boolean;
 }
 
 /**
@@ -202,7 +209,8 @@ export type SyncOutcome = "applied" | "ignored" | "unplaced";
  *
  * The write is CONDITIONAL (#5514, see `writeSubscriptionToBilling`): it is refused when the row
  * names a different live subscription this one does not supersede, when this is an ended
- * subscription the row does not name, or when the event is older than one already applied. A
+ * subscription the row does not name, when the event is older than one already applied, or when the
+ * row stores a different Stripe customer and the caller did not pass `replaceCustomer`. A
  * refused sync has no side effects — no welcome email — because the org is
  * not on this subscription. An applied org-plan write that replaced a live `past_due` subscription
  * or a live off-Stripe grant raises the two-live alert (ADR 0004 D6b, `reportReplacedLivePlan`).
@@ -257,8 +265,7 @@ export async function syncSubscriptionToBilling(
 		organizationId: orgId,
 		plan: live && plan ? plan : "community",
 		status,
-		stripeCustomerId:
-			typeof sub.customer === "string" ? sub.customer : sub.customer.id,
+		stripeCustomerId: customerOf(sub),
 		stripeSubscriptionId: sub.id,
 		seats: item?.quantity ?? null,
 		currentPeriodEnd:
@@ -266,6 +273,7 @@ export async function syncSubscriptionToBilling(
 				? new Date(item.current_period_end * 1000)
 				: null,
 		eventAt,
+		...(opts.replaceCustomer ? { replaceCustomer: true } : {}),
 	});
 	opts.onPlanWrite?.(write);
 	if (!write.applied) {
@@ -329,6 +337,11 @@ export function unplacedAlertKey(subscriptionId: string, priceId: string): strin
 	return `unplaced-price:${subscriptionId}:${priceId}`;
 }
 
+/** The id of the Stripe customer a subscription belongs to. */
+function customerOf(sub: Stripe.Subscription): string {
+	return typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+}
+
 /**
  * Says, loudly, that an event did not reach the row. Not an error — a second subscription's events
  * are expected to be refused — but a reader looking at a row that disagrees with Stripe needs to
@@ -337,8 +350,8 @@ export function unplacedAlertKey(subscriptionId: string, priceId: string): strin
 function warnNotApplied(orgId: string, subId: string, status: BillingStatus): void {
 	console.warn(
 		`[stripe] subscription ${subId} (${status}) not applied to org ${orgId}: the billing row ` +
-			"names a different live subscription it does not supersede, or this event is older than " +
-			"one already applied",
+			"names a different live subscription it does not supersede, this event is older than " +
+			"one already applied, or the row stores a different Stripe customer",
 	);
 }
 
@@ -369,6 +382,7 @@ async function syncAiSubscriptionToBilling(
 		aiTier: tier ? effectiveAiTier(tier, status) : "ai_free",
 		aiSubscriptionStatus: status,
 		aiStripeSubscriptionId: sub.id,
+		stripeCustomerId: customerOf(sub),
 		eventAt,
 	});
 	if (!applied) {

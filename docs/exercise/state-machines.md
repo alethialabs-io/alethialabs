@@ -514,12 +514,12 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/lib/billing/queries.ts › upsertOrgBilling` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
 | `apps/console/lib/billing/queries.ts › upsertOrgBilling #2` | `organization_billing.status` | insert | dynamic: `input.status` | — | — |
 | `apps/console/lib/billing/queries.ts › upsertOrgBilling #3` | `organization_billing.status` | upsert | dynamic: `values.status` | unguarded | — |
-| `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling` | `organization_billing.status` | update | dynamic: `input.status` | unguarded | `and( eq(organizationBilling.organizationId, input.organizationId), sameSubscriptionMayApply(PLAN_SLOT, incoming), ),` |
+| `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling` | `organization_billing.status` | update | dynamic: `input.status` | unguarded | `and( eq(organizationBilling.organizationId, input.organizationId), sameSubscriptionMayApply(PLAN_SLOT, incoming), customerMayApply(input.stripeCustomerId, input.replaceCustomer), …` |
 | `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling #2` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
 | `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling #3` | `organization_billing.status` | insert | dynamic: `input.status` | — | — |
 | `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling #4` | `organization_billing.ai_subscription_status` | insert | `none` | — | — |
 | `apps/console/lib/billing/queries.ts › writeSubscriptionToBilling #5` | `organization_billing.status` | insert | dynamic: `input.status` | — | — |
-| `apps/console/lib/billing/queries.ts › applyAiSubscriptionToBilling` | `organization_billing.ai_subscription_status` | update | dynamic: `input.aiSubscriptionStatus` | unguarded | `and( eq(organizationBilling.organizationId, input.organizationId), sameSubscriptionMayApply(AI_SLOT, incoming), ),` |
+| `apps/console/lib/billing/queries.ts › applyAiSubscriptionToBilling` | `organization_billing.ai_subscription_status` | update | dynamic: `input.aiSubscriptionStatus` | unguarded | `and( eq(organizationBilling.organizationId, input.organizationId), sameSubscriptionMayApply(AI_SLOT, incoming), customerMayApply(input.stripeCustomerId), ),` |
 | `apps/console/lib/billing/queries.ts › applyAiSubscriptionToBilling #2` | `organization_billing.ai_subscription_status` | insert | dynamic: `input.aiSubscriptionStatus` | — | — |
 | `apps/console/lib/billing/queries.ts › applyAiSubscriptionToBilling #3` | `organization_billing.status` | insert | `none` | — | — |
 | `apps/console/lib/billing/trial/local.ts › grantLocalTrial` | `organization_billing.ai_subscription_status` | insert | dynamic: ``grant` passed in (see via:<fn> sites)` | — | — |

@@ -2405,7 +2405,7 @@ describe("linkSubscriptionToNewOrg", () => {
 		expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
 			metadata: { created_by: "user-1", organization_id: "org-1" },
 		});
-		expect(syncSubscriptionToBilling).toHaveBeenCalledWith(linked);
+		expect(syncSubscriptionToBilling).toHaveBeenCalledWith(linked, { replaceCustomer: true });
 		expect(markPendingOrgSetupLinked).toHaveBeenCalledWith("user-1", "sub_1", "org-1");
 		// #4133: the permission is asked about the org this call NAMED, never about whichever one
 		// the session happens to be on. The sheet runs on the current org's page, so those differ by
@@ -2492,7 +2492,7 @@ describe("linkSubscriptionToNewOrg", () => {
 		expect(stripe.subscriptions.update).toHaveBeenCalledTimes(1);
 		expect(stripe.customers.update).toHaveBeenCalledTimes(1);
 		expect(syncSubscriptionToBilling).toHaveBeenCalledTimes(2);
-		expect(syncSubscriptionToBilling).toHaveBeenLastCalledWith(linked);
+		expect(syncSubscriptionToBilling).toHaveBeenLastCalledWith(linked, { replaceCustomer: true });
 		expect(db.update).toHaveBeenCalledTimes(1);
 	});
 
@@ -4728,7 +4728,7 @@ describe("ADR 0002 S1 (#5714)", () => {
 			db.queue.push([openRow({ linked_at: new Date() })]);
 			await expect(createCheckoutSession("pro")).resolves.toEqual({ url: "https://checkout.test/s" });
 			expect(syncSubscriptionToBilling).toHaveBeenCalledTimes(1);
-			expect(syncSubscriptionToBilling).toHaveBeenCalledWith(linkedX());
+			expect(syncSubscriptionToBilling).toHaveBeenCalledWith(linkedX(), { replaceCustomer: true });
 			expect(db.sets).toEqual([expect.objectContaining({ linked_at: expect.any(Date) })]);
 		});
 
