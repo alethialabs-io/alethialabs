@@ -125,3 +125,7 @@ audit trail; git history is the timeline. Parity board:
 | 2026-12-22 | 9324de3 | hetzner | full | **PASS** | hetzner: ✅ apply(36 added)→node Ready (T2-asserted)→ArgoCD Healthy+Synced (34/34 asserted)→destroyed(1) | `demos/proofs/hetzner/20261222T173711Z` | — |
 | 2026-12-24 | 47a28ea | aws | full | **PASS** | aws: ✅ apply(160 added)→node Ready (T2-asserted)→ArgoCD Healthy+Synced (24/24 asserted)→destroyed(1) | `demos/proofs/aws/20261224T171100Z` | — |
 | 2026-12-25 | c676213 | azure | full | **PASS** | azure: ✅ apply(60 added)→node Ready (T2-asserted)→ArgoCD Healthy+Synced (22/22 asserted)→destroyed(1) | `demos/proofs/azure/20261225T215844Z` | — |
+| 2026-12-28 | 5b2ca5e | aws | floor | **PASS** | aws: ✅ apply(116 added)→node Ready (T2-asserted)→ArgoCD Healthy+Synced (8/8 asserted)→destroyed(1) | `demos/proofs/aws/20261228T120747Z` | — |
+| 2026-12-28 | 5b2ca5e | hetzner | floor | **PASS** | hetzner: ✅ apply(18 added)→node Ready (T2-asserted)→ArgoCD Healthy+Synced (5/5 asserted)→destroyed(1) | `demos/proofs/hetzner/20261228T114340Z` | — |
+| 2026-12-28 | 5b2ca5e | gcp | floor | **PASS** | gcp: ✅ apply(25 added)→node Ready (T2-asserted)→ArgoCD Healthy+Synced (4/4 asserted)→destroyed(1) | `demos/proofs/gcp/20261228T120141Z` | — |
+| 2026-12-28 | 5b2ca5e | azure | floor | **PASS** | azure: ✅ apply(31 added)→node Ready (T2-asserted)→ArgoCD Healthy+Synced (4/4 asserted)→destroyed(1) | `demos/proofs/azure/20261228T121523Z` | — |

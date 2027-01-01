@@ -1,0 +1,14 @@
+{
+  "schema": "alethia.e2e.teardown-verify/1",
+  "provider": "azure",
+  "run_tag": "nightly-52284897504-1",
+  "scope": "run 52284897504-1",
+  "verdict": "CLEAN",
+  "reason": "the cloud was re-listed after the sweep and listed nothing for this run",
+  "exit_code": 0,
+  "unverifiable": [],
+  "unattributable": [],
+  "unverifiable_detail": [],
+  "findings": [],
+  "measured_at": "2026-12-28T12:16:13Z"
+}

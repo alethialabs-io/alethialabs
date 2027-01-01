@@ -1,0 +1,35 @@
+Starting deployment for project: alethia-nl (provider: aws)
+Verification gate: verdict=pass (pass=3 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 6a5adb3bf2c969e1, plan sha256 f0907e51160d…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 116 added, 0 changed, 0 destroyed.
+Evidence receipt signed (key 6a5adb3bf2c969e1, plan sha256 f0907e51160d…)
+Waiting for the cluster to become reachable (timeout 15m 0s)...
+Cluster API server is reachable.
+1/1 nodes Ready.
+ArgoCD installed.
+ArgoCD ready. URL: https://argocd.52284897504-1.e2e.alethialabs.io
+Deployment completed successfully.
+Starting deployment for project: alethia-nl (provider: aws)
+Verification gate: verdict=pass (pass=14 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 6a5adb3bf2c969e1, plan sha256 904d31cf6250…)
+Starting deployment for project: alethia-nl (provider: aws)
+Starting deployment for project: alethia-nl (provider: aws)
+Verification gate: verdict=pass (pass=3 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 6a5adb3bf2c969e1, plan sha256 e34ac0e2c33d…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+Evidence receipt signed (key 6a5adb3bf2c969e1, plan sha256 e34ac0e2c33d…)
+Deployment completed successfully.
+Starting deployment for project: alethia-nl (provider: aws)
+Verification gate: verdict=pass (pass=3 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 6a5adb3bf2c969e1, plan sha256 95a3a8b5bf3b…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+Evidence receipt signed (key 6a5adb3bf2c969e1, plan sha256 95a3a8b5bf3b…)
+Deployment completed successfully.
+   Skipping load-balancer release: the cluster is not reachable (no EKS cluster name in outputs).
+Destroy complete! Resources: 1 destroyed.

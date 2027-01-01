@@ -1,0 +1,11 @@
+{
+  "feature": "acm-certificate",
+  "provider": "aws",
+  "zone_id": "Z09360501NE3C789O2OAY",
+  "domain_name": "52284897504-1.e2e.alethialabs.io",
+  "certificate_arn": "arn:aws:acm:us-east-1:556074788436:certificate/72a05f72-91ee-4c52-b1e7-d23c49c7733e",
+  "zone_not_created": true,
+  "certificate_issued": true,
+  "ingress_gated": true,
+  "verdict": "PASS"
+}
