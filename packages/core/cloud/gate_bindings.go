@@ -23,12 +23,17 @@ import (
 // What it cannot see is left to the render: an output that turns out empty after apply, a BYO-IaC
 // module's outputs, a project secret's store, and a queue (its lane gates it).
 
-// validateBindings refuses a bucket binding — the one binding no cloud can serve yet without a broad
-// credential, and which no existing project can hold. Every other problem is a plan WARNING
+// validateBindings refuses a bucket binding a cloud cannot serve with a per-service identity (every
+// cloud but AWS and Azure), or one it can but whose design is incomplete — a binding no existing
+// project can hold. Every other problem is a plan WARNING
 // (BindingPlanWarnings): those designs deployed before, so refusing them would turn a working
 // project's next plan red.
 func validateBindings(config *types.ProjectConfig, cloud string) error {
-	for _, p := range manifests.BindingProblems(cloud, config.Services, config.Databases, config.Caches) {
+	problems := manifests.BindingProblems(cloud, config.Services, config.Databases, config.Caches)
+	// Where a per-service bucket identity is built (AWS, Azure; #10824), what the per-facet table cannot
+	// see: a bucket the design lacks, and a bucket beside a keyless database on one service.
+	problems = append(problems, manifests.BucketBindingProblems(cloud, config.Services, config.StorageBuckets, config.Databases)...)
+	for _, p := range problems {
 		if !p.Refuse {
 			continue
 		}

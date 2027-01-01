@@ -861,8 +861,10 @@ var DesignContractFields = []DesignContractField{
 // ServiceBindingKindBucket with the same value.
 var DesignContractBindingTargets = []DesignContractBindingTarget{
 	{Kind: ServiceBindingKind("bucket"), Facets: []ServiceBindingFacet{ServiceBindingFacetEndpoint}, Offered: false, Owner: 10683, Unavailable: map[CloudProvider]string{
-		CloudProviderGcp:     "Binding a bucket is built for AWS, Azure and Hetzner, not for GCP yet.",
-		CloudProviderAlibaba: "Binding a bucket is built for AWS, Azure and Hetzner, not for Alibaba Cloud yet.",
+		CloudProviderGcp:     "Binding a bucket is built for AWS and Azure, not for GCP yet.",
+		CloudProviderAlibaba: "Binding a bucket is built for AWS and Azure, not for Alibaba Cloud yet.",
+		// The renderer's sentence (manifests.bucketBindingUnavailable), word for word (#10824).
+		CloudProviderHetzner: "Binding a bucket on Hetzner needs an Object Storage key limited to that bucket. Hetzner can limit a key to one bucket with a bucket policy, but a key can only be created by hand in the Hetzner Console, so Alethia cannot create one per service. Remove the binding to deploy now; Alethia never hands a service the project's own storage key",
 	}},
 }
 
