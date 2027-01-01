@@ -835,6 +835,41 @@ variable "storage_containers" {
   }
 }
 
+variable "bucket_bindings" {
+  type = map(object({
+    namespace       = string
+    service_account = string
+    buckets         = map(string)
+  }))
+  default     = {}
+  nullable    = false
+  description = <<-EOT
+    Services bound to a bucket, keyed by the service's Kubernetes name. Each gets its own managed
+    identity (bucket_identity.tf) federated only to `namespace`/`service_account`, with a data role on
+    the listed containers and no other scope. `buckets` maps a container name from storage_containers
+    to the access level: `read` (Storage Blob Data Reader) or `read-write` (Storage Blob Data
+    Contributor). Empty: nothing is built.
+  EOT
+
+  validation {
+    condition     = alltrue([for svc, _ in var.bucket_bindings : can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", svc))])
+    error_message = "Each bucket_bindings key must be a Kubernetes service name: lower-case letters, digits and hyphens, at most 63 characters."
+  }
+
+  validation {
+    condition = alltrue([
+      for _, b in var.bucket_bindings :
+      can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", b.namespace)) && can(regex("^[a-z0-9]([-.a-z0-9]{0,251}[a-z0-9])?$", b.service_account))
+    ])
+    error_message = "bucket_bindings[*].namespace and service_account must each be one literal Kubernetes name, never a pattern: the federated credential trusts exactly that ServiceAccount."
+  }
+
+  validation {
+    condition     = alltrue([for _, b in var.bucket_bindings : length(b.buckets) > 0 && alltrue([for _, a in b.buckets : contains(["read", "read-write"], a)])])
+    error_message = "Each bucket_bindings entry needs at least one container, and each container's access must be `read` or `read-write`."
+  }
+}
+
 #########################################################################
 ##                   ACR Variables                                     ##
 #########################################################################

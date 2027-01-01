@@ -1084,6 +1084,40 @@ variable "bucket_configuration" {
   description = "Buckets to build. Each has a name suffix (the module adds region code, environment and project), a canned ACL, an optional IAM user with its keys kept in SSM, versioning, the encryption algorithm, an optional access-log bucket, the four public access block switches (all on by default), CORS rules, and privileged principals with their actions."
 }
 
+variable "bucket_bindings" {
+  type = map(object({
+    namespace       = string
+    service_account = string
+    buckets         = map(string)
+  }))
+  default     = {}
+  nullable    = false
+  description = <<-EOT
+    Services bound to a bucket, keyed by the service's Kubernetes name. Each gets its own IAM role
+    (bucket_identity.tf) trusted only by `namespace`/`service_account`, with access to the listed
+    buckets and no other. `buckets` maps a bucket_name_suffix from bucket_configuration to the access
+    level: `read` (get objects) or `read-write` (get, put and delete objects). Empty: nothing is built.
+  EOT
+
+  validation {
+    condition     = alltrue([for svc, _ in var.bucket_bindings : can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", svc))])
+    error_message = "Each bucket_bindings key must be a Kubernetes service name: lower-case letters, digits and hyphens, at most 63 characters."
+  }
+
+  validation {
+    condition = alltrue([
+      for _, b in var.bucket_bindings :
+      can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", b.namespace)) && can(regex("^[a-z0-9]([-.a-z0-9]{0,251}[a-z0-9])?$", b.service_account))
+    ])
+    error_message = "bucket_bindings[*].namespace and service_account must each be one literal Kubernetes name, never a pattern: the role trusts exactly that ServiceAccount."
+  }
+
+  validation {
+    condition     = alltrue([for _, b in var.bucket_bindings : length(b.buckets) > 0 && alltrue([for _, a in b.buckets : contains(["read", "read-write"], a)])])
+    error_message = "Each bucket_bindings entry needs at least one bucket, and each bucket's access must be `read` or `read-write`."
+  }
+}
+
 variable "ddb_create" {
   type        = bool
   default     = false
