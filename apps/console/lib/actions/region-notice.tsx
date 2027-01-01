@@ -10,7 +10,7 @@
 
 import { useUiWords } from "@repo/ui/ui-words";
 import { Notice } from "@repo/ui/notice";
-import { useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 /** What a region shows about the failure. */
 export interface RegionProblem {
@@ -40,12 +40,27 @@ export function useRegionNotice(): RegionNoticeHandle {
 /**
  * The region's failure, as a raised problem notice (`role="alert"`, because the person's own action
  * raised it). Renders nothing while there is none. Retry clears the notice before running again.
+ *
+ * `context` is a sentence said first, naming what did not change and what still holds ("A request
+ * still stays open for 1 hour: …"), for a region where several controls share one notice. `retry={false}`
+ * drops the Retry button where the region's own confirm already repeats the action (a dialog's
+ * footer), so one action is never offered by two buttons.
  */
-export function RegionNotice({ handle, className }: { handle: RegionNoticeHandle; className?: string }) {
+export function RegionNotice({
+	handle,
+	className,
+	context,
+	retry: offerRetry = true,
+}: {
+	handle: RegionNoticeHandle;
+	className?: string;
+	context?: ReactNode;
+	retry?: boolean;
+}) {
 	const words = useUiWords();
 	const { problem, clear } = handle;
 	if (!problem) return null;
-	const retry = problem.retry;
+	const retry = offerRetry ? problem.retry : undefined;
 	return (
 		<Notice
 			tone="problem"
@@ -64,7 +79,13 @@ export function RegionNotice({ handle, className }: { handle: RegionNoticeHandle
 					: undefined
 			}
 		>
-			{problem.say}
+			{context ? (
+				<>
+					<span className="font-medium">{context}</span> {problem.say}
+				</>
+			) : (
+				problem.say
+			)}
 		</Notice>
 	);
 }

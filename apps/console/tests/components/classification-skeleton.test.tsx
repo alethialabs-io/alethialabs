@@ -24,6 +24,7 @@ vi.mock("@/lib/rpc/client", async () => {
 			"classification.dimensionsPage": async () => ({ rows: [], nextCursor: null, facets: null, universeEmpty: true }),
 			"classification.canEdit": async () => true,
 			"classification.dimensionBreakdown": async () => [],
+			"classification.editors": async () => null,
 		}).orpc,
 	};
 });
@@ -81,44 +82,43 @@ function renderWith(ui: ReactElement, cache: Array<[unknown[], unknown]> = []) {
 
 describe("ClassificationSkeleton (#6320, B2)", () => {
 	it("draws the blank slate — one card per starter template — when the browser holds no taxonomy", () => {
-		const { container } = renderWith(<ClassificationSkeleton />);
+		renderWith(<ClassificationSkeleton />);
 		const blank = screen.getByTestId("classification-skeleton-blank");
-		expect(blank.querySelectorAll(".grid > div")).toHaveLength(CLASSIFICATION_TEMPLATES.length);
+		expect(blank.querySelectorAll("[data-skeleton-card]")).toHaveLength(CLASSIFICATION_TEMPLATES.length);
 		// No master/detail: no rail, no detail pane.
-		expect(container.querySelector(".lg\\:grid-cols-\\[296px_1fr\\]")).toBeNull();
+		expect(screen.queryByTestId("classification-skeleton-master-detail")).toBeNull();
 	});
 
-	it("draws the blank slate without template cards for a viewer who cannot edit", () => {
+	it("draws the blank slate without template cards, and no New dimension, for a viewer who cannot edit", () => {
 		renderWith(<ClassificationSkeleton />, [[CAN_EDIT_KEY, false]]);
-		expect(screen.getByTestId("classification-skeleton-blank").querySelectorAll(".grid > div")).toHaveLength(0);
+		expect(screen.getByTestId("classification-skeleton-blank").querySelectorAll("[data-skeleton-card]")).toHaveLength(0);
+		expect(screen.getByText("Read the guide")).toBeInTheDocument();
 	});
 
 	it("draws the master/detail with the cached counts when the browser holds a taxonomy", () => {
-		const { container } = renderWith(<ClassificationSkeleton />, [
+		renderWith(<ClassificationSkeleton />, [
 			[DIMENSIONS_KEY, [dimension("env", 3, 0), dimension("team", 5, 2)]],
 			[CAN_EDIT_KEY, true],
 		]);
 		expect(screen.queryByTestId("classification-skeleton-blank")).toBeNull();
-		const grid = container.querySelector(".lg\\:grid-cols-\\[296px_1fr\\]");
-		expect(grid).not.toBeNull();
-		const [rail, detail] = Array.from(grid?.children ?? []);
-		// The rail: its header, then one row per dimension.
-		expect(rail?.children).toHaveLength(1 + 2);
-		// The detail pane opens on the FIRST dimension: header, values block, coverage one-liner
-		// (nothing carries it). The values block: its header, three rows, the add-value row.
-		expect(detail?.children).toHaveLength(3);
-		expect(detail?.children[1]?.children).toHaveLength(1 + 3 + 1);
+		// The rail: one row per dimension, and no header above them (Δ2).
+		expect(screen.getByTestId("classification-skeleton-rail").children).toHaveLength(2);
+		// The detail opens on the FIRST dimension: its three value rows, and the words that do not
+		// depend on the data drawn as text.
+		const detail = screen.getByTestId("classification-skeleton-detail");
+		expect(detail.querySelectorAll("[data-skeleton-value]")).toHaveLength(3);
+		expect(screen.getByText("Several values per resource")).toBeInTheDocument();
+		expect(screen.getByText("Values")).toBeInTheDocument();
+		expect(screen.getByText("In use")).toBeInTheDocument();
 	});
 
 	it("prefers the rail's own cached first page over the pickers' taxonomy", () => {
-		const { container } = renderWith(<ClassificationSkeleton />, [
+		renderWith(<ClassificationSkeleton />, [
 			[RAIL_KEY, railOf([dimension("env", 1, 0), dimension("team", 1, 0), dimension("tier", 1, 0)])],
 			[DIMENSIONS_KEY, []],
 			[CAN_EDIT_KEY, true],
 		]);
-		const grid = container.querySelector(".lg\\:grid-cols-\\[296px_1fr\\]");
-		expect(grid).not.toBeNull();
-		expect(grid?.children[0]?.children).toHaveLength(1 + 3);
+		expect(screen.getByTestId("classification-skeleton-rail").children).toHaveLength(3);
 	});
 
 	it("draws the blank slate in the manager's own frame and cards", async () => {
@@ -132,8 +132,8 @@ describe("ClassificationSkeleton (#6320, B2)", () => {
 		const frame = heading.closest(".border-dashed");
 		expect(frame).not.toBeNull();
 		expect(skeleton.className).toBe(frame?.className);
-		const realCards = Array.from(frame?.querySelectorAll(".grid > div") ?? []);
-		const skeletonCards = Array.from(skeleton.querySelectorAll(".grid > div"));
+		const realCards = Array.from(frame?.querySelectorAll("ul > li") ?? []);
+		const skeletonCards = Array.from(skeleton.querySelectorAll("[data-skeleton-card]"));
 		expect(skeletonCards.map((c) => c.className)).toEqual(realCards.map((c) => c.className));
 	});
 });

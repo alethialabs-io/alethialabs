@@ -7,7 +7,11 @@ import "server-only";
 // their auto-approve picker offers, and the signed-in person's connected agents. Each answer carries
 // the capability flags the page needs to decide editability — the page never guesses a permission.
 //
-//   · policy        — needs `org:view`; `canManage` is `org:manage_agents`.
+//   · policy        — needs `org:view`; `canManage` is `org:manage_agents`. It also carries what the
+//                     page draws from the first server render: the org's name, whether its plan has
+//                     the Enterprise agent controls, and — only for a viewer WITHOUT the verb — who
+//                     holds it (`decidersFor`: the PDP asked per member, names only to a viewer who
+//                     may see members), so the read-only notice can name a person.
 //   · serviceTokens — needs `org:manage_tokens`; one keyset page of the org's tokens under the
 //                     list's filters, with the facets on the first page (lib/queries/service-tokens.ts).
 //                     The picker's `org:manage_agents` flag is `readServiceTokenPermissions`, asked by
@@ -17,6 +21,7 @@ import "server-only";
 //   · tokenEnvironments — needs `org:manage_tokens`.
 //   · connected     — needs `org:view`; only the person's own grants, plus the app catalogue.
 
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { AGENT_APPS, type AgentApp } from "@/lib/agents/catalog";
 import { type ConnectedAgent, listConnectedAgents } from "@/lib/agents/grants";
@@ -25,10 +30,12 @@ import { type TokenProjectChoices, tokenEnvironmentChoices } from "@/lib/agents/
 import { readAgentPolicy } from "@/lib/approvals/context";
 import { decidersFor } from "@/lib/approvals/deciders";
 import { getPdp } from "@/lib/authz";
+import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import type { Action } from "@/lib/authz/registry";
 import type { Actor } from "@/lib/authz/types";
-import { withActorScope } from "@/lib/db";
+import { getServiceDb, withActorScope } from "@/lib/db";
+import { organization } from "@/lib/db/schema";
 import { keysetPageInput } from "@/lib/queries/keyset";
 import { queryServiceTokensPage, type ServiceTokenPage } from "@/lib/queries/service-tokens";
 import { query } from "@/lib/rpc/base";
@@ -40,6 +47,18 @@ export interface AgentPolicyRead {
 	canManage: boolean;
 	/** The TTL presets offered, in minutes. */
 	ttlPresets: readonly number[];
+	/** The organization's name; null for a personal scope, which has no organization row. */
+	orgName: string | null;
+	/**
+	 * The plan includes the Enterprise agent controls (the `agentPolicy` entitlement). Read on the
+	 * server so the first paint and the hydrating browser draw the same rows.
+	 */
+	entitled: boolean;
+	/**
+	 * Who holds `org:manage_agents`, asked only when the viewer does not; null for a viewer who does.
+	 * `names` is empty when the viewer may not see member names (then `more` is the whole count).
+	 */
+	managers: PermissionHolders | null;
 }
 
 /** What the service tokens page may show and change, from the PDP. */
@@ -120,6 +139,45 @@ export async function readConnectedAgents(actor: Actor): Promise<ConnectedAgents
 	}));
 }
 
+/** The organization's name, bound to the actor's own org; null when it has no organization row. */
+async function orgNameOf(orgId: string): Promise<string | null> {
+	const [row] = await getServiceDb()
+		.select({ name: organization.name })
+		.from(organization)
+		.where(eq(organization.id, orgId))
+		.limit(1);
+	return row?.name ?? null;
+}
+
+/**
+ * The agent policy read for `actor`, who passed `org:view`: the settings in their row scope, the
+ * capability flag, the org's name and entitlement, and — only when the actor lacks
+ * `org:manage_agents` — who holds it. The settings page and `alethia agent policy` read this one
+ * function, so the CLI can never show a field the page would not.
+ */
+export async function readAgentPolicyFor(actor: Actor): Promise<AgentPolicyRead> {
+	const [settings, canManage, orgName] = await Promise.all([
+		withActorScope(actor, (tx) => readAgentPolicySettings(tx, actor.orgId)),
+		holdsManageAgents(actor),
+		orgNameOf(actor.orgId),
+	]);
+	let managers: PermissionHolders | null = null;
+	if (!canManage) {
+		const answer = (
+			await decidersFor(actor, [{ key: "manage_agents", action: "manage_agents", resource: { type: "org" }, exclude: null }])
+		).get("manage_agents");
+		managers = answer ? { names: answer.names, more: answer.more } : { names: [], more: 0 };
+	}
+	return {
+		settings,
+		canManage,
+		ttlPresets: APPROVAL_TTL_PRESETS,
+		orgName,
+		entitled: getEntitlements(actor).agentPolicy,
+		managers,
+	};
+}
+
 /** A facet's selected values, as the URL carries them. */
 const facetValues = z.array(z.string().max(64)).max(20).optional();
 
@@ -127,8 +185,7 @@ const facetValues = z.array(z.string().max(64)).max(20).optional();
 export const agentsRouter = {
 	policy: query.handler(async (): Promise<AgentPolicyRead> => {
 		const actor = await authorizeQuiet("view", { type: "org" });
-		const settings = await withActorScope(actor, (tx) => readAgentPolicySettings(tx, actor.orgId));
-		return { settings, canManage: await holdsManageAgents(actor), ttlPresets: APPROVAL_TTL_PRESETS };
+		return readAgentPolicyFor(actor);
 	}),
 	serviceTokens: query
 		.input(z.object({ status: facetValues, search: z.string().max(200).optional(), ...keysetPageInput() }))

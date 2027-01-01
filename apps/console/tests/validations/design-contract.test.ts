@@ -11,7 +11,17 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+	AUTOSCALE_RANGE_REASON,
 	CONTROL_PLANE_QUORUM_REASON,
+	KEEPS_RUNNING_ONLY_REASON,
+	PORT_DUPLICATE_REASON,
+	PORT_EIGHTY_FIRST_REASON,
+	PORT_NAME_DUPLICATE_REASON,
+	PROBE_HTTP_PATH_REASON,
+	RETRIES_ONLY_JOBS_REASON,
+	SCHEDULE_FORMAT_REASON,
+	SCHEDULE_ONLY_CRONJOB_REASON,
+	SCHEDULE_REQUIRED_REASON,
 	DESIGN_CONTRACT_BINDING_TARGETS,
 	DESIGN_CONTRACT_CLOUDS,
 	DESIGN_CONTRACT_FIELDS,
@@ -108,6 +118,16 @@ function renderContract(): unknown {
 			control_plane_quorum: CONTROL_PLANE_QUORUM_REASON,
 			hostname_requires_public: HOSTNAME_REQUIRES_PUBLIC_REASON,
 			disruption_budget_zero: DISRUPTION_BUDGET_ZERO_REASON,
+			schedule_required: SCHEDULE_REQUIRED_REASON,
+			schedule_only_cronjob: SCHEDULE_ONLY_CRONJOB_REASON,
+			schedule_format: SCHEDULE_FORMAT_REASON,
+			retries_only_jobs: RETRIES_ONLY_JOBS_REASON,
+			keeps_running_only: KEEPS_RUNNING_ONLY_REASON,
+			autoscale_range: AUTOSCALE_RANGE_REASON,
+			probe_http_path: PROBE_HTTP_PATH_REASON,
+			port_duplicate: PORT_DUPLICATE_REASON,
+			port_name_duplicate: PORT_NAME_DUPLICATE_REASON,
+			port_eighty_first: PORT_EIGHTY_FIRST_REASON,
 		},
 		control_plane_nodes_default: controlPlaneDefaults,
 	};
@@ -214,7 +234,23 @@ describe("design contract — rules once a field is offered", () => {
 		expect(check({ type: "deployment", retries: 3 }).retries).toBeDefined();
 		expect(check({ type: "job", autoscale: {} }).autoscale).toBeDefined();
 		expect(check({ type: "job", disruption_budget: {} }).disruption_budget).toBeDefined();
+		expect(check({ type: "cronjob", schedule: "@daily", readiness_probe: {} }).readiness_probe).toEqual([KEEPS_RUNNING_ONLY_REASON]);
+		expect(check({ type: "job", liveness_probe: {} }).liveness_probe).toEqual([KEEPS_RUNNING_ONLY_REASON]);
 		expect(check({ type: "job", retries: 3 })).toEqual({});
+	});
+
+	it("refuses the port lists the renderer cannot write as meant, with Go's sentences", () => {
+		expect(check({ ports: [{ container_port: 8080 }, { container_port: 8080, protocol: "TCP" }] })["ports.1.container_port"]).toEqual([
+			PORT_DUPLICATE_REASON,
+		]);
+		expect(check({ ports: [{ container_port: 53, protocol: "TCP" }, { container_port: 53, protocol: "UDP" }] })).toEqual({});
+		expect(check({ ports: [{ container_port: 8080, name: "http" }, { container_port: 9090, name: "http" }] })["ports.1.name"]).toEqual([
+			PORT_NAME_DUPLICATE_REASON,
+		]);
+		expect(check({ ports: [{ container_port: 8080 }, { container_port: 80 }] })["ports.1.container_port"]).toEqual([
+			PORT_EIGHTY_FIRST_REASON,
+		]);
+		expect(check({ ports: [{ container_port: 80 }, { container_port: 9090 }] })).toEqual({});
 	});
 
 	it("allows a hostname only on a public service", () => {
@@ -265,6 +301,11 @@ describe("design contract — field shapes", () => {
 		expect(schema.safeParse({ type: "http", port: 8080 }).success).toBe(false);
 		expect(schema.safeParse({ type: "http", path: "/healthz", port: 8080, period_seconds: 10 }).success).toBe(true);
 		expect(schema.safeParse({ type: "tcp", port: 5432 }).success).toBe(true);
+		expect(schema.safeParse({ type: "http", path: "/ready?deep=1", port: 8080 }).success).toBe(true);
+		for (const bad of ["healthz", "/a b", "/x\nhost: evil", "/#frag"]) {
+			const r = schema.safeParse({ type: "http", path: bad, port: 8080 });
+			expect(r.error?.issues.map((i) => i.message)).toContain(PROBE_HTTP_PATH_REASON);
+		}
 	});
 
 	it("defaults the control plane per GP-D1-12", () => {

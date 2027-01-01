@@ -1,11 +1,12 @@
 ---
 title: Agent Commands
-description: Inspect agent identities, and connect coding agents such as Claude Code, Cursor, Codex and VS Code to Alethia.
+description: Inspect agent identities, read the organization's agent policy, and connect coding agents such as Claude Code, Cursor, Codex and VS Code to Alethia.
 ---
 
 The `agent` group (alias `agents`) reads **agent identities** — machine/agent personas, each with a
 persona, a mission, an allowed tool scope, and a memory namespace, scoped to your account or org.
-`agent setup` connects the coding agents on your machine to the Alethia MCP server.
+`agent policy` shows what agents may do in the organization. `agent setup` connects the coding
+agents on your machine to the Alethia MCP server.
 
 <Callout type="info">
 The CLI is a client of the same Console API. These subcommands call `/cli/agents[/…]` with your
@@ -56,6 +57,35 @@ Renders a field/value card: **id**, **persona**, **mission**, **tool scope** (th
 **namespace**, **project** (the project it is scoped to, or `—` for an org-wide identity),
 **created**, **version**. Add `-o json` for the full object. Backing call:
 `GET /cli/agents/<agent-id>`.
+
+## `alethia agent policy`
+
+Show what agents may do in the active organization. This is the policy that **Settings → Agents**
+shows in the console.
+
+```bash
+alethia agent policy
+alethia agent policy -o json
+```
+
+The card shows these fields:
+
+| Field | What it says |
+|-------|--------------|
+| **Agent access** | `On`: connected agents (Claude Code, Cursor and other MCP apps) and the Alethia assistant can act for the person who connected them. `Off`: they are refused every request, including reads. |
+| **Kept off production** | `On`: a request from an agent to deploy or destroy a production environment is refused at once. The CLI and service tokens still ask for approval. |
+| **Request lifetime** | How long a request can wait to be approved and used: 15 min, 30 min, 1 hour, 4 hours or 24 hours. |
+| **Enterprise controls** | Whether the plan includes the Enterprise agent controls. |
+| **You can change it** | Whether you hold the Manage agents permission. |
+| **Who can change it** | Shown when you cannot change it. It names who holds the Manage agents permission, if you can see the members of the organization. |
+| **Last changed** | Who changed the policy last, and when. |
+
+Add `-o json` for the full record, for example to check the policy in a pipeline before it gives
+work to an agent. A service token can read the policy within its scopes.
+
+This command only reads. A person changes the policy in the console, in **Settings → Agents**.
+No CLI command or MCP tool changes it, so an agent cannot change its own limits. Backing call:
+`GET /cli/agent-policy`.
 
 ## `alethia agent setup`
 
