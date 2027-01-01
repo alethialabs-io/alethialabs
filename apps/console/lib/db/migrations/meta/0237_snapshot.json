@@ -1,5 +1,5 @@
 {
-  "id": "eefe4c80-adb3-4cab-b7f2-5216bbf5ca86",
+  "id": "2aa397de-60ee-437b-9042-297b3c172074",
   "prevId": "de913cc6-0ec0-451e-8017-9b66a86ad9d5",
   "version": "7",
   "dialect": "postgresql",
@@ -31982,6 +31982,10 @@
           "name": "deployment_revisions_automated_no_command",
           "value": "NOT \"deployment_revisions\".\"automated\" OR \"deployment_revisions\".\"command_id\" IS NULL"
         },
+        "deployment_revisions_source_repo_url_no_userinfo": {
+          "name": "deployment_revisions_source_repo_url_no_userinfo",
+          "value": "source_repo_url !~* '^https?://[^/]*@'"
+        },
         "deployment_revisions_engine_history_id_len": {
           "name": "deployment_revisions_engine_history_id_len",
           "value": "char_length(engine_history_id) <= 200"
@@ -32469,6 +32473,10 @@
         "deployments_preview_pull_request": {
           "name": "deployments_preview_pull_request",
           "value": "\"deployments\".\"preview_pull_request\" IS NULL OR \"deployments\".\"preview_pull_request\" > 0"
+        },
+        "deployments_source_repo_url_no_userinfo": {
+          "name": "deployments_source_repo_url_no_userinfo",
+          "value": "source_repo_url !~* '^https?://[^/]*@'"
         },
         "deployments_name_len": {
           "name": "deployments_name_len",

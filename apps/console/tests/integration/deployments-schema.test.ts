@@ -269,6 +269,14 @@ describeIfDb("deployment tables and row security (DD-D4)", () => {
 		}
 	});
 
+	it("refuses an https repository URL carrying a credential, and accepts ssh", async () => {
+		expect(
+			await refusalText(() => seedDeployment(unit(a, { name: "cred", source_repo_url: "https://ghp_x@git.example.com/acme/deploy.git" }))),
+		).toMatch(/deployments_source_repo_url_no_userinfo/);
+		const ssh = await seedDeployment(unit(a, { kind: "external", service_id: null, name: "ssh", source_repo_url: "git@git.example.com:acme/deploy.git" }));
+		expect(ssh.id).toBeTruthy();
+	});
+
 	it("refuses an actor kind without its person, and the system kind with a person's id", async () => {
 		const base = { deployment_id: deploymentA.id, kind: "restarted" as const, occurred_at: new Date() };
 		expect(await refusalText(() => getServiceDb().insert(deploymentEvents).values({ ...base, actor_kind: "person" }))).toMatch(

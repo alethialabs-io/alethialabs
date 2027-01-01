@@ -151,6 +151,16 @@ const STAFF_ACTOR = "00000000-0000-0000-0000-000000000002";
 const COMMIT_SHA = "'^[0-9a-f]{40}([0-9a-f]{24})?$'";
 
 /**
+ * Refuses an http(s) repository URL that carries userinfo. An engine reports the repository URL it was
+ * given, and an imported unit's may embed a token (`https://<token>@host/…`); stored here it would be
+ * a credential at rest, shown on every list row. ssh URLs (`git@host:…`, `ssh://git@host/…`) carry a
+ * user name, never a secret, and pass. The ingest strips userinfo first; this makes a miss unstorable.
+ */
+function noRepoCredential(name: string) {
+	return check(name, sql.raw("source_repo_url !~* '^https?://[^/]*@'"));
+}
+
+/**
  * Renders a closed list as the body of a SQL `IN (…)`. The lists are this file's constants; each
  * member is re-checked here so nothing but a lower-case word can ever reach `sql.raw`.
  */
@@ -295,6 +305,7 @@ export const deployments = pgTable(
 			sql`(${t.preview_pull_request} IS NULL) = (${t.preview_branch} IS NULL) AND (${t.preview_pull_request} IS NOT NULL OR ${t.preview_idle_since} IS NULL)`,
 		),
 		check("deployments_preview_pull_request", sql`${t.preview_pull_request} IS NULL OR ${t.preview_pull_request} > 0`),
+		noRepoCredential("deployments_source_repo_url_no_userinfo"),
 		maxLen("deployments_name_len", "name", 253),
 		maxLen("deployments_engine_ref_len", "engine_namespace", 253),
 		maxLen("deployments_engine_name_len", "engine_name", 253),
@@ -371,6 +382,7 @@ export const deploymentRevisions = pgTable(
 		check("deployment_revisions_started_before_deployed", sql`${t.started_at} IS NULL OR ${t.started_at} <= ${t.deployed_at}`),
 		// An engine-started revision has no requester; one started through the contract names its command.
 		check("deployment_revisions_automated_no_command", sql`NOT ${t.automated} OR ${t.command_id} IS NULL`),
+		noRepoCredential("deployment_revisions_source_repo_url_no_userinfo"),
 		maxLen("deployment_revisions_engine_history_id_len", "engine_history_id", 200),
 		maxLen("deployment_revisions_version_len", "version", 200),
 		maxLen("deployment_revisions_commit_title_len", "commit_title", 500),
