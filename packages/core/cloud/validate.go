@@ -353,13 +353,16 @@ func validateServices(config *types.ProjectConfig) error {
 // validateCloudGates runs the rules that depend on WHICH cloud builds the project: a capability that
 // works on some clouds is refused on the others with a sentence, before anything is provisioned,
 // rather than stored and dropped. Each gate lives in its own file so the lane that lifts it touches
-// only that file: gate_build_clouds.go (repository-sourced services) and gate_cache_allow_list.go
-// (a cache's allowed CIDR blocks).
+// only that file: gate_build_clouds.go (repository-sourced services), gate_cache_allow_list.go
+// (a cache's allowed CIDR blocks) and gate_bindings.go (binding facets a service cannot be handed).
 func validateCloudGates(config *types.ProjectConfig, cloud string) error {
 	if err := validateServiceBuildCloud(config, cloud); err != nil {
 		return err
 	}
-	return validateCacheAllowList(config, cloud)
+	if err := validateCacheAllowList(config, cloud); err != nil {
+		return err
+	}
+	return validateBindings(config, cloud)
 }
 
 // SingleInstanceDataClouds are the clouds whose project template builds ONE database and ONE cache
