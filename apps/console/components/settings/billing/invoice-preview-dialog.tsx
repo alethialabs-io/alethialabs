@@ -34,6 +34,15 @@ import {
 	invoicePdfHref,
 } from "./invoices-table";
 
+/** The preview's words for an invoice with no document to show, by its document state. */
+const PREVIEW_COPY = {
+	being_issued: { title: "issuingTitle", description: "issuingDescription" },
+	none: { title: "noDocumentTitle", description: "noDocumentDescription" },
+	unpaid: { title: "unpaidTitle", description: "unpaidDescription" },
+} as const satisfies Record<
+	Exclude<InvoiceInfo["document"], "issued">,
+	{ title: string; description: string }
+>;
 /** A labeled metadata row for the invoice detail grid. */
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
 	return (
@@ -82,7 +91,7 @@ export function InvoicePreviewDialog({
 				{invoice && (
 					<>
 						<div className="rounded-md border border-border bg-surface-sunken px-4 py-2">
-							<DetailRow label={t("paid")}>
+							<DetailRow label={invoice.document === "unpaid" ? t("failedOn") : t("paid")}>
 								{formatDate(invoice.paidAt, "date", undefined, dateLocale)}
 							</DetailRow>
 							<DetailRow label={t("period")}>
@@ -96,7 +105,7 @@ export function InvoicePreviewDialog({
 							</DetailRow>
 						</div>
 
-						{invoice.facturaIssued ? (
+						{invoice.document === "issued" ? (
 							<>
 								<iframe
 									title={t("frameTitle", { number: invoice.number ?? invoice.id })}
@@ -118,8 +127,8 @@ export function InvoicePreviewDialog({
 							<EmptyState
 								className="rounded-md border border-border"
 								icon={<FileClock />}
-								title={t("issuingTitle")}
-								description={t("issuingDescription")}
+								title={t(PREVIEW_COPY[invoice.document].title)}
+								description={t(PREVIEW_COPY[invoice.document].description)}
 							/>
 						)}
 					</>

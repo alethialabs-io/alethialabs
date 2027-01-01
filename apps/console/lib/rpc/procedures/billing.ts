@@ -15,7 +15,7 @@ import { deploymentMode, isBillingConfigured, isStripeConfigured } from "@/lib/b
 import { CurrencyLockUnreadableError, displaySaleCurrency, lockedCurrency, orgSaleCurrency } from "@/lib/billing/currency";
 import { INVOICE_DISPLAY_STATUSES, type InvoiceDisplayStatus, paddleInvoiceStatus } from "@/lib/billing/invoice-status";
 import { paidSalesOpen } from "@/lib/billing/eligibility";
-import { listOrgInvoices } from "@/lib/billing/invoices";
+import { type InvoiceListFilters, listOrgInvoices } from "@/lib/billing/invoices";
 import { backupRankOf } from "@/lib/billing/payment-methods";
 import { hasPlanSubscription, isBillingActive, isManualGrantExpired, namedPlan, PAST_DUE_GRACE_MS } from "@/lib/billing/plan";
 import { getAllAiPrices, getAllPlanPrices, getPlanPrice, type LiveAiPriceMap } from "@/lib/billing/pricing";
@@ -25,7 +25,7 @@ import { getStripe } from "@/lib/billing/stripe";
 import { readSubscription } from "@/lib/billing/subscription-cache";
 import {
 	listedAmountIn,
-	saleSeatPrice,
+	saleSeatQuote,
 	type PaddlePlanTransactionView,
 	paddleSubscriptionUnitAmount,
 	stripeSubscriptionUnitAmount,
@@ -393,12 +393,14 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 		} else if (billedCurrency !== null) {
 			unitAmount = listedAmountIn(price, billedCurrency);
 		} else {
-			// No subscription to read a currency from (a card-less trial, a grant): the currency the org
-			// is SOLD in and the sale price — `displaySaleCurrency` and `saleSeatPrice`, the same two the
-			// Start Pro modal quotes from — so the card never shows $20 where the modal said €18. A
-			// display answer: a currency that cannot be decided here falls back to the list's base.
+			// No subscription to read a currency from (a card-less trial, a grant): what a purchase would
+			// CHARGE — the currency the org is sold in (`displaySaleCurrency`) and `saleSeatQuote` in it, the
+			// one call the Start Pro modal and the purchase quote from — so the card never shows $20 where
+			// the modal said €18. Null (no price line) when nothing is chargeable in that currency. A
+			// currency that cannot be decided here shows no price rather than the list's base one.
 			const currency = await displaySaleCurrency(billing, billing?.billingCountry).catch(() => null);
-			unitAmount = currency ? saleSeatPrice(price, effectivePlan, currency) : listedAmountIn(price, null);
+			const stripeSells = isStripeConfigured() && provider !== "paddle";
+			unitAmount = currency ? (saleSeatQuote(price, effectivePlan, currency, stripeSells)?.amount ?? null) : null;
 		}
 	}
 
@@ -577,7 +579,18 @@ export interface InvoiceInfo {
 	 * row mirrored before the фактура pipeline existed.
 	 */
 	facturaIssued: boolean;
+	/**
+	 * What the Invoice column says and the preview shows: `issued` (the number, and the PDF), `being_issued`
+	 * (paid; our фактура is pending, awaiting an operator, or missing its PDF), `none` (paid; this deployment
+	 * issues no document for it, or it was mirrored before the фактура pipeline — none will come, so it
+	 * never reads "being issued"), or `unpaid` (Stripe's open invoice whose charge failed: nothing was
+	 * paid, and it has no document until it is).
+	 */
+	document: InvoiceDocumentState;
 }
+
+/** See {@link InvoiceInfo.document}. */
+export type InvoiceDocumentState = "issued" | "being_issued" | "none" | "unpaid";
 
 /**
  * Whether a mirrored row carries OUR issued фактура. Both halves are required: `factura_status`
@@ -604,6 +617,13 @@ function toInvoiceInfo(row: Invoice): InvoiceInfo {
 		periodEnd: row.periodEnd?.toISOString() ?? null,
 		description: row.description,
 		facturaIssued,
+		document: facturaIssued
+			? "issued"
+			: // Pending, failed (awaiting an operator) or marked issued without its PDF: on its way. No
+				// status at all: this deployment issued nothing for it, or it predates the pipeline.
+				row.facturaStatus !== null
+				? "being_issued"
+				: "none",
 	};
 }
 
@@ -650,6 +670,7 @@ export function paddleTransactionToInvoiceInfo(row: PaddleTransaction): InvoiceI
 		periodEnd: row.billingPeriodEnd?.toISOString() ?? null,
 		description: null,
 		facturaIssued: row.invoiceNumber !== null,
+		document: row.invoiceNumber !== null ? "issued" : "being_issued",
 	};
 }
 
@@ -662,16 +683,85 @@ function invoiceListRowToInfo(row: InvoiceListRow): InvoiceInfo {
  * One page of the active org's invoices — the Stripe-era mirror plus the mirrored Paddle invoices —
  * newest first, filtered by status and paid-date range SERVER-SIDE (`queryInvoicesPage`), with the
  * status facet over both sources' unfiltered invoices on the first page. The Invoices page reads
- * this; it used to read up to 500 rows in one go and page them in the browser (#7493). No Stripe
- * and no Paddle call: both sources are local mirrors kept by their webhooks.
+ * this; it used to read up to 500 rows in one go and page them in the browser (#7493). Both sources
+ * are local mirrors kept by their webhooks; the one live read is the past-due organization's open
+ * Stripe invoice on the first page (`openFailedInvoice`, through the cached subscription read).
  */
 export async function readInvoicesPage(
 	params: Omit<InvoiceListParams, "limit">,
 	request: KeysetPageRequest,
 ): Promise<KeysetListPage<InvoiceInfo, InvoiceFacets>> {
 	const actor = await authorizeRead("manage_billing", { type: "billing" });
-	const page = await queryInvoicesPage(actor.orgId, invoiceReaderFilters(params), request);
-	return { ...page, rows: page.rows.map(invoiceListRowToInfo) };
+	const filters = invoiceReaderFilters(params);
+	const page = await queryInvoicesPage(actor.orgId, filters, request);
+	const rows = page.rows.map(invoiceListRowToInfo);
+	// The failed charge the Billing card names is an invoice too — Stripe's open one, which the mirror
+	// (paid invoices only) never holds. It heads the FIRST page, with its own state, so the table and the
+	// card above it tell one story. Later pages never repeat it; it is not in the keyset, so no cursor
+	// moves. Like every facet, its `overdue` count is the UNFILTERED universe's: counted whether or not
+	// the filter admits the row, so picking another status never makes the option vanish.
+	if (request.cursor !== undefined) return { ...page, rows };
+	const failed = await openFailedInvoice(actor.orgId);
+	if (!failed) return { ...page, rows };
+	return {
+		...page,
+		rows: admits(filters, failed) ? [failed, ...rows] : rows,
+		facets: page.facets ? withOverdue(page.facets) : null,
+		universeEmpty: page.universeEmpty === null ? null : false,
+	};
+}
+
+/** Whether the list's filters admit a row: its status, and its date inside the paid-date range. */
+function admits(filters: InvoiceListFilters, row: InvoiceInfo): boolean {
+	if (filters.status?.length && !filters.status.includes(row.status)) return false;
+	const at = Date.parse(row.paidAt);
+	if (filters.paidFrom && at < Date.parse(filters.paidFrom)) return false;
+	if (filters.paidTo && at > Date.parse(filters.paidTo)) return false;
+	return true;
+}
+
+/** The facets with the failed charge counted under `overdue`. */
+function withOverdue(facets: InvoiceFacets): InvoiceFacets {
+	const has = facets.status.some((o) => o.value === "overdue");
+	return {
+		status: has
+			? facets.status.map((o) => (o.value === "overdue" ? { ...o, count: o.count + 1 } : o))
+			: [...facets.status, { value: "overdue", label: null, count: 1 }],
+	};
+}
+
+/**
+ * The organization's open Stripe invoice whose charge failed, as a list row (`document: "unpaid"`,
+ * status `overdue`), when its plan is past due; null otherwise, and null when Stripe cannot be read
+ * (the card's notice still says what happened). Read through the same cached subscription read as the
+ * card, whose `latest_invoice` is expanded (`failedChargeOf`).
+ */
+async function openFailedInvoice(orgId: string): Promise<InvoiceInfo | null> {
+	if (!isStripeConfigured()) return null;
+	const billing = await getOrgBilling(orgId);
+	if (billing?.status !== "past_due" || !billing.stripeSubscriptionId) return null;
+	let sub: Awaited<ReturnType<typeof readSubscription>>;
+	try {
+		sub = await readSubscription(billing.stripeSubscriptionId, billing.stripeSubscriptionEventAt);
+	} catch {
+		return null;
+	}
+	const charge = failedChargeOf(sub);
+	const inv = sub.latest_invoice;
+	if (!charge || !inv || typeof inv === "string" || !inv.id) return null;
+	return {
+		id: inv.id,
+		number: null,
+		total: charge.amount.minor,
+		currency: charge.amount.currency,
+		status: "overdue",
+		paidAt: charge.failedOn,
+		periodStart: inv.period_start ? new Date(inv.period_start * 1000).toISOString() : null,
+		periodEnd: inv.period_end ? new Date(inv.period_end * 1000).toISOString() : null,
+		description: null,
+		facturaIssued: false,
+		document: "unpaid",
+	};
 }
 
 // ── Transactions (Stripe charges) ─────────────────────────────────────────────────────────────────

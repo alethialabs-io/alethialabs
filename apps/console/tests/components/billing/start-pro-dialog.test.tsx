@@ -324,6 +324,19 @@ describe("StartProDialog — on Billing, where the organization is known", () =>
 		expect(screen.queryByRole("button", { name: "Pay now" })).toBeNull();
 	});
 
+	// Page look 1 Jan: an EU org on a Stripe account whose Pro Price bills only dollars was quoted the
+	// catalogue's €18 that no checkout would take. With nothing chargeable in euros, the modal says so,
+	// offers no choice and starts nothing (saleSeatQuote; the server blocks the org as `unpriced`).
+	it("quotes no price and starts nothing when nothing is chargeable in the org's currency", () => {
+		renderKnown([
+			org("acme", { kind: "unpriced", currency: "eur" }, { priceCents: null, priceQuote: null }),
+		]);
+		expect(screen.getByText("Pro can't be bought in euros yet: there is no price to charge in it.")).toBeInTheDocument();
+		expect(screen.queryByText(/€/)).toBeNull();
+		expect(screen.queryByRole("radio")).toBeNull();
+		expect(screen.getByRole("button", { name: "Start 30 days free" })).toBeDisabled();
+	});
+
 	it("the primary button follows the chosen card, and starts what it says", async () => {
 		startProFor.mockResolvedValue({ ok: true, data: { kind: "needs-payer", message: "Tell us who is buying." } });
 		const user = userEvent.setup();

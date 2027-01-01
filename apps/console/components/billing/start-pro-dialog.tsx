@@ -126,7 +126,8 @@ export function StartProDialog({ view, orgSlug, shownCurrency, closeHref, knownO
 			: null,
 	);
 	const [via, setVia] = useState<Via>(view.trialDays !== null ? "trial" : "checkout");
-	const canContinue = chosen !== null && chosen.blocked === null;
+	// A price that declaring the payer moved to a currency nothing is chargeable in stops the purchase too.
+	const canContinue = chosen !== null && chosen.blocked === null && price?.priceCents !== null;
 	// Card checkout is switched off here: offer no way to pay now, and say why instead.
 	const canPay = view.cardCheckoutRefusal === null;
 
@@ -256,7 +257,8 @@ export function StartProDialog({ view, orgSlug, shownCurrency, closeHref, knownO
 		await start(via);
 	}
 
-	const priceLine = price
+	const priceLine =
+		price && price.priceCents !== null
 		? price.consumerPrice
 			? t("priceInclVat", {
 					price: formatMoney(
@@ -506,23 +508,27 @@ function KnownOrgStartPro({
 		minutes: view.includedMinutes,
 		rate: formatRunnerMinuteRate(shown.currency, lang),
 	};
-	const description = shown.consumerPrice
-		? t("knownPriceInclVat", { price: shownMoney(shown.priceCents), vat: BG_STANDARD_VAT_RATE_PERCENT, ...minutes })
-		: t("knownPrice", { price: shownMoney(shown.priceCents), ...minutes });
-	const payDetail = shown.consumerPrice
-		? t("payDetailInclVat", { seats: count, amount: shownMoney(shown.priceCents * count), vat: BG_STANDARD_VAT_RATE_PERCENT })
-		: t("payDetail", { seats: count, amount: shownMoney(shown.priceCents * count) });
+	const seatCents = shown.priceCents;
+	// Nothing chargeable in the sale currency: the description says so in place of a price no checkout
+	// would take, and there is nothing to choose (saleSeatQuote).
+	const unpriced = seatCents === null ? t("unpriced", { currency: shown.currency }) : null;
+	const description =
+		seatCents === null
+			? unpriced
+			: shown.consumerPrice
+				? t("knownPriceInclVat", { price: shownMoney(seatCents), vat: BG_STANDARD_VAT_RATE_PERCENT, ...minutes })
+				: t("knownPrice", { price: shownMoney(seatCents), ...minutes });
+	const payDetail =
+		seatCents === null
+			? null
+			: shown.consumerPrice
+				? t("payDetailInclVat", { seats: count, amount: shownMoney(seatCents * count), vat: BG_STANDARD_VAT_RATE_PERCENT })
+				: t("payDetail", { seats: count, amount: shownMoney(seatCents * count) });
 	const trial = view.trialDays;
-	const blockedReason =
-		org.blocked?.kind === "plan"
-			? t("onPlanAlready", { plan: org.blocked.plan })
-			: org.blocked?.kind === "not-owner"
-				? org.blocked.owner
-					? t("ownerOnlyNamed", { owner: org.blocked.owner })
-					: t("ownerOnly")
-				: null;
+	// The unpriced block is already the description; it is not repeated as a notice.
+	const blockedReason = org.blocked?.kind === "unpriced" ? null : blockReason(t, org.blocked);
 	const chosen: Via = trial === null || !canPay ? (trial === null ? "checkout" : "trial") : via;
-	const canGo = org.blocked === null && (chosen === "trial" || canPay);
+	const canGo = org.blocked === null && seatCents !== null && (chosen === "trial" || canPay);
 
 	return (
 		<Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -542,7 +548,7 @@ function KnownOrgStartPro({
 						</Notice>
 					) : null}
 					{stepBody ??
-						(trial === null ? (
+						(payDetail === null ? null : trial === null ? (
 							<p className="text-ui-sm text-text-secondary">{payDetail}</p>
 						) : (
 							<RadioCardGroup
@@ -600,14 +606,7 @@ function OrgChoice({
 			<legend className="mb-2 text-ui-sm font-medium text-text-primary">{t("which")}</legend>
 			{orgs.map((org) => {
 				const disabled = busy || org.blocked !== null;
-				const reason =
-					org.blocked?.kind === "plan"
-						? t("onPlanAlready", { plan: org.blocked.plan })
-						: org.blocked?.kind === "not-owner"
-							? org.blocked.owner
-								? t("ownerOnlyNamed", { owner: org.blocked.owner })
-								: t("ownerOnly")
-							: null;
+				const reason = blockReason(t, org.blocked);
 				return (
 					<label
 						key={org.id}
@@ -637,4 +636,21 @@ function OrgChoice({
 			})}
 		</fieldset>
 	);
+}
+
+/** Why an organization cannot be chosen, in the modal's words; null when it can be. */
+function blockReason(
+	t: ReturnType<typeof useTranslations<"checkout.startPro">>,
+	blocked: StartProOrg["blocked"],
+): string | null {
+	switch (blocked?.kind) {
+		case "plan":
+			return t("onPlanAlready", { plan: blocked.plan });
+		case "not-owner":
+			return blocked.owner ? t("ownerOnlyNamed", { owner: blocked.owner }) : t("ownerOnly");
+		case "unpriced":
+			return t("unpriced", { currency: blocked.currency });
+		case undefined:
+			return null;
+	}
 }

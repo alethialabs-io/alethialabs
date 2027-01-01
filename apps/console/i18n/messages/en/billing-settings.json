@@ -173,6 +173,8 @@
 		"preview": "Preview",
 		"pdf": "PDF",
 		"beingIssued": "Being issued",
+		"noDocument": "No document",
+		"unpaid": "Not paid",
 		"statusFacet": "Status",
 		"statusSearch": "Filter status…",
 		"statusEmpty": "No statuses.",
@@ -228,7 +230,12 @@
 		"frameTitle": "Invoice {number}",
 		"download": "Download PDF",
 		"issuingTitle": "Your invoice is being issued",
-		"issuingDescription": "The invoice will appear here to view and download once it is issued."
+		"issuingDescription": "The invoice will appear here to view and download once it is issued.",
+		"noDocumentTitle": "No invoice document for this payment",
+		"noDocumentDescription": "This payment went through, but no invoice document is issued for it here.",
+		"failedOn": "Payment failed",
+		"unpaidTitle": "This payment failed",
+		"unpaidDescription": "Nothing was paid, so there is no invoice to download. Update the payment method on the Billing page; Stripe tries the charge again."
 	},
 	"transactions": {
 		"title": "Transaction history",

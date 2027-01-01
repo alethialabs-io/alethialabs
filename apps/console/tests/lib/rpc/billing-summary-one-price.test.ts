@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// ONE PRICE (page look 31 Dec): the Start Pro modal quoted €18.00 a seat while the plan card showed
-// $20.00. Both now read the same two functions — the currency the org is sold in
-// (`displaySaleCurrency`) and the sale price in it (`saleSeatPrice`: Stripe's price for the sell-now
-// key where it quotes that currency, else the catalog's). This is the card's half; the modal's twin
-// is in tests/actions/start-pro.test.ts. Both pin the same figures, so a surface that reads another
-// source — the catalog alone, or the price list's base currency — fails one of the two.
+// ONE PRICE (page looks 31 Dec and 1 Jan): the Start Pro modal quoted €18.00 a seat while the plan card
+// showed $20.00. The modal, the card and the purchase now quote through ONE call, `saleSeatQuote`: what
+// checkout would CHARGE, in the currency it charges in (`displaySaleCurrency`). Where Stripe sells and
+// its Price bills no euros, nothing is chargeable in euros, so neither surface shows a figure. This is
+// the card's half; the modal's twin is in tests/actions/start-pro.test.ts. Both are fed the shape the
+// real `getPlanPrice` returns, so a surface that reads another source fails one of the two.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,7 +18,7 @@ const { live, billingRow } = vi.hoisted(() => ({
 		currency: "usd" as const,
 		interval: "month",
 		label: "$25 / seat / mo",
-		priceQuote: "price_pro_now+price_meter_now",
+		priceQuote: "price_pro_now+price_meter_now" as string | null,
 	},
 	// A card-less trial: Pro with no subscription to read a currency or a price from.
 	billingRow: {
@@ -65,25 +65,29 @@ vi.mock("@/lib/db", () => {
 	};
 });
 
-import { saleSeatPrice } from "@/lib/billing/subscription-price";
+import { saleSeatQuote } from "@/lib/billing/subscription-price";
 import { getBillingSummary } from "@/lib/rpc/procedures/billing";
 
 beforeEach(() => {
 	live.amounts = {};
+	live.priceQuote = "price_pro_now+price_meter_now";
 });
 
 describe("the plan card's price, for an org with no subscription to read", () => {
-	it("is the catalog's €18 in the org's sale currency when the Stripe price quotes no euros", async () => {
-		live.amounts = { usd: { minor: 2500, currency: "usd" } };
+	it("is nothing for an EU org when the Stripe Price bills only dollars: checkout could not charge euros", async () => {
+		// `getPlanPrice` on a USD-only Price: the euro figure is the catalogue's, so it carries no quote.
+		live.amounts = { usd: { minor: 2000, currency: "usd" }, eur: { minor: 1800, currency: "eur" } };
+		live.priceQuote = null;
 		const s = await getBillingSummary();
-		// The modal's twin pins the same 1800 (tests/actions/start-pro.test.ts).
-		expect(s.unitAmount).toEqual({ minor: 1800, currency: "eur" });
-		expect(s.unitAmount).toEqual(saleSeatPrice(live, "pro", "eur"));
+		// Neither the catalogue's €18 nor Stripe's $20: the modal's twin pins the same null.
+		expect(s.unitAmount).toBeNull();
+		expect(saleSeatQuote(live, "pro", "eur", true)).toBeNull();
 	});
 
-	it("is Stripe's euro price when the sale quotes one", async () => {
+	it("is Stripe's euro price when the Price bills euros, the figure the modal quotes", async () => {
 		live.amounts = { usd: { minor: 2500, currency: "usd" }, eur: { minor: 2300, currency: "eur" } };
 		const s = await getBillingSummary();
 		expect(s.unitAmount).toEqual({ minor: 2300, currency: "eur" });
+		expect(s.unitAmount).toEqual(saleSeatQuote(live, "pro", "eur", true)?.amount);
 	});
 });

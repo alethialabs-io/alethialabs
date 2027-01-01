@@ -94,6 +94,11 @@ vi.mock("@/lib/billing/pricing", () => ({
 	})),
 }));
 vi.mock("@/lib/billing/operator-alert", () => ({ alertOperator: vi.fn(async () => true) }));
+// Stripe sells on this console (a key is configured), so the modal quotes what Stripe would charge.
+vi.mock("@/lib/billing/config", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/billing/config")>()),
+	isStripeConfigured: () => true,
+}));
 vi.mock("@/app/server/actions/workspace", () => ({ setActiveOrganization: vi.fn(async () => undefined) }));
 vi.mock("@/app/server/actions/legal", () => ({
 	declarePayer: vi.fn(async () => ({ capacity: "organization", billingCountry: "DE" })),
@@ -112,12 +117,12 @@ import { createCheckoutSession, startProTrial } from "@/app/server/actions/billi
 import { PriceChangedError, SaleVersionMismatchError } from "@/lib/billing/sale-prices";
 import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import { alertOperator } from "@/lib/billing/operator-alert";
-import { getPlanPrice } from "@/lib/billing/pricing";
+import { getPlanPrice, type LivePlanPrice } from "@/lib/billing/pricing";
 import { declarePayer } from "@/app/server/actions/legal";
 import { declareStartProPayer, readStartPro, startProFor } from "@/app/server/actions/start-pro";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
 import { displaySaleCurrency } from "@/lib/billing/currency";
-import { saleSeatPrice } from "@/lib/billing/subscription-price";
+import { saleSeatQuote } from "@/lib/billing/subscription-price";
 import { directCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
 
 const ORG_A = "00000000-0000-4000-8000-00000000000a";
@@ -196,24 +201,41 @@ describe("readStartPro", () => {
 		expect(row).toMatchObject({ currency: "eur", priceCents: 2300, priceQuote: QUOTE });
 	});
 
-	// ONE PRICE (page look 31 Dec): the modal and the Billing plan card quote through the same
-	// function, `saleSeatPrice`. Its twin, for the card, is tests/lib/rpc/billing-summary-one-price.test.ts:
-	// both pin the same figures, so a surface that reads another source fails one of the two.
-	it("quotes the card's own sale price: Stripe's where it quotes the currency, else the catalog's", async () => {
+	// ONE PRICE (page looks 31 Dec and 1 Jan): the modal, the Billing plan card and the purchase quote
+	// through ONE call, `saleSeatQuote` — what checkout would CHARGE, in the currency it charges in. Its
+	// twin, for the card, is tests/lib/rpc/billing-summary-one-price.test.ts; both are fed the shape the
+	// real `getPlanPrice` returns for an EU organization on a Stripe account whose Pro Price is USD only.
+	it("an EU org on a USD-only Stripe price is quoted nothing: checkout could not charge euros", async () => {
 		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		h.billing = billingRow("organization", "DE");
 		vi.mocked(displaySaleCurrency).mockResolvedValueOnce("eur");
-		vi.mocked(getPlanPrice).mockResolvedValueOnce({
-			amounts: { usd: { minor: 2500, currency: "usd" } },
+		// `getPlanPrice` on a USD-only Price: the euro figure is the catalogue's, so it carries no quote.
+		const usdOnly: LivePlanPrice = {
+			amounts: { usd: { minor: 2000, currency: "usd" }, eur: { minor: 1800, currency: "eur" } },
 			currency: "usd",
 			interval: "month",
-			label: "$25 / seat / mo",
-			priceQuote: QUOTE,
-		});
+			label: "$20 / seat / mo",
+			priceQuote: null,
+		};
+		vi.mocked(getPlanPrice).mockResolvedValueOnce(usdOnly);
 		const [row] = (await readStartPro()).orgs;
-		// No EUR on the Stripe price: the catalog's €18, never null and never the dollar figure.
-		expect(row?.priceCents).toBe(1800);
+		// Never the catalogue's €18 that no checkout takes, and never the dollar figure either.
+		expect(row).toMatchObject({ currency: "eur", priceCents: null, priceQuote: null, blocked: { kind: "unpriced", currency: "eur" } });
+		expect(saleSeatQuote(usdOnly, "pro", "eur", true)).toBeNull();
+	});
+
+	it("quotes Stripe's euro price, with its quote, when the Price bills euros", async () => {
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		vi.mocked(displaySaleCurrency).mockResolvedValueOnce("eur");
+		const [row] = (await readStartPro()).orgs;
+		expect(row).toMatchObject({ priceCents: 2300, priceQuote: QUOTE, blocked: null });
 		expect(row?.priceCents).toBe(
-			saleSeatPrice({ amounts: { usd: { minor: 2500, currency: "usd" } } }, "pro", "eur")?.minor,
+			saleSeatQuote(
+				{ amounts: { eur: { minor: 2300, currency: "eur" } }, priceQuote: QUOTE },
+				"pro",
+				"eur",
+				true,
+			)?.amount.minor,
 		);
 	});
 

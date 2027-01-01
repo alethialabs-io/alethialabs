@@ -25,6 +25,7 @@ import { NotOrgMemberError, UnauthorizedError } from "@/lib/auth/errors";
 import { getOwner, getViewer } from "@/lib/auth/owner";
 import { authorizeInOrg, currentActor } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
+import { isStripeConfigured } from "@/lib/billing/config";
 import { displaySaleCurrency } from "@/lib/billing/currency";
 import { type PaidConversionRefusal, PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { immediateStartConsentSchema } from "@/lib/billing/immediate-start";
@@ -37,11 +38,12 @@ import {
 import { PurchaseRefusedError, VatNumberRefusedError } from "@/lib/billing/purchase-refusal";
 import { planQuotas } from "@/lib/billing/plan";
 import { getPlanPrice, type LivePlanPrice } from "@/lib/billing/pricing";
+import { providerForOrg } from "@/lib/billing/provider/select";
 import { getOrgBilling, getOrgPlanStanding } from "@/lib/billing/queries";
 import { alertOperator } from "@/lib/billing/operator-alert";
 import { PriceChangedError, SALE_UNAVAILABLE, SaleRefusedError } from "@/lib/billing/sale-prices";
 import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
-import { saleSeatPrice } from "@/lib/billing/subscription-price";
+import { saleSeatQuote, type SeatQuote } from "@/lib/billing/subscription-price";
 import { getServiceDb } from "@/lib/db";
 import { member, organization, user } from "@/lib/db/schema";
 import { localizeForRequest } from "@/lib/i18n/request-sentences";
@@ -51,7 +53,6 @@ import { sentence } from "@/i18n/sentences";
 import {
 	asSupportedCurrency,
 	planMeta,
-	planUnitAmountCents,
 	type SupportedCurrency,
 } from "@repo/plan-catalog";
 
@@ -63,7 +64,12 @@ export type StartProBlock =
 	 * The person may not manage its billing; `owner` is an owner's NAME when one has a name (never an
 	 * address: a member is not shown an owner's email here).
 	 */
-	| { kind: "not-owner"; owner: string | null };
+	| { kind: "not-owner"; owner: string | null }
+	/**
+	 * Nothing is chargeable in the organization's sale currency: Stripe sells here and its Pro Price has
+	 * no amount in `currency` (or cannot be read), so checkout and the trial would both refuse.
+	 */
+	| { kind: "unpriced"; currency: SupportedCurrency };
 
 /** One organization the person belongs to, as the modal lists it. */
 export interface StartProOrg {
@@ -76,8 +82,12 @@ export interface StartProOrg {
 	 * (`displaySaleCurrency`: a live subscription's, else the declared country's, else the request's).
 	 */
 	currency: SupportedCurrency;
-	/** Pro's list price per seat a month in that currency, in minor units, EXCLUDING VAT. */
-	priceCents: number;
+	/**
+	 * Pro's price per seat a month in that currency, in minor units, EXCLUDING VAT — what checkout would
+	 * charge (`saleSeatQuote`). Null when nothing is chargeable in that currency: Stripe sells here and its
+	 * Price has no amount in it (or cannot be read). The organization is then `blocked` as `unpriced`.
+	 */
+	priceCents: number | null;
 	/**
 	 * Whether the price is shown with VAT: true when the declared payer is a consumer in the EU, who
 	 * pays VAT on top and must be shown what they pay (`consumerGrossPrice`); else it is shown "excl. VAT".
@@ -108,7 +118,8 @@ export interface StartProView {
 /** Pro's price for one organization: the currency, the list price, and whether it is shown with VAT. */
 export interface StartProPrice {
 	currency: SupportedCurrency;
-	priceCents: number;
+	/** As {@link StartProOrg.priceCents}: null when nothing is chargeable in `currency`. */
+	priceCents: number | null;
 	consumerPrice: boolean;
 	/** As {@link StartProOrg.priceQuote}. */
 	priceQuote: string | null;
@@ -173,6 +184,8 @@ async function describeOrg(row: { id: string; slug: string; name: string }, live
 	} else if (!mayBuy) {
 		blocked = { kind: "not-owner", owner: await ownerName(row.id) };
 	}
+	const quote = proQuote(live, currency, billing);
+	if (!blocked && !quote) blocked = { kind: "unpriced", currency };
 	// Only to someone who may buy: nobody else's browser has a use for the payer facts.
 	const payer = mayBuy ? declaredPayer(billing) : null;
 	return {
@@ -181,9 +194,9 @@ async function describeOrg(row: { id: string; slug: string; name: string }, live
 		name: row.name,
 		blocked,
 		currency,
-		priceCents: proPriceCents(live, currency),
+		priceCents: quote?.amount.minor ?? null,
 		consumerPrice: isEuConsumer(payer),
-		priceQuote: live.priceQuote,
+		priceQuote: quote?.priceQuote ?? null,
 		payer,
 	};
 }
@@ -192,21 +205,26 @@ async function describeOrg(row: { id: string; slug: string; name: string }, live
 async function priceFor(orgId: string): Promise<StartProPrice> {
 	const [billing, live] = await Promise.all([getOrgBilling(orgId), getPlanPrice("pro")]);
 	const currency = await displaySaleCurrency(billing, billing?.billingCountry);
+	const quote = proQuote(live, currency, billing);
 	return {
 		currency,
-		priceCents: proPriceCents(live, currency),
+		priceCents: quote?.amount.minor ?? null,
 		consumerPrice: isEuConsumer(declaredPayer(billing)),
-		priceQuote: live.priceQuote,
+		priceQuote: quote?.priceQuote ?? null,
 	};
 }
 
 /**
- * Pro's price in `currency` as the sale on now states it (Stripe, read by `getPlanPrice`), else the
- * catalog's figure: the amount the quote sent back with the purchase charges.
+ * What a Pro purchase on this organization would charge per seat in `currency` — `saleSeatQuote`, the
+ * one call the Billing plan card reads too, with Stripe as the seller when it is configured and the
+ * organization is not routed to Paddle. Null when nothing is chargeable in that currency.
  */
-function proPriceCents(live: LivePlanPrice, currency: SupportedCurrency): number {
-	// The same function the Billing plan card reads (`saleSeatPrice`), so the two never quote two prices.
-	return saleSeatPrice(live, "pro", currency)?.minor ?? planUnitAmountCents("pro", currency);
+function proQuote(
+	live: LivePlanPrice,
+	currency: SupportedCurrency,
+	billing: Parameters<typeof providerForOrg>[0],
+): SeatQuote | null {
+	return saleSeatQuote(live, "pro", currency, isStripeConfigured() && providerForOrg(billing) !== "paddle");
 }
 
 /** Whether declared payer facts are an EU consumer's: the one buyer shown a price with VAT. */
