@@ -27,7 +27,8 @@
     },
     "required": [
       "team_id"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Preview a team link",

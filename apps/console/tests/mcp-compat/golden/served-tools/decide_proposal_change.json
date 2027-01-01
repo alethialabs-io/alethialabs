@@ -50,7 +50,8 @@
           "required": [
             "key",
             "decision"
-          ]
+          ],
+          "additionalProperties": false
         },
         "description": "One or more decisions, each on a different change."
       },
@@ -65,7 +66,8 @@
       "proposal_id",
       "revision",
       "decisions"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Accept or reject proposed changes",

@@ -20,7 +20,7 @@ export const STAND_IN_ANSWERS: Readonly<Record<string, Record<string, unknown>>>
 		expires_at: "2026-12-01T00:00:00.000Z",
 		job_id: null,
 	},
-	wait_for_job: { subject: "approval", status: "approved", stage: null, done: true, job_id: null, next_poll_s: null },
+	wait_for_job: { subject: "approval", status: "approved", stage: "approved", done: true, job_id: null, next_poll_s: null },
 };
 
 /** A handler for every declared tool: the fixed answer where there is one, else a refusal. */

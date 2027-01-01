@@ -71,7 +71,8 @@
     "required": [
       "change",
       "idempotency_key"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Request a SCIM change",

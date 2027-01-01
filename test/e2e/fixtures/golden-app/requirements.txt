@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+psycopg[binary]==3.2.3
+redis==5.2.1
+boto3==1.35.90
+azure-identity==1.19.0
+azure-storage-blob==12.24.0
