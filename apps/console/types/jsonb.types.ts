@@ -373,6 +373,77 @@ export interface ProbeDetail {
 	/** The failure POSITIVELY shows the cluster no longer exists — a cloud "not found", or its
 	 *  cloud-managed API hostname no longer resolves (Go `clusterGone`, #6736). */
 	gone?: boolean;
+	/** The Kubernetes version the cloud reports the cluster RUNS (#10669). A failed read is present
+	 *  with `state: "not_read"` and its reason; absent only when no read was attempted (a gone
+	 *  cluster, or a probe from before the read-back existed). Read it through
+	 *  `lib/clusters/version-readback.ts`, which decides what a surface may claim from it. */
+	versionReadback?: VersionReadbackResult;
+}
+
+/** Whether the version was read. Mirrors the Go `readback.State`. */
+export type VersionReadbackState = "read" | "not_read";
+
+/** The applied version compared with the running one. Mirrors the Go `readback.DriftStatus`. */
+export type VersionReadbackDriftStatus = "none" | "ahead" | "behind" | "unpinned" | "unknown";
+
+/** Where a support end date came from. Mirrors the Go `readback.SupportSource`. */
+export type VersionReadbackSupportSource = "provider_api" | "dated_table";
+
+/** The running control-plane version. Mirrors the Go `readback.ControlPlane`. */
+export interface VersionReadbackControlPlane {
+	/** Kubernetes version, e.g. "1.31.4" (EKS reports major.minor only). */
+	version: string;
+	/** The cloud's platform revision where there is one (EKS `eks.N`, Talos `vX.Y.Z`). */
+	platformVersion?: string;
+}
+
+/** A node pool whose version differs from the control plane. Mirrors the Go `readback.NodePool`. */
+export interface VersionReadbackNodePool {
+	name: string;
+	version: string;
+}
+
+/** Drift between the applied and the running version. Mirrors the Go `readback.Drift`. */
+export interface VersionReadbackDrift {
+	status: VersionReadbackDriftStatus;
+	/** "minor" or "patch" when the status is ahead or behind. */
+	level?: "minor" | "patch";
+}
+
+/** The end of support for the running minor on that cloud. Mirrors the Go `readback.Support`. */
+export interface VersionReadbackSupport {
+	plan: "standard" | "extended" | "upstream";
+	standardEnd?: string;
+	extendedEnd?: string;
+	/** The end that applies on the cluster's plan, YYYY-MM-DD (UTC). */
+	end: string;
+	source: VersionReadbackSupportSource;
+	sourceUrl: string;
+	/** Set for a dated table: the date it was copied. A surface must show it. */
+	asOf?: string;
+}
+
+/**
+ * One version read-back of a cluster: what runs, the pools that differ, the support end and drift.
+ * Mirrors the Go `readback.Result` (packages/core/upgrade/readback). Holds versions, dates, pool
+ * names and messages only — never a token, kubeconfig or credential.
+ */
+export interface VersionReadbackResult {
+	state: VersionReadbackState;
+	provider: string;
+	/** When the read was attempted, RFC 3339. */
+	readAt: string;
+	method: string;
+	controlPlane?: VersionReadbackControlPlane;
+	/** Only the pools whose version differs from the control plane. */
+	nodePools: VersionReadbackNodePool[];
+	nodePoolsRead: number;
+	nodePoolsUnread?: string;
+	designed?: string;
+	drift: VersionReadbackDrift;
+	support?: VersionReadbackSupport;
+	supportUnknown?: string;
+	error?: string;
 }
 
 /**
