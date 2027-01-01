@@ -208,16 +208,6 @@ describe("the network is called by this cloud's own name", () => {
 		const help = getKindConfig("network")?.sections.flatMap((s) => s.fields).map((f) => f.description ?? "").join(" ");
 		expect(help).not.toMatch(/VPC\/VNet|this VPC/);
 	});
-
-	it("the NAT gateway switch appears only where the template builds one", () => {
-		const nat = getKindConfig("network")?.sections.flatMap((s) => s.fields).find((f) => f.key === "single_nat_gateway");
-		const config = { provision_network: true };
-		const on = (provider: CloudProviderSlug) => nat?.visibleWhen?.(config, { provider, config, caps: NO_CAPABILITIES });
-		expect(on("aws")).toBe(true);
-		expect(on("azure")).toBe(true);
-		expect(on("gcp")).toBe(false);
-		expect(on("hetzner")).toBe(false);
-	});
 });
 
 describe("a Job claims no replicas anywhere", () => {

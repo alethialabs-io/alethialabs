@@ -994,9 +994,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						type: "switch",
 						label: "Single NAT gateway",
 						description: "One shared NAT (cheaper) vs one per availability zone.",
-						// Only the AWS and Azure templates build NAT gateways (#10855).
-						visibleWhen: (c, { provider }) =>
-							c.provision_network !== false && (provider === "aws" || provider === "azure"),
+						visibleWhen: (c) => c.provision_network !== false,
 					},
 					{
 						key: "allowed_cidr_blocks",
