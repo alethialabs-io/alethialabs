@@ -354,12 +354,16 @@ func validateServices(config *types.ProjectConfig) error {
 // works on some clouds is refused on the others with a sentence, before anything is provisioned,
 // rather than stored and dropped. Each gate lives in its own file so the lane that lifts it touches
 // only that file: gate_build_clouds.go (repository-sourced services), gate_cache_allow_list.go
-// (a cache's allowed CIDR blocks) and gate_bindings.go (binding facets a service cannot be handed).
+// (a cache's allowed CIDR blocks), gate_secret_env.go (secret environment variables) and
+// gate_bindings.go (binding facets a service cannot be handed).
 func validateCloudGates(config *types.ProjectConfig, cloud string) error {
 	if err := validateServiceBuildCloud(config, cloud); err != nil {
 		return err
 	}
 	if err := validateCacheAllowList(config, cloud); err != nil {
+		return err
+	}
+	if err := validateSecretEnv(config, cloud); err != nil {
 		return err
 	}
 	return validateBindings(config, cloud)

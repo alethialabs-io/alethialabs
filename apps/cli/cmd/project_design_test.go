@@ -323,3 +323,26 @@ func TestProjectDesignApplyCmd(t *testing.T) {
 		}
 	})
 }
+
+// TestPlainEnvWarnings: a key-looking value in a plain env entry is named on stderr with the service,
+// the variable and what matched, never the value; an ordinary value and a secret variable's reference
+// are not flagged.
+func TestPlainEnvWarnings(t *testing.T) {
+	canary := "postgres://app:" + "Canary-7f3a9c@db:5432/app"
+	doc := json.RawMessage(`{"components":[{"kind":"service","name":"web","config":{"env":[` +
+		`{"name":"DATABASE_URL","value":"` + canary + `"},{"name":"LOG_LEVEL","value":"debug"}],` +
+		`"secret_env":[{"name":"STRIPE_KEY","ref":"alethia/11111111-2222-3333-4444-555555555555/0123456789abcdef0123456789abcdef/STRIPE_KEY"}]}}]}`)
+	got := plainEnvWarnings(doc)
+	if len(got) != 1 {
+		t.Fatalf("want one warning, got %v", got)
+	}
+	if strings.Contains(got[0], "Canary-7f3a9c") {
+		t.Fatalf("the warning echoes the value: %q", got[0])
+	}
+	if !strings.Contains(got[0], "DATABASE_URL") {
+		t.Errorf("the warning must name the variable: %q", got[0])
+	}
+	if n := len(plainEnvWarnings(json.RawMessage(`{"components":[]}`))); n != 0 {
+		t.Errorf("an empty design warns about nothing, got %d", n)
+	}
+}

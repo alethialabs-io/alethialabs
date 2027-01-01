@@ -314,3 +314,123 @@ run "a_pattern_subject_is_refused" {
 
   expect_failures = [var.bucket_bindings]
 }
+
+# ── Secret environment variables (#10684) ─────────────────────────────────────────────────────────
+#
+# 5. A design with bucket bindings and NO secret variable plans exactly what it planned before: the
+#    same roles, no secret policy, and an output record with no `secrets` key (the zero-diff promise
+#    for every existing project with bucket-bound services).
+# 6. A service with secret variables gets the read grant on exactly its listed names (each with the
+#    six-character ARN suffix wildcard, never a prefix), through its own role; a secret-only service
+#    gets a role too, trusting only its own ServiceAccount; a bucket-only service gains nothing.
+# 7. One service, one ServiceAccount: two different ServiceAccounts for one service are refused.
+
+run "bucket_bindings_without_secret_variables_plan_as_before" {
+  command = plan
+
+  variables {
+    bucket_bindings = {
+      web = { service_account = "web-bucket", buckets = { assets = "read-write" } }
+    }
+  }
+
+  assert {
+    condition     = length(aws_iam_role_policy.secret_env) == 0
+    error_message = "With no secret variable no secret policy may be planned."
+  }
+
+  assert {
+    condition     = toset(keys(aws_iam_role.bucket_identity)) == toset(["web"]) && aws_iam_role.bucket_identity["web"].description == "Bucket access for service web of cluster ${local.eks_name}; trusted only by default/web-bucket"
+    error_message = "A bucket-bound service must keep its role and its description unchanged."
+  }
+
+  assert {
+    condition     = keys(jsondecode(output.bucket_binding_identities)["web"]) == ["buckets", "region", "role_arn"]
+    error_message = "A bucket-only record must carry exactly the keys it had before (no `secrets`)."
+  }
+}
+
+run "secret_variables_are_readable_only_by_their_own_service" {
+  command = plan
+
+  variables {
+    bucket_bindings = {
+      web    = { service_account = "web-bucket", buckets = { assets = "read-write" } }
+      report = { service_account = "report-bucket", buckets = { reports = "read" } }
+    }
+    secret_env_bindings = {
+      web = { service_account = "web-bucket", secrets = [
+        "alethia/11111111-2222-3333-4444-555555555555/0123456789abcdef0123456789abcdef/STRIPE_KEY",
+        "alethia/11111111-2222-3333-4444-555555555555/0123456789abcdef0123456789abcdef/API_TOKEN",
+      ] }
+      worker = { service_account = "worker-bucket", secrets = [
+        "alethia/11111111-2222-3333-4444-555555555555/fedcba9876543210fedcba9876543210/QUEUE_KEY",
+      ] }
+    }
+  }
+
+  assert {
+    condition     = toset(keys(aws_iam_role.bucket_identity)) == toset(["web", "report", "worker"]) && toset(keys(aws_iam_role_policy.secret_env)) == toset(["web", "worker"])
+    error_message = "Each service with secret variables needs one secret policy on its own role; a bucket-only service gets none."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.secret_env["web"].policy).Statement == [{
+      Sid    = "ReadOwnSecrets"
+      Effect = "Allow"
+      Action = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+      Resource = [
+        "arn:aws:secretsmanager:us-east-1:270587882865:secret:alethia/11111111-2222-3333-4444-555555555555/0123456789abcdef0123456789abcdef/API_TOKEN-??????",
+        "arn:aws:secretsmanager:us-east-1:270587882865:secret:alethia/11111111-2222-3333-4444-555555555555/0123456789abcdef0123456789abcdef/STRIPE_KEY-??????",
+      ]
+    }]
+    error_message = "web's secret grant must name exactly its two secrets, each with the ARN suffix wildcard only."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.secret_env["web"].policy, "QUEUE_KEY") && !strcontains(aws_iam_role_policy.secret_env["worker"].policy, "STRIPE_KEY")
+    error_message = "A service's grant must not name another service's secret."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.secret_env["web"].policy, "/*") && !strcontains(aws_iam_role_policy.secret_env["web"].policy, "\"*\"")
+    error_message = "A secret grant must never be a prefix or a bare wildcard."
+  }
+
+  assert {
+    condition     = strcontains(aws_iam_role.bucket_identity["worker"].assume_role_policy, "system:serviceaccount:default:worker-bucket") && !strcontains(aws_iam_role.bucket_identity["worker"].assume_role_policy, "web-bucket")
+    error_message = "A secret-only service's role must trust exactly its own ServiceAccount."
+  }
+
+  assert {
+    condition     = !can(jsondecode(output.bucket_binding_identities)["report"].secrets) && length(jsondecode(output.bucket_binding_identities)["web"].secrets) == 2
+    error_message = "Only a service with secret variables carries `secrets` in the output."
+  }
+}
+
+run "one_service_one_service_account" {
+  command = plan
+
+  variables {
+    bucket_bindings = {
+      web = { service_account = "web-bucket", buckets = { assets = "read" } }
+    }
+    secret_env_bindings = {
+      web = { service_account = "web-other", secrets = ["alethia/11111111-2222-3333-4444-555555555555/0123456789abcdef0123456789abcdef/K"] }
+    }
+  }
+
+  expect_failures = [terraform_data.bucket_identity_guard]
+}
+
+run "a_secret_pattern_is_refused" {
+  command = plan
+
+  variables {
+    secret_env_bindings = {
+      web = { service_account = "web-bucket", secrets = ["alethia/*"] }
+    }
+  }
+
+  expect_failures = [var.secret_env_bindings]
+}

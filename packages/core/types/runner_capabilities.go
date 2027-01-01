@@ -70,5 +70,13 @@ const RunnerCapabilityServiceExposure = "service-exposure"
 // capability, and a job carrying it requires the capability at claim.
 const RunnerCapabilityEnvironmentTier = "environment-tier"
 
+// RunnerCapabilitySecretEnv: the runner builds secret environment variables (#10684) — it writes the
+// `secret_env_bindings` tfvar the AWS and Azure templates grant each service's own identity from, and
+// renders the service's own SecretStore and ExternalSecret (manifests/secret_env.go). It reads the
+// existing `services[].secret_env` key, so nothing is stripped; the console uses this capability to
+// REFUSE setting a secret value, and a plan or deploy carrying one, when the environment's live runners
+// all lack it, because an older runner would carry the reference and mount nothing.
+const RunnerCapabilitySecretEnv = "secret-env"
+
 // RunnerSnapshotCapabilities is every capability this build advertises.
-var RunnerSnapshotCapabilities = []string{RunnerCapabilityAddonByoMarker, RunnerCapabilityPreviewNamespacePrefix, RunnerCapabilityPlacementHostNamespaces, RunnerCapabilityByoAdmission, RunnerCapabilityIacEngineSelect, RunnerCapabilityProjectResourceName, RunnerCapabilityEnvironmentTier, RunnerCapabilityServiceExposure}
+var RunnerSnapshotCapabilities = []string{RunnerCapabilityAddonByoMarker, RunnerCapabilityPreviewNamespacePrefix, RunnerCapabilityPlacementHostNamespaces, RunnerCapabilityByoAdmission, RunnerCapabilityIacEngineSelect, RunnerCapabilityProjectResourceName, RunnerCapabilityEnvironmentTier, RunnerCapabilityServiceExposure, RunnerCapabilitySecretEnv}

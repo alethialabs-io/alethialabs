@@ -61,6 +61,10 @@ type App struct {
 	// SecretEnv are env vars sourced from a k8s Secret via valueFrom.secretKeyRef — W3
 	// binding credential facets, materialized keylessly by an ExternalSecret (#618).
 	SecretEnv []AppSecretEnv
+	// SecretEnvStore, when set, renders the service's own SecretStore and ExternalSecret for its secret
+	// environment variables after the workload (secret_env.go). Nil → not rendered (output
+	// byte-identical to an app without secret variables).
+	SecretEnvStore *secretEnvStoreSpec
 	// Sidecars are auxiliary containers co-scheduled in the app's pod. Used by the W3 keyless-DB
 	// binding path (#722): a per-cloud auth proxy the workload connects to over 127.0.0.1, so it
 	// holds no database password. Empty → not rendered (output byte-identical to a plain app).
@@ -864,7 +868,15 @@ func RenderApp(app App) (string, error) {
 			}
 		}
 	}
-	return renderWorkload(a)
+	out, err := renderWorkload(a)
+	if err != nil || a.SecretEnvStore == nil {
+		return out, err
+	}
+	objs, err := renderSecretEnvObjects(a)
+	if err != nil {
+		return "", err
+	}
+	return out + "---\n" + objs, nil
 }
 
 // renderWorkload executes the templates for a normalized App whose values RenderApp has already
@@ -1061,6 +1073,9 @@ func FromServices(services []types.ProjectServiceConfig, opts Options) (apps []A
 		// surfaces it alongside the skipped-service reasons — the app still renders (a missing
 		// required env fails loudly at boot; an empty one would silently connect to nothing).
 		binds := resolveBindings(s.Name, opts, s.Bindings)
+		// Secret environment variables (#10684): the service's own identity reads them through its own
+		// SecretStore. A service with none takes no part of this (secret_env.go).
+		secretStore := mergeSecretEnvResolution(&binds, resolveSecretEnv(s, opts), s.Name)
 		skipped = append(skipped, binds.unresolved...)
 		keyless = append(keyless, binds.keyless...)
 		env := append(append(make([]types.ServiceEnvVar, 0, len(s.Env)+len(binds.env)), s.Env...), binds.env...)
@@ -1087,6 +1102,7 @@ func FromServices(services []types.ProjectServiceConfig, opts Options) (apps []A
 			PodLabels:                 binds.podLabels,
 			Env:                       env,
 			SecretEnv:                 binds.secretEnv,
+			SecretEnvStore:            secretStore,
 			Sidecars:                  binds.sidecars,
 			Volumes:                   binds.volumes,
 			ImagePullSecrets:          opts.ImagePullSecrets,

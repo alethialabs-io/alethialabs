@@ -29,9 +29,16 @@
 # output below, labels the pod `azure.workload.identity/use: "true"` (the webhook keys on the pod),
 # and sets the account and container names as plain env.
 #
-# Nothing here exists unless a design binds a service to a bucket: every resource is keyed on
-# var.bucket_bindings, which the provider writes only when a binding exists, and the output is null
-# otherwise — an existing project plans with no change at all.
+# Nothing here exists unless a design binds a service to a bucket or gives it a secret environment
+# variable: every resource is keyed on var.bucket_bindings or var.secret_env_bindings, which the
+# provider writes only when such a service exists, and the output is null otherwise — an existing
+# project plans with no change at all.
+#
+# ONE IDENTITY PER SERVICE, shared by its containers and its secret variables (#10684): a pod runs as
+# one ServiceAccount. The identity set is the union of the two maps' keys; a bucket-only service keeps
+# exactly the identity and federated credential (names included) it had before. The Key Vault grant
+# is a separate role assignment per secret (secret_env_identity.tf), made only for a service with
+# secret variables, so no existing identity gains a permission.
 
 locals {
   # The namespace every bound service's pod runs in: the app namespace the provisioner renders into
@@ -39,6 +46,13 @@ locals {
   # tfvar can point a trust at another namespace, and so the BYO reserved-namespace scan
   # (packages/core/argocd/byo_reserved_derived_test.go) can read it.
   bucket_identity_namespace = "default"
+
+  # Every service with an identity, to its ServiceAccount. The guard refuses a service named in both
+  # maps with two ServiceAccounts.
+  service_identity_accounts = merge(
+    { for svc, s in var.secret_env_bindings : svc => s.service_account },
+    { for svc, b in var.bucket_bindings : svc => b.service_account },
+  )
 
   bucket_identity_pairs = {
     for p in flatten([
@@ -59,24 +73,29 @@ locals {
 # identity federated to a cluster that does not exist, or a grant on a container this project does
 # not build. Plain variables only, so this is decided before anything is created.
 resource "terraform_data" "bucket_identity_guard" {
-  count = length(var.bucket_bindings) > 0 ? 1 : 0
+  count = length(local.service_identity_accounts) > 0 ? 1 : 0
 
   lifecycle {
     precondition {
       condition     = var.provision_aks
-      error_message = "BUCKET-IDENTITY-001: bucket_bindings needs provision_aks = true. A bucket identity is federated to this environment's own cluster; without one there is nothing to trust."
+      error_message = "BUCKET-IDENTITY-001: bucket_bindings and secret_env_bindings need provision_aks = true. A service identity is federated to this environment's own cluster; without one there is nothing to trust."
     }
     precondition {
-      condition     = var.create_storage_account && alltrue([for p in values(local.bucket_identity_pairs) : contains(local.bucket_identity_known_containers, p.container)])
+      condition     = alltrue([for svc, s in var.secret_env_bindings : !contains(keys(var.bucket_bindings), svc) || var.bucket_bindings[svc].service_account == s.service_account])
+      error_message = "BUCKET-IDENTITY-003: a service is named in bucket_bindings and secret_env_bindings with two different ServiceAccounts. A pod runs as one ServiceAccount, so one service has one identity."
+    }
+    precondition {
+      condition     = length(local.bucket_identity_pairs) == 0 || (var.create_storage_account && alltrue([for p in values(local.bucket_identity_pairs) : contains(local.bucket_identity_known_containers, p.container)]))
       error_message = "BUCKET-IDENTITY-002: a bucket_bindings entry names a container that is not in storage_containers, or create_storage_account is false. A service can only be bound to a container this project builds."
     }
   }
 }
 
 resource "azurerm_user_assigned_identity" "bucket_identity" {
-  for_each = var.bucket_bindings
+  for_each = local.service_identity_accounts
 
-  name                = "${local.aks_name}-bkt-${each.key}"
+  # A bucket-bound service keeps the name its identity always had.
+  name                = contains(keys(var.bucket_bindings), each.key) ? "${local.aks_name}-bkt-${each.key}" : "${local.aks_name}-sec-${each.key}"
   resource_group_name = local.resource_group_name
   location            = var.location
 
@@ -86,13 +105,13 @@ resource "azurerm_user_assigned_identity" "bucket_identity" {
 }
 
 resource "azurerm_federated_identity_credential" "bucket_identity" {
-  for_each = var.bucket_bindings
+  for_each = local.service_identity_accounts
 
-  name                      = "bucket-${each.key}"
+  name                      = contains(keys(var.bucket_bindings), each.key) ? "bucket-${each.key}" : "secret-env-${each.key}"
   user_assigned_identity_id = azurerm_user_assigned_identity.bucket_identity[each.key].id
   audience                  = ["api://AzureADTokenExchange"]
   issuer                    = local.bucket_identity_issuer
-  subject                   = "system:serviceaccount:${local.bucket_identity_namespace}:${each.value.service_account}"
+  subject                   = "system:serviceaccount:${local.bucket_identity_namespace}:${each.value}"
 }
 
 resource "azurerm_role_assignment" "bucket_identity" {
@@ -110,13 +129,19 @@ resource "azurerm_role_assignment" "bucket_identity" {
 # (packages/core/provisioner/manifests_gen.go strOutputs). Null — absent from state and from the plan
 # — when no service is bound to a bucket. A client id is an identifier, not a credential: it is useful
 # only to a pod the federated credential above already admits.
+# A service with secret variables also carries `vault_uri` (the environment's Key Vault), `tenant_id`
+# (the tenant its SecretStore authenticates in) and `secrets` (the names it may read). A bucket-only service's record is exactly what it was before.
 output "bucket_binding_identities" {
-  description = "JSON: service → {client_id, account, buckets: {container → container name}} for every service bound to a bucket; null when none is."
-  value = length(var.bucket_bindings) == 0 ? null : jsonencode({
-    for svc, b in var.bucket_bindings : svc => {
-      client_id = azurerm_user_assigned_identity.bucket_identity[svc].client_id
-      account   = local.bucket_identity_account_name
-      buckets   = { for c, _ in b.buckets : c => c }
-    }
+  description = "JSON: service → {client_id, account, buckets: {container → container name}[, vault_uri, tenant_id, secrets: [name]]} for every service bound to a bucket or with secret variables; null when none is."
+  value = length(local.service_identity_accounts) == 0 ? null : jsonencode({
+    for svc, _ in local.service_identity_accounts : svc => merge(
+      {
+        client_id = azurerm_user_assigned_identity.bucket_identity[svc].client_id
+        account   = local.bucket_identity_account_name
+        buckets   = { for c, _ in try(var.bucket_bindings[svc].buckets, {}) : c => c }
+      },
+      # Encoded on both arms so the two results have one type; decoded back into the record.
+      jsondecode(contains(keys(var.secret_env_bindings), svc) ? jsonencode({ vault_uri = module.key_vault.vault_uri, tenant_id = data.azurerm_client_config.current.tenant_id, secrets = sort(var.secret_env_bindings[svc].secrets) }) : "{}"),
+    )
   })
 }

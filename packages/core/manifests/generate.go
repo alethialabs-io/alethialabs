@@ -104,6 +104,10 @@ type Options struct {
 	// binding's non-secret facets into concrete env values. Nil/empty is fine — a service with
 	// no bindings needs none. The per-cloud endpoint output keys are selected by Provider.
 	Outputs map[string]string
+	// EnvironmentID is the environment being rendered (types.ProjectConfig.EnvironmentID). Secret
+	// environment variables name their store entries with it (SecretEnvRef); empty → a service with
+	// secret variables gets none of them, reported (fail-closed). Nothing else reads it.
+	EnvironmentID string
 	// Provider is the cloud the project provisioned on (a types.CloudProvider value) — it selects
 	// the per-cloud tofu endpoint output keys a binding's endpoint facet resolves from. Empty → no
 	// endpoint resolves (every endpoint facet is reported unresolvable, fail-closed).

@@ -35,3 +35,25 @@ func bucketBindingsTfvar(config *types.ProjectConfig) map[string]interface{} {
 	}
 	return out
 }
+
+// secretEnvBindingsTfvar builds the `secret_env_bindings` tfvar (infra/templates/project/{aws,azure}/
+// secret_env_identity.tf, #10684): rendered service name → {service_account, secrets: [store name]}.
+// The ServiceAccount is the service's one identity (the bucket one), and the names come from
+// manifests.SecretEnvServices — the function the renderer checks the identity output against — so the
+// grant and the SecretStore cannot disagree. Empty when no service has a secret variable.
+//
+// The cloud is a parameter, not read from config, because each provider calls this for itself.
+func secretEnvBindingsTfvar(config *types.ProjectConfig, cloud string) map[string]interface{} {
+	out := map[string]interface{}{}
+	for svc, names := range manifests.SecretEnvServices(config.Services, config.EnvironmentID, cloud) {
+		secrets := make([]interface{}, len(names))
+		for i, n := range names {
+			secrets[i] = n
+		}
+		out[svc] = map[string]interface{}{
+			"service_account": manifests.BucketIdentityServiceAccount(svc),
+			"secrets":         secrets,
+		}
+	}
+	return out
+}

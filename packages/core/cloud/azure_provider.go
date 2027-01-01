@@ -96,7 +96,7 @@ var (
 		"classification_tags", "cosmos_db_collections", "create_azure_cache", "create_azure_db",
 		"create_cosmos_db", "create_service_bus", "create_storage_account", "custom_secret_keepers", "custom_secrets",
 		"environment", "existing_resource_group_name", "location", "project_name", "provision_acr", "provision_aks", "provision_vnet",
-		"service_bus_queues", "service_bus_topics", "single_nat_gateway", "storage_containers",
+		"secret_env_bindings", "service_bus_queues", "service_bus_topics", "single_nat_gateway", "storage_containers",
 		"subnet_ids", "subscription_id", "vnet_allowed_cidr_blocks", "vnet_cidr", "vnet_id",
 	}
 
@@ -202,6 +202,11 @@ func (p *azureProvider) ProviderTfvars(config *types.ProjectConfig) map[string]i
 	// design with none renders byte-identical tfvars and plans no change.
 	if bb := bucketBindingsTfvar(config); len(bb) > 0 {
 		tfvars["bucket_bindings"] = bb
+	}
+	// Secret environment variables (#10684): the read grant of each service's own identity, written
+	// ONLY when a service has a secret variable, so every other design's tfvars are unchanged.
+	if sb := secretEnvBindingsTfvar(config, string(types.CloudProviderAzure)); len(sb) > 0 {
+		tfvars["secret_env_bindings"] = sb
 	}
 
 	if len(config.Databases) > 0 {
