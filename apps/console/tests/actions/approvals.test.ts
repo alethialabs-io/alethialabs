@@ -23,6 +23,7 @@ vi.mock("@/lib/db", () => ({ withActorScope }));
 
 import { decideApplyApproval } from "@/app/server/actions/approvals";
 import { ApprovalError, type ApprovalErrorCode } from "@/lib/approvals/refusal";
+import { ApprovalOutbox } from "@/lib/approvals/events";
 
 const ID = "00000000-0000-4000-8000-000000000050";
 const USER = "00000000-0000-4000-8000-000000000001";
@@ -96,6 +97,8 @@ describe("decideApplyApproval", () => {
 			expect.objectContaining({ sessionId: "s1", actor: expect.objectContaining({ credential: "session" }) }),
 			ID,
 			{ decision: "reject", confirmEnvironmentName: undefined, reason: undefined, fullReview: false },
+			// #10688: the decision's Activity row is queued on the outbox and written after the commit.
+			expect.any(ApprovalOutbox),
 		);
 	});
 
@@ -104,9 +107,9 @@ describe("decideApplyApproval", () => {
 	it("passes the full review's acknowledgement through only as `true`", async () => {
 		decideApproval.mockResolvedValue({ ok: false, error: new ApprovalError("not_pending", "That approval expired.") });
 		await decideApplyApproval({ approvalId: ID, decision: "approve", fullReview: true });
-		expect(decideApproval).toHaveBeenLastCalledWith({}, expect.anything(), ID, expect.objectContaining({ fullReview: true }));
+		expect(decideApproval).toHaveBeenLastCalledWith({}, expect.anything(), ID, expect.objectContaining({ fullReview: true }), expect.any(ApprovalOutbox));
 		await decideApplyApproval({ approvalId: ID, decision: "approve" });
-		expect(decideApproval).toHaveBeenLastCalledWith({}, expect.anything(), ID, expect.objectContaining({ fullReview: false }));
+		expect(decideApproval).toHaveBeenLastCalledWith({}, expect.anything(), ID, expect.objectContaining({ fullReview: false }), expect.any(ApprovalOutbox));
 	});
 
 	it("rejects an acknowledgement that is not the literal `true`, before the engine is asked", async () => {

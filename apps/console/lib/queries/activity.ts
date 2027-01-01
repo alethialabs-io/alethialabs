@@ -19,6 +19,9 @@ import type {
 	ActivityRow,
 } from "@/app/server/actions/activity";
 import { SYSTEM_ACTOR_ID, SYSTEM_ACTOR_LABEL } from "@/lib/authz/system-actor";
+import type { ResolvedScope } from "@/lib/authz/types";
+import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
+import { getEnterprise } from "@/lib/enterprise";
 import { getServiceDb } from "@/lib/db";
 import { likeTerm } from "@/lib/db/like";
 import { authzActivityLog, projects, user } from "@/lib/db/schema";
@@ -83,6 +86,40 @@ export interface ActivityFacets {
 	decisions: FacetOption[];
 }
 
+// RETENTION IS SCOPE, CLAMPED ON THE SERVER (DECISIONS A-39, #10688). The plan's
+// `activity.retentionDays` used to bind only the UI's range picker (activity-log.tsx): the log itself,
+// the CLI route and the export answered every row the 365-day GC had kept, so a Hobby org could read
+// a year back with `alethia activity` or a hand-written `?from=`. Every server read of the log now
+// takes an {@link ActivityReadScope} — the org AND the plan's horizon — and puts `ts >= horizon` beside
+// `org_id = …` as a scope predicate: on the rows pass and on every facet pass (so a count cannot reveal
+// an event the plan may not read), whatever window the caller sent. The horizon is computed here from
+// the actor, never taken from the request.
+
+/** The org a read of the Activity log is for, and how many days back its plan may read. */
+export interface ActivityReadScope {
+	orgId: string;
+	retentionDays: number;
+}
+
+/** The earliest instant a plan with `retentionDays` may read, as of `now`. */
+export function activityRetentionFloor(retentionDays: number, now: Date = new Date()): Date {
+	const days = Number.isFinite(retentionDays) && retentionDays > 0 ? retentionDays : COMMUNITY_ENTITLEMENTS.quotas.activityRetentionDays;
+	return new Date(now.getTime() - days * 86_400_000);
+}
+
+/**
+ * The read scope of `actor`: its org, and its org's plan retention — from the entitlements the scope
+ * carries, else resolved for that org now (a CLI actor may be built without them), else the community
+ * floor. Never from the request.
+ */
+export async function activityReadScopeOf(actor: ResolvedScope): Promise<ActivityReadScope> {
+	const entitlements =
+		actor.entitlements ??
+		(await getEnterprise()?.resolveEntitlements?.(actor.orgId)) ??
+		COMMUNITY_ENTITLEMENTS;
+	return { orgId: actor.orgId, retentionDays: entitlements.quotas.activityRetentionDays };
+}
+
 /** The two decision values, in the order the Events sheet lists them. */
 const DECISIONS = ["allow", "deny"] as const;
 
@@ -102,13 +139,28 @@ export function activitySelect() {
 		decision: authzActivityLog.decision,
 		reason: authzActivityLog.reason,
 		details: authzActivityLog.details,
+		// The event contract's columns (#10665): the catalogued name, the typed actor and the place.
+		event: authzActivityLog.event,
+		actorKind: authzActivityLog.actor_kind,
+		via: authzActivityLog.via,
+		client: authzActivityLog.client,
+		projectId: authzActivityLog.project_id,
+		environmentId: authzActivityLog.environment_id,
+		jobId: authzActivityLog.job_id,
+		approvalId: authzActivityLog.approval_id,
 		ts: authzActivityLog.ts,
 	};
 }
 
-/** The scope predicates — the org, and the pinned project when there is one. Nothing else. */
-function scopeOf(orgId: string, projectId: string | undefined): SQL[] {
-	const scope = [eq(authzActivityLog.org_id, orgId)];
+/**
+ * The scope predicates — the org, the plan's retention horizon, and the pinned project when there is
+ * one. Nothing else.
+ */
+function scopeOf(readScope: ActivityReadScope, projectId: string | undefined, now: Date): SQL[] {
+	const scope = [
+		eq(authzActivityLog.org_id, readScope.orgId),
+		gte(authzActivityLog.ts, activityRetentionFloor(readScope.retentionDays, now)),
+	];
 	if (projectId) scope.push(eq(authzActivityLog.resource_id, projectId));
 	return scope;
 }
@@ -131,13 +183,15 @@ function countsOf(
  * `scopeOf()` and nothing from the query) and whether that log holds anything at all.
  */
 export async function queryActivityPage(
-	orgId: string,
+	readScope: ActivityReadScope,
 	query: ActivityQuery = {},
 	page: KeysetPageRequest = { limit: KEYSET_DEFAULT_LIMIT },
+	now: Date = new Date(),
 ): Promise<ActivityPage> {
 	const db = getServiceDb();
 	const { limit, cursor } = page;
-	const scope = scopeOf(orgId, query.projectId);
+	const orgId = readScope.orgId;
+	const scope = scopeOf(readScope, query.projectId, now);
 	const search = searchTerm(query.search);
 	// A relative window (`within`) is resolved now, at read time (#6740).
 	const bounds = activityTimeBounds(query);
@@ -186,7 +240,7 @@ export async function queryActivityPage(
 	const firstPage = cursor === undefined;
 	const [rows, facets] = await Promise.all([
 		rowsPass,
-		firstPage ? queryActivityFacets(orgId, query.projectId) : Promise.resolve(null),
+		firstPage ? queryActivityFacets(readScope, query.projectId, now) : Promise.resolve(null),
 	]);
 
 	const cut = keysetPage(rows, limit, (r) => ({ at: r.ts, id: r.id }));
@@ -210,11 +264,13 @@ export async function queryActivityPage(
  * skipped on a project's own feed: its scope already IS one project, and the facet is hidden.
  */
 async function queryActivityFacets(
-	orgId: string,
+	readScope: ActivityReadScope,
 	projectId: string | undefined,
+	now: Date,
 ): Promise<ActivityFacets> {
 	const db = getServiceDb();
-	const scope = and(...scopeOf(orgId, projectId));
+	const orgId = readScope.orgId;
+	const scope = and(...scopeOf(readScope, projectId, now));
 
 	const actorPass = db
 		.select({

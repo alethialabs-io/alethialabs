@@ -19,6 +19,8 @@ import { planDigestOf } from "./plan-binding";
 import { applyRequirement, policyRefusalMessage } from "./policy";
 import { raiseApprovalWaiting, resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { ApprovalError } from "./refusal";
+import { actorFromScope, systemActor } from "@/lib/events/actor";
+import { APPROVAL_RECORD_COLUMNS, type ApprovalOutbox } from "./events";
 import type { ApplyOperation } from "./types";
 
 /** The longest requester note kept. It is untrusted text, shown as such. */
@@ -45,11 +47,17 @@ export interface ApprovalRequestInput {
  * when the org's agent policy refuses the operation outright (including, through the enterprise agent
  * policy, an OAuth client outside the org's allow-list). A pending approval of an older plan for
  * the same environment and operation is marked superseded.
+ *
+ * The Activity rows it causes (#10688) go to `outbox`, written once the caller's transaction commits
+ * (lib/approvals/events.ts `withApprovalRecord`): `approval.requested` for a request this call created
+ * (a repeat that returns the live one records nothing), and `approval.expired` for a live request of the
+ * same requester it found past its expiry.
  */
 export async function requestApproval(
 	db: Executor,
 	actor: Actor,
 	input: ApprovalRequestInput,
+	outbox: ApprovalOutbox,
 ): Promise<ApplyApproval> {
 	const [plan] = await db
 		.select({
@@ -136,8 +144,11 @@ export async function requestApproval(
 				lte(applyApprovals.expires_at, sql`now()`),
 			),
 		)
-		.returning({ id: applyApprovals.id });
-	for (const row of expired) resolveApprovalWaiting(actor.orgId, "apply", row.id, "expired");
+		.returning(APPROVAL_RECORD_COLUMNS);
+	for (const row of expired) {
+		resolveApprovalWaiting(actor.orgId, "apply", row.id, "expired");
+		outbox.add({ event: "approval.expired", actor: systemActor("schedule"), approval: row });
+	}
 	// An older plan's live approval for this environment and operation is void now (§4.3): the
 	// machine's `supersede`.
 	const superseded = await db
@@ -155,7 +166,7 @@ export async function requestApproval(
 	for (const row of superseded) resolveApprovalWaiting(actor.orgId, "apply", row.id);
 
 	const reason = input.reason?.trim().slice(0, MAX_REASON_LENGTH) || null;
-	await db
+	const created = await db
 		.insert(applyApprovals)
 		.values({
 			org_id: actor.orgId,
@@ -171,13 +182,17 @@ export async function requestApproval(
 			reason,
 			expires_at: sql`now() + make_interval(mins => ${policy.approvalTtlMinutes})`,
 		})
-		.onConflictDoNothing();
+		.onConflictDoNothing()
+		.returning(APPROVAL_RECORD_COLUMNS);
 	const [live] = await db
 		.select()
 		.from(applyApprovals)
 		.where(and(sameRequester, inArray(applyApprovals.status, [...APPLY_APPROVAL_LIVE])))
 		.limit(1);
 	if (!live) throw new Error("apply_approvals: the requested approval was not readable after insert");
+	// Asked, once: only the call whose insert created the row records it.
+	const [inserted] = created;
+	if (inserted) outbox.add({ event: "approval.requested", actor: actorFromScope(actor), approval: inserted });
 	// "Waiting on a person" (lib/alerts/approval-alerts.ts). A repeated request returns the same live
 	// approval, and its raise only bumps the one alert.
 	if (live.status === "pending") {

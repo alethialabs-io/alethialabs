@@ -28,6 +28,8 @@ import { describeIfDb } from "./db";
 vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/authz/guard")>()),
 	authorize: vi.fn(),
+	// #10688: the job actions authorize deferred (no row on allow); it answers what `authorize` answers.
+	authorizeDeferred: vi.fn(async (...a: Parameters<typeof import("@/lib/authz/guard")["authorize"]>) => (await import("@/lib/authz/guard")).authorize(...a)),
 }));
 vi.mock("@/lib/billing/usage-guard", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/billing/usage-guard")>()),
