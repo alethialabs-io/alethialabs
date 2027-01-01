@@ -177,7 +177,6 @@
 		"which": "Which organization",
 		"price": "{price} per seat a month excl. VAT, {minutes, number} runner minutes included",
 		"priceInclVat": "{price} per seat a month incl. {rate}% VAT, {minutes, number} runner minutes included",
-		"firstMonthFree": "first month free",
 		"trialNoCard": "{days} days free, no card",
 		"onPlanAlready": "On {plan} already",
 		"ownerOnly": "Ask an owner to buy a plan",

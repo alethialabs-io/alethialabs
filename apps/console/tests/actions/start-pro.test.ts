@@ -93,6 +93,9 @@ vi.mock("@/lib/billing/pricing", () => ({
 		priceQuote: "price_pro_now+price_meter_now",
 	})),
 }));
+// The org's billable members, as `countBillableSeats` counts them: the modal's seats and the checkout's
+// quantity both read this.
+vi.mock("@/lib/billing/seats", () => ({ countBillableSeats: vi.fn(async () => 1) }));
 vi.mock("@/lib/billing/operator-alert", () => ({ alertOperator: vi.fn(async () => true) }));
 // Stripe sells on this console (a key is configured), so the modal quotes what Stripe would charge.
 vi.mock("@/lib/billing/config", async (importOriginal) => ({
@@ -124,6 +127,7 @@ import { setActiveOrganization } from "@/app/server/actions/workspace";
 import { displaySaleCurrency } from "@/lib/billing/currency";
 import { saleSeatQuote } from "@/lib/billing/subscription-price";
 import { directCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
+import { countBillableSeats } from "@/lib/billing/seats";
 
 const ORG_A = "00000000-0000-4000-8000-00000000000a";
 /** The quote of the sale the mocked `getPlanPrice` reads, as the modal sends it back. */
@@ -141,6 +145,7 @@ beforeEach(() => {
 	h.actorOrg = ORG_A;
 	h.mayBuy = new Set([ORG_A]);
 	h.billing = null;
+	vi.mocked(countBillableSeats).mockResolvedValue(1);
 });
 
 describe("readStartPro", () => {
@@ -315,6 +320,38 @@ describe("startProFor", () => {
 		const result = await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: QUOTE });
 		expect(result).toMatchObject({ ok: false, error: { kind: "conflict" } });
 		expect(result.ok ? null : "message" in result.error ? result.error.message : null).toEqual(expect.any(String));
+	});
+
+	// PAY NOW IS CHARGED TODAY, FOR THE SEATS QUOTED (page look r5 §6, finding 1): the modal quoted
+	// `seats` from the same count the checkout bills, and the modal's checkout never carries a free
+	// month. `tests/actions/billing-subscription.test.ts` pins the order → Stripe params half.
+	it.each([1, 3])("Pay now with %i seat(s): the quoted order is the order checkout is asked for", async (seats) => {
+		vi.mocked(countBillableSeats).mockResolvedValue(seats);
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		const [row] = (await readStartPro()).orgs;
+		expect(row).toMatchObject({ seats, priceCents: 2500, currency: "usd", priceQuote: QUOTE });
+
+		const result = await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: QUOTE, seats: row?.seats });
+		expect(result).toMatchObject({ ok: true, data: { kind: "checkout" } });
+		expect(createCheckoutSession).toHaveBeenCalledWith(
+			"pro",
+			expect.objectContaining({ priceQuote: QUOTE, start: "pay-now" }),
+		);
+	});
+
+	it("buys nothing when the seat count moved since the quote, and shows the new order", async () => {
+		vi.mocked(countBillableSeats).mockResolvedValue(3);
+		const result = await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: QUOTE, seats: 2 });
+		expect(result).toMatchObject({ ok: true, data: { kind: "price-changed", price: { seats: 3, priceCents: 2500 } } });
+		expect(createCheckoutSession).not.toHaveBeenCalled();
+	});
+
+	it("keeps the free first month only on /start's server-started checkout", async () => {
+		await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: SERVER_STARTED_SALE });
+		expect(createCheckoutSession).toHaveBeenLastCalledWith(
+			"pro",
+			expect.objectContaining({ start: "first-month-free" }),
+		);
 	});
 
 	it("sends the shown quote to the purchase, and /start's server-started marker as it is", async () => {
