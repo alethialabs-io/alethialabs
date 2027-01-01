@@ -37,7 +37,7 @@ BEGIN
     'project_storage_buckets', 'project_chart_workloads', 'jobs',
     'environment_protection_rules', 'environment_promotions',
     'support_cases', 'deployments', 'cluster_upgrade_runs',
-    'backup_policies', 'restore_runs', 'restore_drills'
+    'backup_policies', 'restore_runs', 'restore_drills', 'previews'
   ]) LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %1$s_updated_at ON public.%1$I', tbl);
     EXECUTE format(
@@ -5226,6 +5226,183 @@ DO $$ BEGIN
     EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.backup_policies FROM alethia_app';
     EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.restore_runs FROM alethia_app';
     EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.restore_drills FROM alethia_app';
+  END IF;
+END $$;
+
+-- ── The preview table (GP-D2-04, #10693; lib/db/schema/previews.ts) ──────────────────────────────────
+--
+-- THE ORG IS THE DATABASE'S COPY, as for deployments, upgrades and backups: previews take org_id from
+-- their project (derive_component_org_id), and a project that changes org takes its rows along.
+DROP TRIGGER IF EXISTS previews_derive_org_id ON public.previews;
+CREATE TRIGGER previews_derive_org_id BEFORE INSERT OR UPDATE OF project_id, org_id ON public.previews
+  FOR EACH ROW EXECUTE FUNCTION public.derive_component_org_id();
+
+CREATE OR REPLACE FUNCTION public.propagate_project_org_id_to_previews()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  UPDATE public.previews SET org_id = NEW.org_id
+   WHERE project_id = NEW.id AND org_id IS DISTINCT FROM NEW.org_id;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS projects_propagate_org_id_to_previews ON public.projects;
+CREATE TRIGGER projects_propagate_org_id_to_previews
+  AFTER UPDATE OF org_id ON public.projects
+  FOR EACH ROW WHEN (OLD.org_id IS DISTINCT FROM NEW.org_id)
+  EXECUTE FUNCTION public.propagate_project_org_id_to_previews();
+
+-- THE TARGET IS BOUND ON INSERT. RLS checks org_id only; nothing there ties the ids to each other.
+-- The environment must be one of the project's and not a production one (previews run on the
+-- non-production cluster, R-28). The cluster must be the project's (a namespace environment on a shared
+-- fabric runs on the fabric's cluster, whose row another environment owns). The pull request must be a
+-- GitHub App pull request of the project's org, and the copied repository id, number and fork flag must
+-- be its own. Cluster and pull request must exist when the row is written: NULL only ever arrives later,
+-- by their deletion (ON DELETE SET NULL). previews_keep_history refuses any later change of these
+-- columns. Definer rights, because the pull request and its repository are read under their own RLS
+-- (the executor writes on the service role; the lookup must not depend on the caller's GUCs); every
+-- read is bounded to the project's own org.
+CREATE OR REPLACE FUNCTION public.previews_bind()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.project_environments e
+                  WHERE e.id = NEW.environment_id AND e.project_id = NEW.project_id
+                    AND e.stage <> 'production') THEN
+    RAISE EXCEPTION 'previews: environment % is not a non-production environment of project %', NEW.environment_id, NEW.project_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.cluster_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.project_cluster c
+                  WHERE c.id = NEW.cluster_id AND c.project_id = NEW.project_id) THEN
+    RAISE EXCEPTION 'previews: cluster % is not a cluster of project %', NEW.cluster_id, NEW.project_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  -- The git App tables are GitHub's (git_installations has no provider column).
+  IF NEW.git_provider <> 'github' OR NEW.pull_request_id IS NULL OR NOT EXISTS (
+       SELECT 1 FROM public.git_pull_requests pr
+         JOIN public.git_installation_repos r ON r.id = pr.repo_id
+         JOIN public.projects p ON p.id = NEW.project_id
+        WHERE pr.id = NEW.pull_request_id AND pr.org_id = p.org_id AND r.org_id = p.org_id
+          AND r.provider_repo_id = NEW.provider_repo_id AND pr.number = NEW.pull_request_number
+          AND pr.is_fork = NEW.is_fork) THEN
+    RAISE EXCEPTION 'previews: pull request % is not pull request #% of repository % in this org, as copied', NEW.pull_request_id, NEW.pull_request_number, NEW.provider_repo_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS previews_bind ON public.previews;
+CREATE TRIGGER previews_bind
+  BEFORE INSERT ON public.previews
+  FOR EACH ROW EXECUTE FUNCTION public.previews_bind();
+
+-- HISTORY IS KEPT: a PREVIEW. On every UPDATE:
+--   * What was opened (project, environment, repository and pull request identity, branch, fork, own
+--     database, namespace, cluster name, opener, hard cap, created_at) is immutable: everything except
+--     the mutable list. A column added later is immutable until put on it on purpose.
+--   * The cluster and the pull request may only be cleared, by their deletion. A live preview that
+--     loses its cluster is ended here as torn_down / cluster_removed, by the system.
+--   * The URL and the cost line reference are set once.
+--   * A change of expires_at records who made it (ttl_extended_at moves with it); the CHECKs keep it
+--     within the hard cap.
+--   * A final preview is frozen: only org_id and the pruning of its references may touch it.
+CREATE OR REPLACE FUNCTION public.previews_keep_history()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+  mutable CONSTANT text[] := ARRAY['org_id', 'cluster_id', 'pull_request_id', 'head_sha', 'last_deployed_at',
+    'url_host', 'cost_line_ref', 'state', 'live_at', 'asleep_since', 'expires_at', 'ttl_extended_at',
+    'ttl_extended_actor_kind', 'ttl_extended_actor_id', 'ttl_extended_via', 'ttl_extended_client',
+    'ttl_extended_credential_ref', 'provision_job_id', 'teardown_job_id', 'teardown_actor_kind',
+    'teardown_actor_id', 'teardown_via', 'teardown_client', 'teardown_credential_ref', 'end_reason',
+    'end_detail', 'ended_at', 'updated_at'];
+  refs CONSTANT text[] := ARRAY['org_id', 'cluster_id', 'pull_request_id', 'provision_job_id',
+    'teardown_job_id', 'updated_at'];
+  live CONSTANT text[] := ARRAY['requested', 'provisioning', 'live', 'asleep', 'expiring'];
+  o jsonb := to_jsonb(OLD);
+  n jsonb := to_jsonb(NEW);
+BEGIN
+  IF (n - mutable) IS DISTINCT FROM (o - mutable) THEN
+    RAISE EXCEPTION 'previews: preview % keeps what was opened; open a new preview instead', OLD.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF public.backup_ref_moved(o, n, 'cluster_id', false) OR public.backup_ref_moved(o, n, 'pull_request_id', false) THEN
+    RAISE EXCEPTION 'previews: preview % cannot move to another cluster or pull request', OLD.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.cluster_id IS NOT NULL AND NEW.cluster_id IS NULL AND OLD.state = ANY (live) THEN
+    NEW.state := 'torn_down';
+    NEW.asleep_since := NULL;
+    NEW.end_reason := 'cluster_removed';
+    NEW.end_detail := NULL;
+    NEW.ended_at := now();
+    NEW.teardown_actor_kind := 'system';
+    NEW.teardown_actor_id := '00000000-0000-0000-0000-000000000001';
+    NEW.teardown_via := 'runner';
+    NEW.teardown_client := NULL;
+    NEW.teardown_credential_ref := NULL;
+    RETURN NEW;
+  END IF;
+  IF (OLD.url_host IS NOT NULL AND NEW.url_host IS DISTINCT FROM OLD.url_host)
+     OR (OLD.cost_line_ref IS NOT NULL AND NEW.cost_line_ref IS DISTINCT FROM OLD.cost_line_ref) THEN
+    RAISE EXCEPTION 'previews: preview % keeps its URL and its cost line reference', OLD.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.expires_at IS DISTINCT FROM OLD.expires_at AND NEW.ttl_extended_at IS NOT DISTINCT FROM OLD.ttl_extended_at THEN
+    RAISE EXCEPTION 'previews: preview % records who changed its time to live', OLD.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NOT (OLD.state = ANY (live)) AND (
+       (n - refs) IS DISTINCT FROM (o - refs)
+       OR public.backup_ref_moved(o, n, 'provision_job_id', false)
+       OR public.backup_ref_moved(o, n, 'teardown_job_id', false)) THEN
+    RAISE EXCEPTION 'previews: preview % is finished (%) and is kept as it ended', OLD.id, OLD.state
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS previews_keep_history ON public.previews;
+CREATE TRIGGER previews_keep_history
+  BEFORE UPDATE ON public.previews
+  FOR EACH ROW EXECUTE FUNCTION public.previews_keep_history();
+
+-- NOT DELETED DIRECTLY. A preview goes only with its environment or project (a cascade, which fires
+-- this at trigger depth 2 or more, from the foreign key's own trigger). A DELETE statement naming the
+-- table fires it at depth 1 and is refused, on every role: a preview ends as `torn_down`, and there is
+-- no retention pass to make room for (the schema file's RETENTION). Shares the backup tables' function.
+DROP TRIGGER IF EXISTS previews_keep_history_on_delete ON public.previews;
+CREATE TRIGGER previews_keep_history_on_delete BEFORE DELETE ON public.previews
+  FOR EACH ROW EXECUTE FUNCTION public.backup_keep_history_on_delete();
+
+-- ROW SECURITY. Org-bounded reads, the projects/jobs arm (NULL GUCs deny). The app role writes
+-- nothing: previews are written by the preview executor on the service role, reacting to the git App's
+-- events and to requests that reach it through the job path. The write grants are revoked so an
+-- attempt fails loudly. ENABLE first; not FORCEd, as no table here is.
+DO $$
+BEGIN
+  ALTER TABLE public.previews ENABLE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS owner_all ON public.previews;
+  DROP POLICY IF EXISTS org_read ON public.previews;
+  CREATE POLICY org_read ON public.previews FOR SELECT
+    USING (org_id = current_setting('app.current_org', true)::uuid
+           OR org_id = current_setting('app.current_owner', true)::uuid);
+END $$;
+
+-- The top-of-file GRANT re-runs on every migrate, so this REVOKE must stay below it.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.previews FROM alethia_app';
   END IF;
 END $$;
 

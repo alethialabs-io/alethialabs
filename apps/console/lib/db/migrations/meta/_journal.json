@@ -1688,6 +1688,13 @@
       "when": 1798790423006,
       "tag": "0240_clammy_cable",
       "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1798798245839,
+      "tag": "0241_big_nitro",
+      "breakpoints": true
     }
   ]
 }
