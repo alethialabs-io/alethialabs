@@ -10,7 +10,7 @@
 // `__screenshots__/confirm-delete-project-<theme>-<width>.png`. The shot shows the red "Delete
 // project" trigger behind the scrim and the destroy-level dialog with its name typed, so its red
 // confirm button is armed beside the outline Cancel. This test never presses it. A second shot,
-// `org-danger-zone-<theme>-<width>.png`, scrolls Settings › General to its danger zone, which sits
+// `danger-zone-org-<theme>-<width>.png`, scrolls Settings › General to its danger zone, which sits
 // below the fold of the route's own shots, so "Leave organization" and "Delete organization" are
 // pinned too.
 //
@@ -77,7 +77,8 @@ const DELETE_PROJECT_OPEN: VisualState = {
  * the controls the 2027-01-01 ruling named — were in no baseline.
  */
 const ORG_DANGER_ZONE: VisualState = {
-	stem: "org-danger-zone",
+	// Not `org-…`: the inventory reads any baseline starting `org-` as the `/[org]` route's own.
+	stem: "danger-zone-org",
 	async prepare(page) {
 		const del = page.getByRole("button", { name: "Delete organization", exact: true });
 		await expect(del).toBeVisible({ timeout: 20_000 });
