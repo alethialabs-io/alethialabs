@@ -261,4 +261,4 @@ Real debt, boarded. Each row shows the state THIS RUN measured, with the state i
 
 ---
 
-Measured this run: 403 schema columns examined, 74 of them user-settable, 189 cloud verdicts. Regenerate with `pnpm -C apps/console run gen:config-carriage`. CI runs the guard on every PR.
+Measured this run: 405 schema columns examined, 74 of them user-settable, 189 cloud verdicts. Regenerate with `pnpm -C apps/console run gen:config-carriage`. CI runs the guard on every PR.
