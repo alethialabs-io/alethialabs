@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { type SQL, eq, inArray } from "drizzle-orm";
+import { type SQL, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { authorizeCli } from "@/lib/authz/guard";
 import { cliViewableProjectIds } from "@/lib/cli/project-access";
@@ -14,8 +14,11 @@ import {
 } from "@/lib/cli/paging";
 import { clusterEnvironmentJoin, clusterRegion } from "@/lib/cli/cluster-placement";
 import { cliJson } from "@/lib/cli/respond";
+import { displayedK8sVersion } from "@/lib/cloud-providers/hetzner-k8s-pin";
+import { readClusterEvidence } from "@/lib/clusters/observed-evidence";
+import { clusterVersionFields, clusterVersionView } from "@/lib/clusters/version-readback";
 import { getServiceDb } from "@/lib/db";
-import { projectCluster, projectEnvironments, projects } from "@/lib/db/schema";
+import { cloudIdentities, projectCluster, projectEnvironments, projects } from "@/lib/db/schema";
 import { cliClustersPageResponse } from "@/lib/validations/cli-contract";
 
 /** The collection name a `/api/cli/clusters` cursor is bound to. See {@link CursorScope}. */
@@ -184,6 +187,10 @@ export async function GET(req: Request) {
 						// own reads the project's default one (lib/cli/cluster-placement.ts).
 						environment: projectEnvironments.name,
 						region: clusterRegion,
+						// Internal — the environment whose probes carry the version read-back, and the cloud the
+						// designed version is resolved for (#10669). Stripped from the response.
+						environment_id: projectEnvironments.id,
+						provider: cloudIdentities.provider,
 					})
 					.from(projectCluster)
 					// PROJECTION JOINS, NOT SCOPE JOINS — the scope is `org_id` and `project_id` on
@@ -196,15 +203,35 @@ export async function GET(req: Request) {
 					// what let `countScoped`'s single-table count equal the rows this returns.
 					.innerJoin(projects, eq(projectCluster.project_id, projects.id))
 					.leftJoin(projectEnvironments, clusterEnvironmentJoin)
+					// By primary key, so it cannot duplicate a row either. A cluster's own placement wins
+					// over its project's (NULL inherits), as on the detail route.
+					.leftJoin(
+						cloudIdentities,
+						eq(cloudIdentities.id, sql`coalesce(${projectCluster.cloud_identity_id}, ${projects.cloud_identity_id})`),
+					)
 					.where(query.where)
 					.orderBy(...query.orderBy)
 					.limit(query.limit),
 			positionOf: (r) => ({ createdAt: r.cursor_key, id: r.id }),
 		});
 
-		const clusters = items.map(({ cursor_key: _cursor, ...r }) => ({
+		// The version each cluster runs, read back by its probes (#10669): one batched read for the page's
+		// environments, the same one the console's cluster list makes.
+		const envIds = [...new Set(items.map((r) => r.environment_id).filter((x): x is string => x !== null))];
+		const evidence = await readClusterEvidence(actor.orgId, envIds, { versions: true });
+		const now = new Date();
+		const clusters = items.map(({ cursor_key: _cursor, environment_id, provider, ...r }) => ({
 			...r,
 			environment: r.environment ?? "development",
+			version: environment_id
+				? clusterVersionFields(
+						clusterVersionView({
+							designedVersion: displayedK8sVersion(provider, r.cluster_version),
+							readbacks: evidence.versions.get(environment_id) ?? { latest: null, lastRead: null },
+							now,
+						}),
+					)
+				: null,
 		}));
 
 		return cliJson(cliClustersPageResponse, { clusters, page });

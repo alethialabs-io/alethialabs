@@ -133,3 +133,41 @@ func TestRenderClustersColumnsAreTheHeaders(t *testing.T) {
 		t.Errorf("a row has %d cells for %d columns", got, len(clusterListColumns))
 	}
 }
+
+// TestClusterRowsVersionAndSupport covers the Version and Support cells per state (#10669): the
+// running version with drift in words, "not read" naming the designed version only as designed, a
+// support end inside 30 days flagged, an ended one marked, and the CSV values.
+func TestClusterRowsVersionAndSupport(t *testing.T) {
+	read := api.ClusterSummary{ProjectName: "web", Status: "ACTIVE", ClusterVersion: "1.31", Version: &api.ClusterVersion{
+		VersionState: "read", VersionRunning: strPtr("1.32"), VersionDesigned: strPtr("1.31"), VersionDrift: "ahead",
+		SupportEnd: strPtr("2027-01-20"), SupportDaysLeft: intPtr(19), SupportWarning: strPtr("within_30_days"),
+	}}
+	notRead := api.ClusterSummary{ProjectName: "api", Status: "ACTIVE", ClusterVersion: "1.31", Version: &api.ClusterVersion{
+		VersionState: "not_read", VersionDesigned: strPtr("1.31"), VersionDrift: "unknown",
+	}}
+	ended := api.ClusterSummary{ProjectName: "old", Status: "ACTIVE", Version: &api.ClusterVersion{
+		VersionState: "read", VersionRunning: strPtr("1.29"), VersionDrift: "none",
+		SupportEnd: strPtr("2026-03-23"), SupportDaysLeft: intPtr(-284), SupportWarning: strPtr("ended"),
+	}}
+	rows := clusterRows([]api.ClusterSummary{read, notRead, ended}, ui.FormatTable)
+	if got := clusterCell(t, rows[0], "Version"); got != "1.32 (ahead of 1.31)" {
+		t.Errorf("read version cell = %q", got)
+	}
+	if got := clusterCell(t, rows[0], "Support"); got != ui.SymbolPending+" ends 2027-01-20 (19 days)" {
+		t.Errorf("support cell within 30 days = %q", got)
+	}
+	if got := clusterCell(t, rows[1], "Version"); got != "not read (designed 1.31)" {
+		t.Errorf("not_read version cell = %q", got)
+	}
+	if got := clusterCell(t, rows[1], "Support"); got != ui.SymbolDash {
+		t.Errorf("not_read support cell = %q", got)
+	}
+	if got := clusterCell(t, rows[2], "Support"); got != ui.SymbolError+" ended 2026-03-23" {
+		t.Errorf("ended support cell = %q", got)
+	}
+
+	csv := clusterRows([]api.ClusterSummary{read, notRead}, ui.FormatCSV)
+	if clusterCell(t, csv[0], "Version") != "1.32" || clusterCell(t, csv[1], "Version") != "" {
+		t.Errorf("csv version values = %q, %q: running version, empty when not read", clusterCell(t, csv[0], "Version"), clusterCell(t, csv[1], "Version"))
+	}
+}

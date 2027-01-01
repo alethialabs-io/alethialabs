@@ -213,25 +213,34 @@ export function clusterVersionView({ designedVersion, readbacks, now }: ClusterV
 	};
 }
 
-/** The flat, snake_case fields `list_resources kind=cluster` and `list_clusters` carry. */
-export interface ClusterVersionFields {
-	version_state: "read" | "not_read";
-	version_running: string | null;
-	version_designed: string | null;
-	version_read_at: string | null;
-	version_last_read_at: string | null;
-	version_drift: z.infer<typeof driftStatus>;
-	version_drift_level: "minor" | "patch" | null;
-	node_pools_differing: { name: string; version: string }[];
-	support_end: string | null;
-	support_plan: "standard" | "extended" | "upstream" | null;
-	support_days_left: number | null;
-	support_warning: SupportWarning | null;
-	support_source: "provider_api" | "dated_table" | null;
-	support_source_url: string | null;
-	support_as_of: string | null;
-	version_note: string | null;
-}
+const supportWarningSchema = z.enum(["none", "within_60_days", "within_30_days", "ended"]);
+
+/**
+ * The flat, snake_case fields `list_resources kind=cluster`, `list_clusters` and the CLI's cluster
+ * list and detail carry. One schema, so the agent surface, the CLI wire and this module cannot
+ * disagree about a field's name or its values.
+ */
+export const clusterVersionFieldsSchema = z.strictObject({
+	version_state: z.enum(["read", "not_read"]).describe("read: the version below was read from the cloud. not_read: it was not, and version_running is null."),
+	version_running: z.string().nullable().describe("The Kubernetes version the cloud reports the control plane runs. Null unless version_state is read."),
+	version_designed: z.string().nullable().describe("The version the design asks for. Never the running version."),
+	version_read_at: z.string().nullable().describe("When the latest read was attempted (RFC 3339)."),
+	version_last_read_at: z.string().nullable().describe("When the version was last read successfully, or null when it never was."),
+	version_drift: driftStatus.describe("The running version against the applied one: none, ahead (the cloud moved it), behind, unpinned or unknown."),
+	version_drift_level: z.enum(["minor", "patch"]).nullable(),
+	node_pools_differing: z.array(z.strictObject({ name: z.string(), version: z.string() })).describe("Only the node pools whose version differs from the control plane."),
+	support_end: z.string().nullable().describe("The end of support for the running minor on the cluster's plan (YYYY-MM-DD)."),
+	support_plan: z.enum(["standard", "extended", "upstream"]).nullable(),
+	support_days_left: z.number().int().nullable(),
+	support_warning: supportWarningSchema.nullable(),
+	support_source: z.enum(["provider_api", "dated_table"]).nullable(),
+	support_source_url: z.string().nullable(),
+	support_as_of: z.string().nullable().describe("For a dated table: the date it was copied."),
+	version_note: z.string().nullable().describe("Why the version or the support end is not known, when it is not."),
+});
+
+/** The flat, snake_case fields an agent-facing cluster row carries. */
+export type ClusterVersionFields = z.infer<typeof clusterVersionFieldsSchema>;
 
 /** Flattens a view for an agent-facing list row. `version_running` is null unless it was read. */
 export function clusterVersionFields(view: ClusterVersionView): ClusterVersionFields {

@@ -338,13 +338,14 @@ func TestClusterFieldRows(t *testing.T) {
 		ClusterVersion: "1.30", Status: "ACTIVE", StatusMessage: "rolling",
 		Region: "eu-central-1", NodeMinSize: 1, NodeDesiredSize: 3, NodeMaxSize: 5,
 		EstimatedMonthlyCost: &cost, ArgocdURL: "https://argo.example",
+		Version: &api.ClusterVersion{VersionState: "read", VersionRunning: strPtr("1.31"), VersionDesigned: strPtr("1.30"), VersionDrift: "ahead"},
 	}
 	rows := clusterFieldRows(full, nil, nil, nil, ui.FormatTable)
 	got := map[string]string{}
 	for _, r := range rows {
 		got[r[0]] = r[1]
 	}
-	for _, key := range []string{"Status", "Message", "Cluster", "Version", "Region", "Nodes", "Est. cost", "ArgoCD", "ArgoCD admin"} {
+	for _, key := range []string{"Status", "Message", "Cluster", "Version", "Designed", "Region", "Nodes", "Est. cost", "ArgoCD", "ArgoCD admin"} {
 		if _, ok := got[key]; !ok {
 			t.Errorf("expected field %q in rows, got %+v", key, got)
 		}
@@ -762,5 +763,57 @@ func TestClusterFieldRows_Observation(t *testing.T) {
 
 	if value(clusterFieldRows(c, nil, nil, nil, ui.FormatTable), "Observed") != "" {
 		t.Fatal("an older server that sends no observation gets no Observed row")
+	}
+}
+
+// TestClusterVersionRows covers the version rows of `cluster get` per state (#10669): read with
+// drift, node pools on another version and a dated-table support end; not read, which never shows
+// the designed version as running; and a server older than the read-back.
+func TestClusterVersionRows(t *testing.T) {
+	rowsOf := func(c *api.ClusterSummary) map[string][]string {
+		got := map[string][]string{}
+		for _, r := range clusterVersionRows(c, ui.FormatTable) {
+			got[r[0]] = append(got[r[0]], r[1])
+		}
+		return got
+	}
+
+	read := rowsOf(&api.ClusterSummary{Version: &api.ClusterVersion{
+		VersionState: "read", VersionRunning: strPtr("1.34.3"), VersionDesigned: strPtr("1.34"),
+		VersionReadAt: strPtr("2027-01-01T08:00:00Z"), VersionDrift: "ahead", VersionDriftLevel: strPtr("patch"),
+		NodePoolsDiffering: []api.ClusterNodePool{{Name: "user", Version: "1.33.6"}},
+		SupportEnd: strPtr("2027-02-28"), SupportDaysLeft: intPtr(58), SupportWarning: strPtr("within_60_days"),
+		SupportPlan: strPtr("standard"), SupportSource: strPtr("dated_table"), SupportAsOf: strPtr("2026-12-31"),
+	}})
+	if v := read["Version"]; len(v) != 1 || !strings.Contains(v[0], "1.34.3 (ahead of 1.34)") || !strings.Contains(v[0], "read from the cloud at 2027-01-01T08:00:00Z") {
+		t.Errorf("read Version row = %q", v)
+	}
+	if read["Designed"][0] != "1.34" {
+		t.Errorf("Designed row = %q", read["Designed"])
+	}
+	if p := read["Node pool"]; len(p) != 1 || p[0] != "user runs K8s 1.33.6" {
+		t.Errorf("Node pool rows = %q", p)
+	}
+	if s := read["Support"]; len(s) != 1 || !strings.Contains(s[0], "ends 2027-02-28 (58 days)") || !strings.Contains(s[0], "as of 2026-12-31") || !strings.Contains(s[0], ui.SymbolPending) {
+		t.Errorf("Support row = %q", s)
+	}
+
+	notRead := rowsOf(&api.ClusterSummary{ClusterVersion: "1.31", Version: &api.ClusterVersion{
+		VersionState: "not_read", VersionDesigned: strPtr("1.31"), VersionDrift: "unknown",
+		VersionLastReadAt: strPtr("2026-12-30T10:00:00Z"), VersionNote: strPtr("no EKS client"),
+	}})
+	if v := notRead["Version"][0]; !strings.HasPrefix(v, "not read yet") || strings.Contains(v, "1.31") || !strings.Contains(v, "last read at 2026-12-30T10:00:00Z") {
+		t.Errorf("not_read Version row = %q: it must not carry the designed version", v)
+	}
+	if _, ok := notRead["Support"]; ok {
+		t.Error("a version not read has no support row")
+	}
+
+	old := rowsOf(&api.ClusterSummary{ClusterVersion: "1.30"})
+	if _, ok := old["Version"]; ok {
+		t.Error("an older server's designed version must not be shown as the running Version")
+	}
+	if !strings.Contains(old["Designed"][0], "designed") {
+		t.Errorf("older server Designed row = %q", old["Designed"])
 	}
 }

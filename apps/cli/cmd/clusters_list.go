@@ -14,13 +14,15 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var clusterListColumns = []string{"Project", "Cluster", "Version", "Status", "ArgoCD", "Nodes", "Region", "Cost"}
+var clusterListColumns = []string{"Project", "Cluster", "Version", "Support", "Status", "ArgoCD", "Nodes", "Region", "Cost"}
 
 var clusterListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List the clusters of every project environment",
-	Long: `List every cluster across your projects, one row per project environment: its Kubernetes
-version, status, node sizing, region and estimated monthly cost. Use it to find the name
+	Long: `List every cluster across your projects, one row per project environment: the Kubernetes
+version it runs as read back from the cloud (with drift against the design), when support for that
+version ends, status, node sizing, region and estimated monthly cost. A version not read yet says
+so and names the designed version only as designed. Use it to find the name
 ` + "`alethia cluster get`" + ` and ` + "`alethia cluster kubeconfig`" + ` take.
 
 The command takes no input of its own: at a terminal it opens the navigable table, and in a pipe
@@ -51,7 +53,7 @@ or with --no-input it prints the static one. Use ` + "`alethia cluster get`" + `
 				return
 			}
 			columns := make([]table.Column, len(clusterListColumns))
-			widths := []int{22, 20, 10, 26, 11, 12, 12, 12}
+			widths := []int{22, 20, 24, 22, 26, 11, 12, 12, 12}
 			for i, title := range clusterListColumns {
 				columns[i] = table.Column{Title: title, Width: widths[i]}
 			}
@@ -79,7 +81,8 @@ func clusterRows(clusters []api.ClusterSummary, outFmt string) [][]string {
 	rows := make([][]string, len(clusters))
 	for i, c := range clusters {
 		clusterName := ui.Cell(outFmt, c.ClusterName, ui.OrDash(c.ClusterName))
-		version := ui.Cell(outFmt, c.ClusterVersion, ui.OrDash(c.ClusterVersion))
+		version := clusterVersionCell(c, outFmt)
+		support := clusterSupportCell(c.Version, outFmt)
 		nodes := fmt.Sprintf("%d/%d/%d", c.NodeMinSize, c.NodeDesiredSize, c.NodeMaxSize)
 		// Surface the status message inline — it's the actionable detail when a
 		// cluster is FAILED/degraded (the raw field is also in -o json).
@@ -109,6 +112,7 @@ func clusterRows(clusters []api.ClusterSummary, outFmt string) [][]string {
 			clusterLabel(c),
 			clusterName,
 			version,
+			support,
 			status,
 			argocd,
 			nodes,
@@ -117,6 +121,76 @@ func clusterRows(clusters []api.ClusterSummary, outFmt string) [][]string {
 		}
 	}
 	return rows
+}
+
+// clusterVersionCell is the Version cell: the version the cloud reports the cluster RUNS (#10669),
+// with drift against the design when there is any. A version not read says "not read" and names the
+// designed one only as designed; the CSV value is the running version, empty when not read. A server
+// older than #10669 sends no version object, and then the designed version is labelled as such.
+func clusterVersionCell(c api.ClusterSummary, outFmt string) string {
+	v := c.Version
+	if v == nil {
+		if c.ClusterVersion == "" {
+			return ui.Cell(outFmt, "", ui.SymbolDash)
+		}
+		return ui.Cell(outFmt, "", c.ClusterVersion+" (designed)")
+	}
+	if v.VersionState != "read" || v.VersionRunning == nil {
+		human := "not read"
+		if v.VersionDesigned != nil && *v.VersionDesigned != "" {
+			human += " (designed " + *v.VersionDesigned + ")"
+		}
+		return ui.Cell(outFmt, "", human)
+	}
+	running := *v.VersionRunning
+	return ui.Cell(outFmt, running, running+clusterDriftSuffix(v))
+}
+
+// clusterDriftSuffix says how the running version differs from the design, in words: empty when it
+// does not, or when nothing can be compared.
+func clusterDriftSuffix(v *api.ClusterVersion) string {
+	designed := ""
+	if v.VersionDesigned != nil {
+		designed = *v.VersionDesigned
+	}
+	switch v.VersionDrift {
+	case "ahead":
+		if designed != "" {
+			return " (ahead of " + designed + ")"
+		}
+		return " (ahead of the design)"
+	case "behind":
+		if designed != "" {
+			return " (behind " + designed + ")"
+		}
+		return " (behind the design)"
+	case "unpinned":
+		return " (unpinned)"
+	default:
+		return ""
+	}
+}
+
+// clusterSupportCell is the Support cell: when support for the running version ends on the
+// cluster's plan, with the days left and a warning from 60 days out. A dash when it is not known.
+func clusterSupportCell(v *api.ClusterVersion, outFmt string) string {
+	if v == nil || v.SupportEnd == nil || *v.SupportEnd == "" {
+		return ui.Cell(outFmt, "", ui.SymbolDash)
+	}
+	end := *v.SupportEnd
+	human := "ends " + end
+	if v.SupportDaysLeft != nil {
+		days := *v.SupportDaysLeft
+		switch {
+		case days < 0:
+			human = ui.SymbolError + " ended " + end
+		case v.SupportWarning != nil && (*v.SupportWarning == "within_30_days" || *v.SupportWarning == "within_60_days"):
+			human = ui.SymbolPending + " " + human + fmt.Sprintf(" (%d days)", days)
+		default:
+			human += fmt.Sprintf(" (%d days)", days)
+		}
+	}
+	return ui.Cell(outFmt, end, human)
 }
 
 // renderClusters writes the cluster list to out in the requested format.

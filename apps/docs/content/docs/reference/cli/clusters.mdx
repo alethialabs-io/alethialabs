@@ -31,7 +31,8 @@ The command takes no input of its own; only the [global flags](/reference/cli) a
 |--------|---------|
 | Project | The project and its environment — the same label `cluster get` titles its card with. |
 | Cluster | The cloud's name for the cluster, or `—` before it is provisioned. |
-| Version | The Kubernetes version. |
+| Version | The Kubernetes version the cloud reports the cluster runs, with drift from the design in words (`ahead of 1.30`, `behind 1.31`, `unpinned`). `not read (designed 1.31)` when no probe has read it yet: the designed version is never shown as the running one. |
+| Support | When support for the running version ends on the cluster's plan, with the days left. `◐` marks 60 days or fewer, `✗` a version whose support has ended, `—` an end that is not known. |
 | Status | A glyph and the status, with the status message appended when a cluster is degraded or failed. |
 | ArgoCD | `exposed` when a managed-ingress URL exists, `port-fwd` when access is by port-forward, `—` when the cluster is not provisioned yet. |
 | Nodes | Min / desired / max node count. |
@@ -39,9 +40,9 @@ The command takes no input of its own; only the [global flags](/reference/cli) a
 | Cost | The estimated monthly cost, rendered exactly as the console's billing pages render it. |
 
 ```
-Project                   Cluster                 Version  Status    ArgoCD    Nodes  Region     Cost
-api-backend (production)  api-backend-production  1.30     ● active  exposed   1/3/5  eu-west-1  $210.00/mo
-data-pipeline (staging)   data-pipeline-staging   1.29     ● active  port-fwd  1/2/3  us-east4   $95.00/mo
+Project                   Cluster                 Version                  Support                  Status    ArgoCD    Nodes  Region     Cost
+api-backend (production)  api-backend-production  1.31 (ahead of 1.30)     ends 2027-11-26 (329 days)  ● active  exposed   1/3/5  eu-west-1  $210.00/mo
+data-pipeline (staging)   data-pipeline-staging   not read (designed 1.32)  —                        ● active  port-fwd  1/2/3  us-east4   $95.00/mo
 ```
 
 At a terminal this is a navigable table; in a pipe, with `--no-input`, or with `-o json` / `-o csv`
@@ -85,7 +86,9 @@ unique.
 │                                                                                                                                                         │
 │  Status        ● active                                                                                                                                 │
 │  Cluster       api-backend-production                                                                                                                   │
-│  Version       K8s 1.30                                                                                                                                 │
+│  Version       K8s 1.31 (ahead of 1.30) — read from the cloud at 2027-01-01T08:00:00Z                                                                    │
+│  Designed      1.30                                                                                                                                     │
+│  Support       ends 2027-11-26 (329 days), standard support                                                                                             │
 │  Region        eu-west-1                                                                                                                                │
 │  Nodes         1 / 3 / 5  (min/desired/max)                                                                                                             │
 │  Est. cost     $210.00/mo                                                                                                                               │
@@ -99,6 +102,15 @@ unique.
 
 Only the fields a cluster actually has are shown: a cluster that is still provisioning has no name,
 no version, no kubeconfig row and no ArgoCD block.
+
+**Version** is what the cloud reported the cluster runs, read by the cluster's liveness probe, and
+when it was read. **Designed** is the version the design asks for. When the two differ, Version says
+how, in words. When nothing has read the version yet, Version says `not read yet` and, if there was
+an earlier read, when that was; the designed version stays on its own row. A **Node pool** row names
+each node pool that runs a different version from the control plane. **Support** is the end of
+support for the running version on the cluster's plan; a date copied from a published table (AKS,
+and the upstream Kubernetes schedule for Hetzner) names the date it was copied. With `-o json` the
+same fields arrive under `version`, with the names `list_resources` uses for agents.
 
 Backing calls: `GET /cli/clusters`, then `GET /cli/clusters/{id}` for the kubeconfig command and the
 GitOps posture. The second one is best-effort — if it fails you still get the cluster, without the

@@ -64,6 +64,11 @@ vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/cli/project-access", () => ({
 	cliViewableProjectIds: vi.fn(async () => [VISIBLE_PROJECT]),
 }));
+// The probes' version read-backs (#10669). What the reader selects is its own suite's claim; this
+// file asserts only what the route builds from its answer.
+vi.mock("@/lib/clusters/observed-evidence", () => ({
+	readClusterEvidence: vi.fn(async () => ({ drift: new Map(), probes: new Map(), versions: new Map() })),
+}));
 
 import { GET } from "@/app/api/cli/clusters/route";
 import { authorizeCli } from "@/lib/authz/guard";
@@ -73,6 +78,7 @@ import {
 	cursorKey,
 	encodeCursor,
 } from "@/lib/cli/paging";
+import { readClusterEvidence } from "@/lib/clusters/observed-evidence";
 import { getServiceDb } from "@/lib/db";
 import { projectCluster } from "@/lib/db/schema";
 
@@ -219,6 +225,8 @@ function listRow(overrides: Record<string, unknown> = {}) {
 		resource_name: null,
 		environment: "production",
 		region: "eu-west-1",
+		environment_id: "66666666-6666-4666-8666-666666666666",
+		provider: "aws",
 		...overrides,
 	};
 }
@@ -230,6 +238,15 @@ const bodySchema = z.object({
 			id: z.string(),
 			environment: z.string(),
 			project_name: z.string(),
+			version: z
+				.object({
+					version_state: z.string(),
+					version_running: z.string().nullable(),
+					version_designed: z.string().nullable(),
+					version_drift: z.string(),
+					support_end: z.string().nullable(),
+				})
+				.nullable(),
 		}),
 	),
 	page: z.object({
@@ -323,14 +340,15 @@ describe("GET /api/cli/clusters — the scope is one column of the paged table (
 		);
 	});
 
-	it("keeps the joins as PROJECTION joins — neither of them carries the scope", async () => {
+	it("keeps the joins as PROJECTION joins — none of them carries the scope", async () => {
 		// The innerJoin on `projects` and the leftJoin on the default environment are still there,
-		// because `project_name`, `region` and `environment` come from them. What they must no
+		// because `project_name`, `region` and `environment` come from them, and the leftJoin on the
+		// cloud identity by primary key names the cloud the designed version resolves for. What they must no
 		// longer do is decide who can see the row: a join predicate that also filtered by org is
 		// the construction the count cannot mirror, and having BOTH would mean the tenancy is
 		// stated twice and can be half-removed.
 		await drive("");
-		expect(captured.joins).toHaveLength(2);
+		expect(captured.joins).toHaveLength(3);
 		for (const on of captured.joins) {
 			expect(render(on).params).not.toContain(ORG);
 			expect(render(on).sql).not.toContain('"org_id"');
@@ -427,6 +445,62 @@ describe("GET /api/cli/clusters — the scope is one column of the paged table (
 		rowsResult = [listRow()];
 		const last = await driveOk("?limit=1");
 		expect(last.page.next_cursor).toBeNull();
+	});
+
+	it("carries the version the cloud reported, never the designed one as running (#10669)", async () => {
+		rowsResult = [listRow()];
+		countResult = 1;
+		vi.mocked(readClusterEvidence).mockResolvedValueOnce({
+			drift: new Map(),
+			probes: new Map(),
+			versions: new Map([
+				[
+					"66666666-6666-4666-8666-666666666666",
+					{
+						latest: {
+							state: "read",
+							provider: "aws",
+							readAt: "2027-01-01T08:00:00Z",
+							method: "eks-api",
+							controlPlane: { version: "1.31" },
+							nodePools: [],
+							nodePoolsRead: 1,
+							drift: { status: "ahead", level: "minor" },
+						},
+						lastRead: null,
+					},
+				],
+			]),
+		});
+		const body = await driveOk("");
+		expect(body.clusters[0].version).toMatchObject({
+			version_state: "read",
+			version_running: "1.31",
+			version_designed: "1.30",
+			version_drift: "ahead",
+		});
+		// The internal columns the read needed are not on the wire.
+		expect(body.clusters[0]).not.toHaveProperty("environment_id");
+		expect(body.clusters[0]).not.toHaveProperty("provider");
+	});
+
+	it("says not_read, with no running version, when no probe has read it", async () => {
+		rowsResult = [listRow()];
+		countResult = 1;
+		const body = await driveOk("");
+		expect(body.clusters[0].version).toMatchObject({
+			version_state: "not_read",
+			version_running: null,
+			version_designed: "1.30",
+			version_drift: "unknown",
+		});
+	});
+
+	it("has no version for a cluster with no environment to probe", async () => {
+		rowsResult = [listRow({ environment_id: null })];
+		countResult = 1;
+		const body = await driveOk("");
+		expect(body.clusters[0].version).toBeNull();
 	});
 
 	it("falls back to the default environment name when a project has none", async () => {
