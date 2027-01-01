@@ -6,7 +6,7 @@
 // transaction commits (lib/approvals/events.ts). `requestApproval` and `decideApproval` require the
 // outbox, so forgetting it is a type error — but a caller could still build its own `new ApprovalOutbox()`
 // and never flush it, and the rows would be silently missing. This walks the SYNTAX TREE of every
-// production module under app/, lib/, components/ and hooks/ and, for every call of either function,
+// production module under app/, lib/, components/, hooks/ and scripts/, and the repo's test/exercise drivers, and, for every call of either function,
 // proves the outbox it passes is the second parameter of the callback handed to `withApprovalRecord` —
 // the only function that flushes after the commit. Structure, not a text search: an alias, a wrapper or
 // a locally built outbox all fail it.
@@ -17,7 +17,8 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const CONSOLE = join(__dirname, "..", "..", "..");
-const ROOTS = ["app", "lib", "components", "hooks"];
+/** The console's production code and scripts, plus the repo's exercise drivers that call the engine. */
+const ROOTS = ["app", "lib", "components", "hooks", "scripts", join("..", "..", "test", "exercise")];
 
 /** The engine functions, the module each is defined in, and which argument is the outbox. */
 const ENGINE: Record<string, { module: string; outboxIndex: number }> = {
@@ -33,7 +34,7 @@ function sources(): string[] {
 			if (name === "node_modules" || name.startsWith(".")) continue;
 			const path = join(dir, name);
 			if (statSync(path).isDirectory()) walk(path);
-			else if (/\.(ts|tsx)$/.test(name) && !name.endsWith(".d.ts")) out.push(path);
+			else if (/\.(ts|tsx|mts)$/.test(name) && !name.endsWith(".d.ts")) out.push(path);
 		}
 	};
 	for (const root of ROOTS) walk(join(CONSOLE, root));
@@ -51,7 +52,7 @@ function importedEngine(file: ts.SourceFile): Map<string, string> {
 		for (const el of bindings.elements) {
 			const imported = (el.propertyName ?? el.name).text;
 			const engine = ENGINE[imported];
-			if (engine && (spec === engine.module || spec.endsWith(engine.module.replace("@/", "/")))) {
+			if (engine && (spec === engine.module || spec.endsWith(engine.module.replace("@/", "/apps/console/")) || spec.endsWith(engine.module.slice(1)))) {
 				names.set(el.name.text, imported);
 			}
 		}
@@ -137,6 +138,8 @@ describe("every caller of the approval engine flushes its outbox after the commi
 			"lib/agent/approval-request.ts",
 			"lib/ai/mcp/approval-store.ts",
 			"lib/git/sync/approval.ts",
+			"scripts/cli-demo-approval.mts",
+			"../../test/exercise/state/api/world.mts",
 		]) {
 			expect(files).toContain(known);
 		}
