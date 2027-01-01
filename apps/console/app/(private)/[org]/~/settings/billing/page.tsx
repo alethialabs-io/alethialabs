@@ -118,7 +118,7 @@ export default async function BillingPage({
 					shownCurrency={search.currency?.trim() || null}
 					closeHref={`/${org}/~/settings/billing`}
 					// The organization is the page's: no chooser, and Pay now prices today's paid seats.
-					knownOrg={{ seats: summary?.seatHolders.total ?? 1 }}
+					knownOrg
 				/>
 			) : null}
 		</StreamedHydrationBoundary>
