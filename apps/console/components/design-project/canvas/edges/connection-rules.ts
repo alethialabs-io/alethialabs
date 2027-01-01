@@ -25,16 +25,22 @@ import {
 } from "@/components/design-project/canvas/nodes/node-name";
 import { kindFromCollectionId } from "@/lib/canvas/collections";
 import { isEnumMember } from "@/lib/coerce";
+import { bindingTargetGateReason } from "@/lib/validations/design-contract";
 import { serviceBindingSchema } from "@/lib/validations/project-form.schema";
 
 /** One row of a service's `bindings`, exactly as the design holds it. */
 export type ServiceBinding = NonNullable<NodeConfigMap["service"]["bindings"]>[number];
 
-/** The kinds a service can bind to: the binding schema's own enum, never a second list. */
-export const BINDABLE_KINDS = serviceBindingSchema.shape.target.shape.kind.options;
+/** A kind a binding can hold: the binding schema's own enum, never a second list. */
+export type BindableKind = (typeof serviceBindingSchema.shape.target.shape.kind.options)[number];
 
-/** A kind a service can bind to. */
-export type BindableKind = (typeof BINDABLE_KINDS)[number];
+/**
+ * The kinds a service can bind to: the binding schema's enum, minus a kind the design contract has
+ * not offered yet (`bucket` is stored but not bindable until its contract entry says so).
+ */
+export const BINDABLE_KINDS: readonly BindableKind[] = serviceBindingSchema.shape.target.shape.kind.options.filter(
+	(kind) => bindingTargetGateReason(kind) === null,
+);
 
 /** True when `kind` is one a service can bind to. */
 export function isBindableKind(kind: NodeKind): kind is BindableKind {

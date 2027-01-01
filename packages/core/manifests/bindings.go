@@ -25,9 +25,9 @@ type SecretStoreRef struct {
 	ValueProperty string
 }
 
-// bindingKindBucket is the bucket binding target. It is a literal until the service_binding_kind enum
-// gains the value and gen:go-enums emits ServiceBindingKindBucket with the same string (#10683).
-const bindingKindBucket = types.ServiceBindingKind("bucket")
+// bindingKindBucket is the bucket binding target: the generated enum constant, kept under this name
+// so the sites that read it stay untouched.
+const bindingKindBucket = types.ServiceBindingKindBucket
 
 // bindingSurface is how a binding to one first-class resource kind resolves on one cloud: which tofu
 // output carries each plain facet, which output names the secret-store secret holding its
