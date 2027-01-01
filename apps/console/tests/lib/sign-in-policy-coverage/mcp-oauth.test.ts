@@ -41,6 +41,9 @@ vi.mock("@/lib/authz/actor-context", () => ({
 	getInjectedActor: () => null,
 }));
 vi.mock("@/lib/billing/ai-guard", () => ({ isAiSurfaceEnabled: async () => true }));
+// Whether the org governs identity picks the default tool list; it is not a session read, so it is
+// answered here rather than through the counted `getServiceDb` mock below.
+vi.mock("@/lib/ai/mcp/domains/core/identity-governance", () => ({ governsIdentity: async () => false }));
 vi.mock("@/lib/db", () => ({
 	getServiceDb: () => ({
 		select: () => ({

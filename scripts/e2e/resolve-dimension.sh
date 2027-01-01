@@ -114,7 +114,7 @@ resolve() {
 #
 # So the dimension DECIDES its assertions, and there is no per-run override: an override is exactly
 # how the divergence returns. A heavier claim gets a heavier dimension — that ladder already exists.
-DIMENSIONS="floor maxconfig addons gitops byo-iac day2 cli-demo templates full"
+DIMENSIONS="floor maxconfig addons gitops byo-iac day2 cli-demo templates golden full"
 
 # `byo` is the OLD name for `gitops`, kept as an accepted alias so no dispatch, no runbook and no
 # ledger row breaks. It is deliberately NOT in DIMENSIONS: the list drives the self-test's
@@ -131,7 +131,7 @@ DIMENSION_ALIASES="byo"
 #
 # So an omission is now a DECLARATION, and the self-test holds every dimension to being in exactly
 # one of the two sets. Adding a dimension without deciding this fails the build.
-FULL_EXCLUDES="byo-iac cli-demo templates"
+FULL_EXCLUDES="byo-iac cli-demo templates golden"
 
 # full_exclude_reason prints WHY a dimension is out of the composite. A reason nobody can read is
 # indistinguishable from an oversight, which is the shape this whole file exists to prevent.
@@ -162,6 +162,14 @@ full_exclude_reason() { # <dimension>
 		# A0.6 apps repo into that same slot, so the two cannot share one apply — and `templates` is
 		# hetzner-only (dimension_providers), which `full`, a per-cloud bar, is not.
 		echo "owns the single apps-destination slot (starter-ai, then a redeploy at starter-apps) that full's A0.6 repos also need, and is hetzner-only"
+		;;
+	golden)
+		# The golden run (R-GOLDEN, #10729) proves a PRODUCT path — one app from a repository to a
+		# served HTTPS hostname, then shipped — not an infrastructure surface. Its design is the one
+		# the scan of the golden app produces, so it cannot share `full`'s seeded snapshot, and most
+		# of its steps wait on product lanes: composing it in would red the bar that credits
+		# maxconfig/addons/day2 on a step none of them exercises.
+		echo "a product run of one app from a scanned design, not an infrastructure surface; it cannot share full's seeded snapshot and would red three cells on steps they never exercise"
 		;;
 	*) return 1 ;;
 	esac
@@ -280,6 +288,15 @@ fidelity_env() { # <dimension>
 		echo "ALETHIA_E2E_SOAK=off"
 		echo "ALETHIA_E2E_TEMPLATES=1"
 		;;
+	golden)
+		# R-GOLDEN (#10729): the golden app (test/e2e/fixtures/golden-app) taken from a repository to a
+		# running, reachable service through the product, step by step (test/e2e/golden.go, G1–G10 and
+		# G5a). NOT heavy: one app, its Postgres, Redis and bucket. The workflow's resolve job runs the
+		# golden PREFLIGHT before anything is built or bought, and stops the run there while any step
+		# has no driver — so on this commit a golden dispatch buys nothing.
+		echo "ALETHIA_E2E_SOAK=off"
+		echo "ALETHIA_E2E_GOLDEN=1"
+		;;
 	day2)
 		# The soak IS this dimension's vehicle. ${E2E_SOAK} lets a caller widen or narrow the window;
 		# it cannot turn it off, because a day-2 dimension with no soak asserts nothing.
@@ -317,6 +334,7 @@ fidelity_env() { # <dimension>
 dimension_providers() { # <dimension>
 	case "${1:-}" in
 	templates) echo "hetzner" ;;
+	golden) echo "aws azure hetzner" ;;
 	*)
 		# Refuse an unknown token rather than answer "every cloud" for it.
 		fidelity_env "${1:-}" >/dev/null || return 2
@@ -378,7 +396,7 @@ dimension_label() { # <token>
 	# orphan every open nightly issue titled "<cloud> RED (byo)" and immediately re-file each one
 	# under a new name. The dimension is renamed; its issue titles are not, and the two are allowed
 	# to differ precisely because one of them is a database key.
-	maxconfig | addons | byo | gitops | byo-iac | day2 | cli-demo | templates) echo "$1" ;;
+	maxconfig | addons | byo | gitops | byo-iac | day2 | cli-demo | templates | golden) echo "$1" ;;
 	floor) echo "floor" ;;
 	# The UNSET token only. A caller with no dimension in scope is running the floor, which is what
 	# nightly-rollup.sh's own `${E2E_DIMENSION:-floor}` default already says.
@@ -721,6 +739,15 @@ run_self_test() {
 	_a "templates" "$(dimension_label templates)" "templates labels as templates, not floor"
 	_a "hetzner" "$(dimension_providers templates)" "templates may run on hetzner only"
 	_a "" "$(dimension_providers floor)" "floor may run on every cloud (empty = no restriction)"
+	# ── golden (#10729): its own switch, never heavy, on the three beta clouds; GCP is "coming". ──
+	_a "ALETHIA_E2E_GOLDEN=1" "$(_f golden | grep '^ALETHIA_E2E_GOLDEN=')" "golden turns the golden run on"
+	_a "ALETHIA_E2E_SOAK=off" "$(_f golden | grep '^ALETHIA_E2E_SOAK=')" "golden does not smuggle in the soak"
+	_a "" "$(_f golden | grep -E 'MAX_CONFIG|ALL_ADDONS|ARGO_REPOS_REQUIRE|TEMPLATES|BYO_IAC' || true)" "golden claims no other dimension's surface"
+	_a "false" "$(_h golden)" "golden is not heavy"
+	_a "golden" "$(_rd workflow_dispatch golden)" "a dispatch naming golden resolves golden"
+	_a "golden" "$(dimension_label golden)" "golden labels as golden, not floor"
+	_a "aws azure hetzner" "$(dimension_providers golden)" "golden runs on aws, azure and hetzner"
+	_a "" "$(dimension_providers golden | grep -w gcp || true)" "golden does not run on gcp (shown as coming)"
 	_a "2" "$(dimension_providers nonesuch >/dev/null 2>&1; echo $?)" "an unknown dimension has no provider list, not an unrestricted one"
 	# Every restriction names only real clouds — a typo here would refuse every dispatch.
 	for _d in $DIMENSIONS; do

@@ -17,6 +17,7 @@ import {
 	formatRangeLabel,
 	parseRangeInput,
 	presetRange,
+	rangeLabelCarriesYear,
 } from "../src/range";
 
 // A fixed reference instant so every parse is deterministic: 2026-06-16T12:00:00Z.
@@ -115,6 +116,29 @@ describe("parseRangeInput — fixed dates", () => {
 
 	it("returns null for gibberish", () => {
 		expect(parseRangeInput("not a date", NOW)).toBeNull();
+	});
+});
+
+describe("rangeLabelCarriesYear", () => {
+	// The default window, seven days back from `now`, on an ordinary day and five minutes into a new
+	// year: the second crosses the year, so its label writes it (and is ~12 characters longer).
+	const NEW_YEAR = new Date("2027-01-01T00:05:00.000Z");
+	const week = (now: Date) => ({ from: new Date(now.getTime() - 7 * 86_400_000), to: now });
+
+	it("is false for an in-year window on an ordinary day", () => {
+		expect(rangeLabelCarriesYear(week(NOW), "UTC", NOW)).toBe(false);
+		expect(formatRangeLabel(week(NOW), "UTC", NOW)).toBe("Jun 9, 12pm – Jun 16, 12pm");
+	});
+
+	it("is true for the default window in the first minutes of a new year", () => {
+		expect(rangeLabelCarriesYear(week(NEW_YEAR), "UTC", NEW_YEAR)).toBe(true);
+		expect(formatRangeLabel(week(NEW_YEAR), "UTC", NEW_YEAR)).toBe(
+			"Dec 25, 2026, 12:05am – Jan 1, 2027, 12:05am",
+		);
+	});
+
+	it("is read in the display zone: the same instants are still last year in New York", () => {
+		expect(rangeLabelCarriesYear(week(NEW_YEAR), "America/New_York", NEW_YEAR)).toBe(false);
 	});
 });
 

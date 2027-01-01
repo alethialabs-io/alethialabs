@@ -230,7 +230,12 @@ const DIMENSIONS = [
 	// "kubeconfig / ArgoCD surface", so `argocd-ready` would be the tighter guess — and a tighter
 	// guess here erases reds on a hunch. `deployed` is the point past which a day-2 failure is at
 	// least possible, which is all this is allowed to assert.
-	{ id: "day2", label: "day-2", gate: "ALETHIA_E2E_SOAK (dimension) / E2E_DAY2_ACCESS", gates: [{ name: "ALETHIA_E2E_SOAK", kind: "derived" }, { name: "E2E_DAY2_ACCESS", kind: "repo" }], reachedAt: "deployed", what: "a real access path beyond the soak — kubeconfig / ArgoCD surface" },
+	//
+	// LABELLED "access", NOT "day-2" (A-57, NEW-5). What this column asserts is kubeconfig / Argo CD
+	// ACCESS; a reader seeing "day-2 ✅" reads rollback, logs and upgrades, none of which it proves.
+	// Only the LABEL moves: the token stays `day2`, so the ledger rows, the issue titles (the dedup
+	// key) and the workflow's dimension input are unchanged.
+	{ id: "day2", label: "access", gate: "ALETHIA_E2E_SOAK (dimension) / E2E_DAY2_ACCESS", gates: [{ name: "ALETHIA_E2E_SOAK", kind: "derived" }, { name: "E2E_DAY2_ACCESS", kind: "repo" }], reachedAt: "deployed", what: "a real access path beyond the soak — kubeconfig / ArgoCD surface" },
 	// MVP predicate 4's second half. The reachability bar already answers the first — the command
 	// surface resolves, with zero CLI gaps — but the product has never been PROVISIONED through the
 	// binary: the T2 spine writes the DEPLOY job straight into Postgres, so the CLI has never been
@@ -250,6 +255,15 @@ const DIMENSIONS = [
 	// `composedByFull: false`, mirroring FULL_EXCLUDES: this dimension owns the apps-destination slot
 	// `full`'s A0.6 repos also fill.
 	{ id: "templates", label: "Starter templates", gate: "ALETHIA_E2E_TEMPLATES", gates: [{ name: "ALETHIA_E2E_TEMPLATES", kind: "derived" }], composedByFull: false, reachedAt: "argocd-installed", clouds: ["hetzner"], cloudsWhy: "proven once, as cheaply as possible, by #4113's decision — the tutorial does not change per cloud", what: "alethia-starter-apps, -chart and -ai each converge at their template commit through the documented path, on one cluster" },
+	// R-GOLDEN (#10729): the golden app from its repository to a served HTTPS hostname through the
+	// product, then shipped — steps G1–G10 and G5a (test/e2e/golden.go). The column the beta exit
+	// line E2 reads (B10, below), and the ONLY one it reads.
+	//
+	// `clouds` mirrors dimension_providers(): the three beta clouds. GCP is shown as coming and is
+	// refused before any spend, so off these three the cell is `ceiling`, never `never_run`.
+	// `composedByFull: false`, mirroring FULL_EXCLUDES: a product run from a scanned design cannot
+	// share `full`'s seeded snapshot.
+	{ id: "golden", label: "golden app", gate: "ALETHIA_E2E_GOLDEN", gates: [{ name: "ALETHIA_E2E_GOLDEN", kind: "derived" }], composedByFull: false, reachedAt: "queued", clouds: ["aws", "azure", "hetzner"], cloudsWhy: "the beta clouds; Google Cloud is shown as coming until its golden run can pass", what: "the golden app from its repository to https://web.<domain> through the product — scanned, priced, approved, applied, built, delivered, reached, shipped — every step passed" },
 	{ id: "cli-demo", label: "CLI-driven", gate: "ALETHIA_E2E_CLI_DEMO_PROVISION", gates: [{ name: "ALETHIA_E2E_CLI_DEMO_PROVISION", kind: "derived" }], composedByFull: false, what: "a floor-shaped cluster provisioned through the real `alethia` binary rather than a seeded job row — the ACTOR, not the surface area" },
 ];
 /** Whether `d` can run on `cloud` at all — false only for a dimension that declares `clouds`. */
@@ -1241,6 +1255,12 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 			// has now been fixed for twice, so every new refusal carries its own sentence.
 			let refusedWhy;
 			let withheldWhy;
+			// A dimension `full` does not compose at all has its own cause, and the default sentence
+			// ("green-skips until its repo gate is set") is false for it: golden, cli-demo, byo-iac and
+			// templates have no repo gate to set.
+			if (d.composedByFull === false) {
+				refusedWhy = withheldWhy = `\`${COMPOSITE}\` does not compose this dimension (FULL_EXCLUDES in ${RESOLVER}), so its run counts neither for nor against it`;
+			}
 			// ── the CREDIT half: a PASS must show it asserted what the column claims (#2671).
 			//
 			// Guarded on the verdict, which it was not before. PASS is the only verdict that must EARN
@@ -1996,6 +2016,9 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	}
 	const betaView = beta === null ? null : deriveBeta({ ...beta, spine: { ...spine, clouds }, parked: parkedView.entries, reaper, backup: backupStatus, smoke: smokeStatus, buildsOnMain: board.b2BuildsOnMain, nightly: { observations: board.nightlyObservations, observedAt: board.nightlyObservedAt }, at: board.derivedAt });
 	if (betaView !== null) failures.push(...betaView.failures);
+	// The proposed exit predicates B10–B19, in their own section (see deriveBetaExit).
+	const betaExitView = beta === null ? null : deriveBetaExit({ schema: beta.schema, exitRecords: beta.exitRecords ?? [], a3Records: (beta.records ?? []).filter((r) => r.file.startsWith("docs/beta/evidence/a3/")), bundles: beta.bundles ?? [], clouds, buildsOnMain: board.b2BuildsOnMain, at: board.derivedAt });
+	if (betaExitView !== null) failures.push(...betaExitView.failures);
 
 	// Snapshot freshness. A broken cron produces NO signal, so staleness has to be an error eventually
 	// rather than a note nobody reads — but it warns first, because a quiet week should not red the repo
@@ -2116,7 +2139,7 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	// Surviving claims are counted for the scored clouds only. A retired cloud's claim is history.
 	const survivingClaims = [...claims.entries()].filter(([key, c]) => c !== null && !unscored.includes(key.split("/")[0])).length;
 
-	return { rows, claims, survivingClaims, retiredClouds, parked: parkedView.entries, parkedSteps, retiredRows, retiredSteps, retiredReds, clouds, notes, kindCount: spine.kinds.length, grid, carriage, deferredCells, ceilingCells, cli, cliBlockers, gates, unsupported, tally, next, failures, exclusionCounts, board, reds, staleCitations, contested, supersededReds, compositeReds, unmappedReds, costCells, gateReality, cloudGates, reaper, reaperClean, unreachedComposites, beta: betaView };
+	return { rows, claims, survivingClaims, retiredClouds, parked: parkedView.entries, parkedSteps, retiredRows, retiredSteps, retiredReds, clouds, notes, kindCount: spine.kinds.length, grid, carriage, deferredCells, ceilingCells, cli, cliBlockers, gates, unsupported, tally, next, failures, exclusionCounts, board, reds, staleCitations, contested, supersededReds, compositeReds, unmappedReds, costCells, gateReality, cloudGates, reaper, reaperClean, unreachedComposites, beta: betaView, betaExit: betaExitView };
 }
 
 // ───────────────────────────── rendering ─────────────────────────────
@@ -2127,6 +2150,7 @@ export function render(v) {
 	// The beta definition comes first: it is the question the programme now answers. The proof grid
 	// below it is one of its inputs (B3's CLI half, B4), not a second definition.
 	if (v.beta) L.push(renderBeta(v.beta));
+	if (v.betaExit) L.push(renderBetaExit(v.betaExit));
 	// Cells a dimension can never run on (its `clouds`) are not proof cells: counting them would make
 	// a cloud look behind on work that is refused on it by design.
 	const total = v.clouds.length * DIMENSIONS.length - v.tally.ceiling;
@@ -3495,6 +3519,235 @@ export function renderBeta(b) {
 	return L.join("\n");
 }
 
+// ───────────────────── beta exit predicates B10–B19 (proposed) ─────────────────────
+//
+// The final-beta exit checklist adds ten predicates to B1–B9. They are PROPOSED: docs/beta/README.md
+// still defines B1–B9 only, so these are evaluated and rendered in their OWN section, outside the
+// B1–B9 table and its met count — the same treatment A3 gets. Each one is defined by the line below
+// and by the instrument it names; when the README adopts them, the definitions move there and the
+// `--self-test` pin that holds B1–B9 to the README takes these too.
+//
+// The rules of the B1–B9 block carry over: nothing is assumed from silence (no evidence is `unmet`,
+// an instrument that cannot be read is `unmeasured`, neither is met), no clock (ages are measured
+// from the snapshot's `derived_at`), and nothing is typed — B10 and B18 are read from proof bundles
+// accepted by check-proof-integrity.sh, never from a hand-written record (STD-08 R11).
+
+/** The ten exit predicates, in order. `line` is the exit-checklist line each proves. */
+export const BETA_EXIT_PREDICATES = [
+	{ id: "B10", line: "E2", title: "The golden run passed on every beta cloud, on main, within 31 days", perCloud: true, instrument: "the `golden` dimension of e2e-nightly.yml" },
+	{ id: "B11", line: "E3", title: "The golden run passed through MCP and the CLI alone, approved by a person", perCloud: true, instrument: "R-GOLDEN-AGENT records (#10730)" },
+	{ id: "B12", line: "E5", title: "A 30-day soak passed on every beta cloud", perCloud: true, instrument: "R-SOAK records (#10734)" },
+	{ id: "B13", line: "E6", title: "Nothing offered is unbuilt or unproven without saying so", perCloud: false, instrument: "the offer gate (#10732)" },
+	{ id: "B14", line: "E13", title: "Five outside developers reached a running app unaided", perCloud: false, instrument: "A3 records with `minutesToApp`" },
+	{ id: "B15", line: "E16", title: "A cold agent and a shell-only agent each reached a running app without getting stuck", perCloud: false, instrument: "R-COLD-AGENT records (#10730)" },
+	{ id: "B16", line: "E17", title: "Every change is recorded once, with who asked, who acted and who approved", perCloud: false, instrument: "the event census (#10665)" },
+	{ id: "B17", line: "E18", title: "The release rule is a safe default the team controls", perCloud: false, instrument: "release-rule tests (#10676)" },
+	{ id: "B18", line: "E19", title: "Hetzner production keeps serving with one control-plane node down", perCloud: false, instrument: "the Hetzner golden bundle's G-HA step (#10731)" },
+	{ id: "B19", line: "E20", title: "A second delivery engine is an integration, not a rewrite", perCloud: false, instrument: "the delivery conformance suite (#10703)" },
+];
+
+/** Where the exit records live: one directory per record-backed predicate. B10, B14 and B18 take none. */
+export const EXIT_EVIDENCE_DIRS = [
+	{ dir: "docs/beta/evidence/b11", predicate: "B11" },
+	{ dir: "docs/beta/evidence/b12", predicate: "B12" },
+	{ dir: "docs/beta/evidence/b13", predicate: "B13" },
+	{ dir: "docs/beta/evidence/b15", predicate: "B15" },
+	{ dir: "docs/beta/evidence/b16", predicate: "B16" },
+	{ dir: "docs/beta/evidence/b17", predicate: "B17" },
+	{ dir: "docs/beta/evidence/b19", predicate: "B19" },
+];
+
+/** Age limits for the exit predicates that state one: "within 31 days" (E2, E3, E19). */
+export const BETA_EXIT_WINDOW_DAYS = { B10: 31, B11: 31, B18: 31 };
+
+/** The clouds the golden dimension runs on — read from its grid column, which mirrors the resolver. */
+const goldenClouds = () => DIMENSIONS.find((d) => d.id === "golden")?.clouds ?? [];
+
+/**
+ * Evaluate B10–B19. Pure: every input is passed in, so `--self-test` drives it with fixtures.
+ *
+ * @param {{
+ *   schema: Record<string, any> | null,
+ *   exitRecords: {file: string, text: string}[],
+ *   a3Records: {file: string, text: string}[],
+ *   bundles: {dir: string, cloud: string, summary: Record<string, any> | null, integrity: number | null, golden?: Record<string, any> | null}[],
+ *   clouds: string[],
+ *   buildsOnMain: Record<string, boolean> | null,
+ *   at: string | null,
+ * }} input
+ */
+export function deriveBetaExit({ schema, exitRecords, a3Records, bundles, clouds, buildsOnMain = null, at }) {
+	const failures = [];
+	const atMs = at === null ? null : instantMs(at);
+	const ageDays = (ms) => (atMs === null || ms === null ? null : (atMs - ms) / 86_400_000);
+	const atRef = at ?? "(no snapshot)";
+
+	// ── records: parse, validate, file by directory ──
+	const parse = (list, homeOf) => {
+		const valid = [];
+		for (const { file, text } of list) {
+			const fm = parseFrontMatter(text);
+			if (!fm.found) {
+				failures.push(`${file}: an evidence directory holds a file with no front matter — it is not a record`);
+				continue;
+			}
+			if ("error" in fm) {
+				failures.push(`${file}: ${fm.error}`);
+				continue;
+			}
+			const errors = schema === null ? [] : validateAgainstSchema(fm.data, schema);
+			if (errors.length > 0) {
+				failures.push(`${file}: does not validate against ${BETA_SCHEMA}: ${errors.join("; ")}`);
+				continue;
+			}
+			const home = homeOf(file);
+			if (home === null || home !== fm.data.predicate) {
+				failures.push(`${file}: a ${fm.data.predicate} record filed outside its directory`);
+				continue;
+			}
+			valid.push({ ...fm.data, file });
+		}
+		return valid;
+	};
+	const records = parse(exitRecords, (file) => EXIT_EVIDENCE_DIRS.find((d) => file.startsWith(`${d.dir}/`))?.predicate ?? null);
+	const a3 = parse(a3Records, (file) => (file.startsWith("docs/beta/evidence/a3/") ? "A3" : null));
+	const newest = (where) => records.filter(where).sort((a, b) => (instantMs(b.date) ?? 0) - (instantMs(a.date) ?? 0) || a.file.localeCompare(b.file))[0] ?? null;
+	const recordRef = (r) => `\`${r.file}\` (${r.date})`;
+	const instrumentOf = (id) => BETA_EXIT_PREDICATES.find((p) => p.id === id).instrument;
+
+	/** The newest record for `id` (and `where`), judged pass/fail/absent, inside `windowDays` when given. */
+	const fromRecord = (id, where = () => true, windowDays = null, extra = () => null) => {
+		const r = newest((x) => x.predicate === id && where(x));
+		if (r === null) return unmet(`no ${id} record — ${instrumentOf(id)}`);
+		const ev = recordEvidence(r);
+		if (r.verdict !== "pass") return unmet(`newest record ${recordRef(r)} says \`${r.verdict}\``, ev);
+		const why = extra(r);
+		if (why !== null) return unmet(`${recordRef(r)}: ${why}`, ev);
+		if (windowDays !== null) {
+			if (atMs === null) return unmeasured(`${recordRef(r)} passed, but there is no snapshot instant to measure the ${windowDays}-day window from`, ev);
+			if (ageDays(instantMs(r.date)) > windowDays) return unmet(`newest pass ${recordRef(r)} is more than ${windowDays} days before ${atRef}`, ev);
+		}
+		return met(recordRef(r), ev);
+	};
+
+	/** The newest golden bundle for `cloud`: success, integrity-accepted, inside the window, on main. */
+	const goldenBundle = (cloud, extra = () => null) => {
+		const candidates = bundles
+			.filter((b) => b.cloud === cloud && b.summary?.dimension === "golden" && b.summary?.outcome === "success")
+			.sort((a, b) => (instantMs(b.summary.captured_at) ?? 0) - (instantMs(a.summary.captured_at) ?? 0) || b.dir.localeCompare(a.dir));
+		const accepted = candidates.filter((b) => b.integrity === 0);
+		if (accepted.length === 0) {
+			const refused = candidates[0];
+			if (refused === undefined) return unmet("no successful bundle with `dimension: golden`");
+			return refused.integrity === null
+				? unmeasured(`\`${refused.dir}\`: \`${PROOF_INTEGRITY}\` could not run`, bundleEvidence(refused))
+				: unmet(`\`${refused.dir}\` is refused by \`${PROOF_INTEGRITY}\``, bundleEvidence(refused));
+		}
+		const b = accepted[0];
+		const ev = bundleEvidence(b);
+		const why = extra(b);
+		if (why !== null) return unmet(`\`${b.dir}\`: ${why}`, ev);
+		if (atMs === null) return unmeasured(`\`${b.dir}\`, but there is no snapshot instant to measure the ${BETA_EXIT_WINDOW_DAYS.B10}-day window from`, ev);
+		if (ageDays(instantMs(b.summary.captured_at)) > BETA_EXIT_WINDOW_DAYS.B10) return unmet(`newest golden bundle \`${b.dir}\` is more than ${BETA_EXIT_WINDOW_DAYS.B10} days before ${atRef}`, ev);
+		const sha = String(b.summary.git_sha ?? "");
+		const onMain = buildsOnMain !== null && typeof buildsOnMain === "object" ? buildsOnMain[sha] : undefined;
+		if (onMain === true) return met(`\`${b.dir}\` inside the window; build \`${sha.slice(0, 12)}\` is on \`main\``, ev);
+		if (onMain === false) return unmet(`\`${b.dir}\` inside the window, but build \`${sha.slice(0, 12)}\` is not on \`main\``, ev);
+		return unmeasured(`\`${b.dir}\` inside the window; whether build \`${sha.slice(0, 12) || "(none recorded)"}\` is on \`main\` is not checked — the snapshot carries no \`main\` history for it`, ev);
+	};
+
+	const out = {};
+	const part = (label, r) => ({ label, ...r });
+	const perCloud = (fn) => {
+		const cells = {};
+		for (const cloud of clouds) cells[cloud] = fn(cloud);
+		const parts = clouds.map((c) => part(c, cells[c]));
+		return { state: foldStates(parts), parts, cells };
+	};
+	const single = (label, r) => ({ state: r.state, parts: [part(label, r)] });
+	const notGolden = (cloud) => unmet(`the golden dimension does not run on ${cloud} (it runs on ${goldenClouds().join(", ")}); ${cloud} is not a beta cloud until it is parked in \`${PARKED}\` or its golden run passes`);
+
+	// B10 (E2): the golden bundle per scored cloud.
+	out.B10 = perCloud((cloud) => (goldenClouds().includes(cloud) ? goldenBundle(cloud) : notGolden(cloud)));
+	// B11 (E3): R-GOLDEN-AGENT records — real substrate, approved by a person's own click.
+	out.B11 = perCloud((cloud) => fromRecord("B11", (r) => r.cloud === cloud, BETA_EXIT_WINDOW_DAYS.B11));
+	// B12 (E5): one R-SOAK record per cloud.
+	out.B12 = perCloud((cloud) => fromRecord("B12", (r) => r.cloud === cloud));
+	// B13, B16, B17, B19: one record each, for all clouds.
+	out.B13 = single("offer gate", fromRecord("B13"));
+	// B14 (E13): A3 records reaching a running APP — five runs, at most one failed, median ≤ 15 min.
+	{
+		const runs = a3.length;
+		const apps = a3.filter((r) => r.verdict === "pass" && Number.isInteger(r.minutesToApp));
+		const minutes = a3.map((r) => (r.verdict === "pass" && Number.isInteger(r.minutesToApp) && Number.isInteger(r.minutesToFirstPlan) ? r.minutesToFirstPlan : Number.POSITIVE_INFINITY)).sort((a, b) => a - b);
+		const median = runs === 0 ? null : runs % 2 === 1 ? minutes[(runs - 1) / 2] : (minutes[runs / 2 - 1] + minutes[runs / 2]) / 2;
+		const shown = median === null ? "none" : Number.isFinite(median) ? `${median} min` : "no first plan";
+		const said = `${runs} A3 run(s), ${apps.length} reached a running app, median minutes to first plan ${shown}`;
+		const failsAllowed = A3_RULE.runs - A3_RULE.passes;
+		const ev = a3.map((r) => ({ kind: "file", path: r.file }));
+		let r;
+		if (runs < A3_RULE.runs) r = unmet(`${said}; B14 needs ${A3_RULE.runs} runs`, ev);
+		else if (runs - apps.length > failsAllowed || median === null || median > A3_RULE.medianMinutesToFirstPlan) r = unmet(`${said}; B14 needs at most ${failsAllowed} run without a running app and a median of ${A3_RULE.medianMinutesToFirstPlan} min or less`, ev);
+		else r = met(said, ev);
+		out.B14 = single("outside developers", r);
+	}
+	// B15 (E16): a cold agent AND a shell-only agent.
+	{
+		const parts = ["cold-agent", "shell-only"].map((aspect) => part(aspect, fromRecord("B15", (r) => r.aspect === aspect)));
+		out.B15 = { state: foldStates(parts), parts };
+	}
+	out.B16 = single("event census", fromRecord("B16"));
+	out.B17 = single("release rule", fromRecord("B17"));
+	// B18 (E19): the Hetzner golden bundle must carry a PASSING G-HA step.
+	out.B18 = single(
+		"hetzner",
+		goldenBundle("hetzner", (b) => {
+			const ha = (b.golden?.steps ?? []).find((s) => s?.id === "G-HA");
+			if (b.golden === null || b.golden === undefined) return "its golden-summary.json could not be read";
+			if (ha === undefined) return "its golden summary records no G-HA step";
+			return ha.verdict === "PASS" ? null : `its G-HA step is \`${ha.verdict}\``;
+		}),
+	);
+	out.B19 = single("delivery conformance", fromRecord("B19"));
+
+	const predicates = BETA_EXIT_PREDICATES.map((p) => ({ ...p, ...out[p.id] }));
+	const count = (s) => predicates.filter((p) => p.state === s).length;
+	return { at, clouds, predicates, met: count("met"), unmet: count("unmet"), unmeasured: count("unmeasured"), recordCount: records.length, failures };
+}
+
+/** Render the B10–B19 section of the generated half. */
+export function renderBetaExit(b) {
+	const L = [];
+	L.push("## Beta exit predicates — B10 to B19 (proposed)");
+	L.push("");
+	L.push(
+		`**${b.met} of ${b.predicates.length} exit predicates are met.** ${b.unmet} not met · ${b.unmeasured} not measured. ` +
+			`Proposed additions to B1–B9, one per line of the final-beta exit checklist; not in the B1–B9 count above. ` +
+			`B10 and B18 are read from proof bundles accepted by \`${PROOF_INTEGRITY}\`, B14 from the A3 records, the rest from records in \`docs/beta/evidence/\`, one directory per predicate (b11, b12, …). ` +
+			`Exit records read: **${b.recordCount}**.`,
+	);
+	L.push("");
+	L.push("| # | line | predicate | state |");
+	L.push("|---|---|---|:---:|");
+	for (const p of b.predicates) L.push(`| ${p.id} | ${p.line} | ${p.title} | ${BETA_GLYPH[p.state]} |`);
+	L.push("");
+	const perCloud = b.predicates.filter((p) => p.perCloud);
+	L.push(`| cloud | ${perCloud.map((p) => p.id).join(" | ")} |`);
+	L.push(`|---|${perCloud.map(() => ":---:").join("|")}|`);
+	for (const cloud of b.clouds) L.push(`| **${cloud}** | ${perCloud.map((p) => BETA_GLYPH[p.cells[cloud].state]).join(" | ")} |`);
+	L.push("");
+	L.push("<details><summary>Why, per exit predicate</summary>");
+	L.push("");
+	for (const p of b.predicates) {
+		L.push(`- **${p.id}** (${p.line}, ${p.instrument}) ${BETA_GLYPH[p.state]}`);
+		for (const x of p.parts) L.push(`  - ${x.label}: ${BETA_GLYPH[x.state]} — ${x.why}`);
+	}
+	L.push("");
+	L.push("</details>");
+	L.push("");
+	return L.join("\n");
+}
+
 // ───────────────────────────── inputs ─────────────────────────────
 
 /** Count the sections of one exclusions YAML, without pretending to parse YAML. */
@@ -3605,17 +3858,35 @@ function readBetaInputs() {
 				summary = null;
 			}
 			let integrity = null;
-			if (summary !== null && (summary.dimension === "cli-demo" || summary.dimension === "full") && summary.outcome === "success") {
+			if (summary !== null && (summary.dimension === "cli-demo" || summary.dimension === "full" || summary.dimension === "golden") && summary.outcome === "success") {
 				const run = spawnSync("bash", [PROOF_INTEGRITY, dir, "--dimension", summary.dimension], { stdio: "ignore" });
 				integrity = typeof run.status === "number" ? run.status : null;
 			}
-			bundles.push({ dir, cloud, summary, integrity });
+			// A golden bundle's step summary, for B18's G-HA step. Unreadable is `null`: B18 says so.
+			let golden;
+			if (summary?.dimension === "golden") {
+				try {
+					golden = JSON.parse(fs.readFileSync(`${dir}/golden-summary.json`, "utf8"));
+				} catch {
+					golden = null;
+				}
+			}
+			bundles.push({ dir, cloud, summary, integrity, ...(golden === undefined ? {} : { golden }) });
+		}
+	}
+	const exitRecords = [];
+	for (const { dir } of EXIT_EVIDENCE_DIRS) {
+		if (!fs.existsSync(dir)) continue;
+		for (const name of fs.readdirSync(dir).sort()) {
+			if (!name.endsWith(".md") || name === "README.md") continue;
+			exitRecords.push({ file: `${dir}/${name}`, text: fs.readFileSync(`${dir}/${name}`, "utf8") });
 		}
 	}
 	return {
 		schema: json(BETA_SCHEMA),
 		tsCatalogText: maybe(TS_CATALOG),
 		records,
+		exitRecords,
 		bundles,
 		paidMarketsText: maybe(PAID_MARKETS_SOURCE),
 		launchText: maybe(LAUNCH_SOURCE),
@@ -5427,6 +5698,72 @@ function runSelfTest() {
 		ok("beta fixture: the newest record decides, so a later fail beats an earlier pass", pick(newerFail, "B2").cells.north.state === "unmet", pick(newerFail, "B2").cells.north.why);
 		const noSnapshot = deriveBeta(fx({ records: [b2("2026-12-14T10:00:00Z")], at: null }));
 		ok("beta fixture: with no snapshot instant, a windowed check is unmeasured, never guessed", pick(noSnapshot, "B2").cells.north.state === "unmeasured" && /no snapshot instant/.test(pick(noSnapshot, "B2").cells.north.why));
+
+		// ── the proposed exit predicates B10–B19 (deriveBetaExit) ──
+		// Real cloud slugs here, not the north/south swap: B10 and B18 are read against the golden
+		// column's own cloud list, which names aws, azure and hetzner.
+		{
+			const realSchema = schema;
+			const xfx = (over = {}) => ({ schema: realSchema, exitRecords: [], a3Records: [], bundles: [], clouds: ["aws", "azure", "hetzner", "gcp"], buildsOnMain: null, at: "2027-01-20T00:00:00Z", ...over });
+			const xpick = (b, id) => b.predicates.find((p) => p.id === id);
+			const SHA = "c".repeat(40);
+			const goldenSteps = (extra = []) => ({ schema: "alethia.golden-summary/v1", verdict: "PASS", steps: [..."G1 G2 G3 G4 G5 G6 G7 G8 G5a G9 G10".split(" ").map((id) => ({ id, verdict: "PASS" })), ...extra] });
+			const gb = (cloud, o = {}) => ({ dir: `demos/proofs/${cloud}/20270110T000000Z`, cloud, summary: { dimension: "golden", outcome: "success", captured_at: "2027-01-10T00:00:00Z", git_sha: SHA }, integrity: 0, golden: goldenSteps(), ...o });
+			const empty = deriveBetaExit(xfx());
+			ok("beta exit: ten predicates B10–B19, none met from silence", empty.predicates.length === 10 && empty.met === 0 && empty.predicates.map((p) => p.id).join(" ") === "B10 B11 B12 B13 B14 B15 B16 B17 B18 B19", JSON.stringify(empty.predicates.map((p) => [p.id, p.state])));
+			ok("beta exit: B10 is per cloud and GCP is not a golden cloud", xpick(empty, "B10").cells.gcp.state === "unmet" && /does not run on gcp/.test(xpick(empty, "B10").cells.gcp.why), xpick(empty, "B10").cells.gcp.why);
+			ok("beta exit: B10 not met with no golden bundle, and the reason says so", xpick(empty, "B10").cells.aws.state === "unmet" && /no successful bundle with `dimension: golden`/.test(xpick(empty, "B10").cells.aws.why));
+			const onMain = deriveBetaExit(xfx({ bundles: [gb("aws")], buildsOnMain: { [SHA]: true } }));
+			ok("beta exit: an accepted golden bundle inside 31 days on main meets B10 for that cloud", xpick(onMain, "B10").cells.aws.state === "met", xpick(onMain, "B10").cells.aws.why);
+			ok("beta exit: ...and B10 stays unmet while another beta cloud has none", xpick(onMain, "B10").state === "unmet");
+			const notChecked = deriveBetaExit(xfx({ bundles: [gb("aws")] }));
+			ok("beta exit: a golden bundle whose build is not checked against main is unmeasured, never met", xpick(notChecked, "B10").cells.aws.state === "unmeasured", xpick(notChecked, "B10").cells.aws.why);
+			const refused = deriveBetaExit(xfx({ bundles: [gb("aws", { integrity: 1 })], buildsOnMain: { [SHA]: true } }));
+			ok("beta exit: a golden bundle refused by the integrity check does not meet B10", xpick(refused, "B10").cells.aws.state === "unmet" && /refused by/.test(xpick(refused, "B10").cells.aws.why), xpick(refused, "B10").cells.aws.why);
+			const old = deriveBetaExit(xfx({ bundles: [gb("aws", { summary: { dimension: "golden", outcome: "success", captured_at: "2026-12-01T00:00:00Z", git_sha: SHA } })], buildsOnMain: { [SHA]: true } }));
+			ok("beta exit: a golden bundle older than 31 days does not meet B10", xpick(old, "B10").cells.aws.state === "unmet", xpick(old, "B10").cells.aws.why);
+			const failedRun = deriveBetaExit(xfx({ bundles: [gb("aws", { summary: { dimension: "golden", outcome: "failure", captured_at: "2027-01-10T00:00:00Z", git_sha: SHA } })], buildsOnMain: { [SHA]: true } }));
+			ok("beta exit: a failed golden run does not meet B10", xpick(failedRun, "B10").cells.aws.state === "unmet");
+			const noHa = deriveBetaExit(xfx({ bundles: [gb("hetzner")], buildsOnMain: { [SHA]: true } }));
+			ok("beta exit: B18 is not met by a Hetzner golden bundle with no G-HA step", xpick(noHa, "B18").state === "unmet" && /no G-HA step/.test(xpick(noHa, "B18").parts[0].why), xpick(noHa, "B18").parts[0].why);
+			const haNp = deriveBetaExit(xfx({ bundles: [gb("hetzner", { golden: goldenSteps([{ id: "G-HA", verdict: "NOT_PROVABLE" }]) })], buildsOnMain: { [SHA]: true } }));
+			ok("beta exit: B18 is not met while G-HA is NOT_PROVABLE — not yet provable is never green", xpick(haNp, "B18").state === "unmet" && /NOT_PROVABLE/.test(xpick(haNp, "B18").parts[0].why));
+			const haOk = deriveBetaExit(xfx({ bundles: [gb("hetzner", { golden: goldenSteps([{ id: "G-HA", verdict: "PASS" }]) })], buildsOnMain: { [SHA]: true } }));
+			ok("beta exit: B18 is met by a Hetzner golden bundle whose G-HA step passed", xpick(haOk, "B18").state === "met", xpick(haOk, "B18").parts[0].why);
+
+			const xr = (fields) => rec({ cloud: "all", date: '"2027-01-15T00:00:00Z"', verdict: "pass", ...fields });
+			const b11 = (fields) => ({ file: "docs/beta/evidence/b11/2027-01-15-aws.md", text: xr({ predicate: "B11", cloud: "aws", substrate: "real", approvedBy: "maintainer", ...fields }) });
+			const b11ok = deriveBetaExit(xfx({ exitRecords: [b11({})] }));
+			ok("beta exit: a B11 record — real cloud, a person approved — meets B11 for that cloud", b11ok.failures.length === 0 && xpick(b11ok, "B11").cells.aws.state === "met", `${b11ok.failures.join("; ")} ${xpick(b11ok, "B11").cells.aws.why}`);
+			const b11stub = deriveBetaExit(xfx({ exitRecords: [b11({ substrate: "stub" })] }));
+			ok("beta exit: a B11 pass on the stub runner does not validate", b11stub.failures.some((f) => /b11/.test(f)) && xpick(b11stub, "B11").cells.aws.state === "unmet", b11stub.failures.join("; "));
+			const b11agent = deriveBetaExit(xfx({ exitRecords: [b11({ approvedBy: "agent" })] }));
+			ok("beta exit: a B11 pass approved by an agent does not validate", b11agent.failures.length === 1, b11agent.failures.join("; "));
+			const misfiled = deriveBetaExit(xfx({ exitRecords: [{ file: "docs/beta/evidence/b12/x.md", text: xr({ predicate: "B13" }) }] }));
+			ok("beta exit: a record filed in another predicate's directory is an integrity failure", misfiled.failures.some((f) => /outside its directory/.test(f)) && xpick(misfiled, "B13").state === "unmet");
+			const b15 = (aspect) => ({ file: `docs/beta/evidence/b15/${aspect}.md`, text: xr({ predicate: "B15", aspect }) });
+			ok("beta exit: B15 needs BOTH the cold agent and the shell-only agent", xpick(deriveBetaExit(xfx({ exitRecords: [b15("cold-agent")] })), "B15").state === "unmet" && xpick(deriveBetaExit(xfx({ exitRecords: [b15("cold-agent"), b15("shell-only")] })), "B15").state === "met");
+			const b15bare = deriveBetaExit(xfx({ exitRecords: [{ file: "docs/beta/evidence/b15/x.md", text: xr({ predicate: "B15" }) }] }));
+			ok("beta exit: a B15 record without an aspect does not validate", b15bare.failures.length === 1, b15bare.failures.join("; "));
+			for (const [id, dir] of [["B13", "b13"], ["B16", "b16"], ["B17", "b17"], ["B19", "b19"]]) {
+				const r = deriveBetaExit(xfx({ exitRecords: [{ file: `docs/beta/evidence/${dir}/x.md`, text: xr({ predicate: id }) }] }));
+				ok(`beta exit: a passing ${id} record meets ${id}`, r.failures.length === 0 && xpick(r, id).state === "met", `${r.failures.join("; ")} ${xpick(r, id).parts[0].why}`);
+				const f = deriveBetaExit(xfx({ exitRecords: [{ file: `docs/beta/evidence/${dir}/x.md`, text: xr({ predicate: id, verdict: "fail" }) }] }));
+				ok(`beta exit: a failing ${id} record does not`, xpick(f, id).state === "unmet");
+			}
+			const b12old = deriveBetaExit(xfx({ exitRecords: [{ file: "docs/beta/evidence/b12/x.md", text: xr({ predicate: "B12", cloud: "aws" }) }] }));
+			ok("beta exit: B12 is per cloud", xpick(b12old, "B12").cells.aws.state === "met" && xpick(b12old, "B12").cells.azure.state === "unmet");
+			const a3r = (i, fields) => ({ file: `docs/beta/evidence/a3/run-${i}.md`, text: rec({ predicate: "A3", cloud: "aws", date: '"2027-01-15T00:00:00Z"', verdict: "pass", testerRole: "outside-developer", connected: "false", unaided: "true", consentGiven: "true", minutesToFirstPlan: 10, minutesToRunning: 20, ...fields }) });
+			const fiveApps = [1, 2, 3, 4, 5].map((i) => a3r(i, { minutesToApp: 30 }));
+			const b14ok = deriveBetaExit(xfx({ a3Records: fiveApps }));
+			ok("beta exit: five A3 runs reaching a running app with a median first plan of 10 min meet B14", b14ok.failures.length === 0 && xpick(b14ok, "B14").state === "met", `${b14ok.failures.join("; ")} ${xpick(b14ok, "B14").parts[0].why}`);
+			const noApp = deriveBetaExit(xfx({ a3Records: [1, 2, 3, 4, 5].map((i) => a3r(i, i <= 2 ? {} : { minutesToApp: 30 })) }));
+			ok("beta exit: two A3 runs that never reached a running app fail B14 — a first plan is not an app", xpick(noApp, "B14").state === "unmet", xpick(noApp, "B14").parts[0].why);
+			ok("beta exit: fewer than five A3 runs do not meet B14", xpick(deriveBetaExit(xfx({ a3Records: fiveApps.slice(0, 4) })), "B14").state === "unmet");
+			const r = renderBetaExit(haOk);
+			ok("beta exit: the section renders its own heading, all ten rows and a per-cloud table", /^## Beta exit predicates — B10 to B19 \(proposed\)/.test(r) && ["B10", "B19"].every((id) => r.includes(`| ${id} |`)) && r.includes("| cloud | B10 | B11 | B12 |"), r.slice(0, 400));
+			ok("beta exit: the exit predicates never enter the B1–B9 count", deriveBeta(fx()).predicates.length === 9);
+		}
 		const misfiled = deriveBeta(fx({ records: [{ ...b2("2026-12-14T10:00:00Z"), file: "docs/beta/evidence/b5/2026-12-14-live-billing.md" }] }));
 		ok("beta fixture: a record outside its directory is an integrity failure", misfiled.failures.some((f) => /outside its directory/.test(f)) && misfiled.recordCount === 0);
 		const invalid = deriveBeta(fx({ records: [{ file: "docs/beta/evidence/b8/2026-12-14-hosted.md", text: rec({ predicate: "B8", cloud: "all", date: '"2026-12-14T10:00:00Z"', verdict: "pass" }) }] }));

@@ -27,7 +27,8 @@
       "project_id",
       "confirm",
       "reason"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Request a project deletion",

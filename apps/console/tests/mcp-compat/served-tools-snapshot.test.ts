@@ -6,9 +6,10 @@
 // out of lib/ai/mcp/surface.ts into per-domain modules (lib/ai/mcp/domains/<domain>/); this proves the
 // split served exactly what it served before. It asks the real route (app/api/mcp/route.ts), through
 // the real server and the declared contract, for `server/discover` and `tools/list` under a token
-// holding every scope, and for the `?readonly` list, and compares the answers with golden/served-tools/:
-// one file per tool (its definition exactly as `tools/list` serves it), and _list.json for the rest
-// (the discover answer, both lists' tool order, the docs table). One file per tool keeps the lanes
+// holding every scope — the default list (no `?features=`, an organization with no SSO or SCIM; A-20),
+// `?features=all` (every declared tool) and `?readonly` — and compares the answers with
+// golden/served-tools/: one file per tool (its definition exactly as `tools/list` serves it), and
+// _list.json for the rest (the discover answer, each list's tool order, the docs table). One file per tool keeps the lanes
 // that each add a tool from colliding in one golden. What is stood in is what
 // tests/mcp-compat/remote-route-conformance.test.ts stands in: OAuth, the actor, the plan check and
 // the handlers.
@@ -58,6 +59,7 @@ vi.mock("@/app/server/actions/projects", () => ({ planProject: vi.fn(), provisio
 vi.mock("@/app/server/actions/jobs", () => ({ cancelJob: vi.fn() }));
 vi.mock("@/app/server/actions/scanner", () => ({ scanRepo: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobStatus: vi.fn() }));
+vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 vi.mock("@/lib/ai/mcp/approval-store", () => ({
 	findOwnApproval: vi.fn(),
 	requestOwnApproval: vi.fn(),
@@ -133,12 +135,14 @@ const listed = z.object({ name: z.string() }).loose();
 const toolsListBody = z.object({ result: z.object({ tools: z.array(listed) }).loose() }).loose();
 
 describe("the served MCP tool list", () => {
-	it("is byte-identical to the pinned golden: every tool's definition, discover, both lists' order and the docs table", async () => {
+	it("is byte-identical to the pinned golden: every tool's definition, discover, each list's order and the docs table", async () => {
 		vi.mocked(resolveMcpActor).mockResolvedValue({ ok: true, actor: FULL_ACTOR });
 		const discover = await modernExchange(1, "server/discover");
-		const full = await modernExchange(2, "tools/list");
+		const full = await modernExchange(2, "tools/list", `${MCP_URL}?features=all`);
+		const byDefault = await modernExchange(4, "tools/list");
 		const readonly = await modernExchange(3, "tools/list", `${MCP_URL}?readonly`);
 		const tools = toolsListBody.parse(full.body).result.tools;
+		const defaultTools = toolsListBody.parse(byDefault.body).result.tools;
 		const readonlyTools = toolsListBody.parse(readonly.body).result.tools;
 		if (process.env.UPDATE_GOLDEN === "1") {
 			rmSync(GOLDEN_DIR, { recursive: true, force: true });
@@ -148,6 +152,7 @@ describe("the served MCP tool list", () => {
 			pretty({
 				discover,
 				tools: { status: full.status, order: tools.map((tool) => tool.name) },
+				default: { status: byDefault.status, order: defaultTools.map((tool) => tool.name) },
 				readonly: { status: readonly.status, order: readonlyTools.map((tool) => tool.name) },
 				table: renderToolTable(),
 			}),
@@ -156,7 +161,9 @@ describe("the served MCP tool list", () => {
 		for (const tool of tools) expectGolden(pretty(tool), `${tool.name}.json`);
 		const pinned = readdirSync(GOLDEN_DIR).filter((file) => file !== "_list.json");
 		expect(pinned.sort()).toEqual(tools.map((tool) => `${tool.name}.json`).sort());
-		// The ?readonly list serves the same definitions as the full one, only fewer of them.
-		for (const tool of readonlyTools) expect(pretty(tool)).toBe(readFileSync(new URL(`${tool.name}.json`, GOLDEN_DIR), "utf8"));
+		// The default and ?readonly lists serve the same definitions as the full one, only fewer of them.
+		for (const tool of [...defaultTools, ...readonlyTools]) {
+			expect(pretty(tool)).toBe(readFileSync(new URL(`${tool.name}.json`, GOLDEN_DIR), "utf8"));
+		}
 	});
 });

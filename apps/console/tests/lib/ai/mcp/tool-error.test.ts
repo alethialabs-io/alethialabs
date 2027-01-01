@@ -4,35 +4,50 @@
 // What a connected agent is told when a call fails (lib/ai/mcp/tool-error.ts): a refusal keeps its
 // code and its sentence, a validation of the arguments names what to fix, and an internal failure —
 // a database error, a programming error, a Node system error, a result the output schema refused —
-// answers `internal_error` with nothing from the error's own message.
+// answers `internal_error` with nothing from the error's own message. Every answer carries a next step
+// (A-23), and the code is always snake_case, never a class name.
 
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ActionRefusal } from "@/lib/actions/result";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { type HandlerContext, McpOutputContractError, McpToolRefusal, served } from "@/lib/ai/mcp/served";
-import { INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, toolErrorAnswer } from "@/lib/ai/mcp/tool-error";
+import { REFUSALS } from "@/lib/ai/mcp/domains/core/refusals";
+import { INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, toolErrorAnswer, toolErrorOutcome } from "@/lib/ai/mcp/tool-error";
 
-const INTERNAL = { error: INTERNAL_ERROR, message: INTERNAL_ERROR_MESSAGE };
+const INTERNAL = { error: INTERNAL_ERROR, message: INTERNAL_ERROR_MESSAGE, next_step: REFUSALS.internal_error.nextStep };
 
 describe("toolErrorAnswer — refusals", () => {
 	it("answers a tool refusal with its own code and sentence", () => {
 		expect(toolErrorAnswer(new McpToolRefusal("not_found", "No job with that id."))).toEqual({
 			error: "not_found",
 			message: "No job with that id.",
+			next_step: REFUSALS.not_found.nextStep,
 		});
 	});
 
-	it("adds when to retry and what to do next only where the refusal knows them", () => {
+	it("adds when to retry only where the refusal knows it, and prefers the refusal's own next step", () => {
 		const err = new McpToolRefusal("ai_paused", "Paused.", { retryAt: null, nextStep: "Ask an admin." });
 		expect(toolErrorAnswer(err)).toEqual({ error: "ai_paused", message: "Paused.", retry_at: null, next_step: "Ask an admin." });
-		expect(Object.keys(toolErrorAnswer(new McpToolRefusal("not_found", "No job.")))).toEqual(["error", "message"]);
+		expect(Object.keys(toolErrorAnswer(new McpToolRefusal("not_found", "No job.")))).toEqual(["error", "message", "next_step"]);
+	});
+
+	it("falls back to the refusal's family, then to `refused`, so no answer goes out without a next step", () => {
+		const err = new ActionRefusal("conflict", "Something still runs.", undefined, "some_new_code");
+		expect(toolErrorAnswer(err)).toMatchObject({ error: "some_new_code", next_step: REFUSALS.conflict.nextStep });
+		expect(toolErrorAnswer(new McpToolRefusal("never_listed", "No."))).toMatchObject({ next_step: REFUSALS.refused.nextStep });
+	});
+
+	it("names the console page only where a person must act", () => {
+		expect(toolErrorOutcome(new McpToolRefusal("no_cloud_account", "None.")).page).toBe("connectors");
+		expect(toolErrorOutcome(new McpToolRefusal("not_found", "None.")).page).toBeNull();
 	});
 
 	it("answers a server action's refusal by its kind, in snake_case, not by its class name", () => {
 		expect(toolErrorAnswer(new ActionRefusal("not-found", "Job not found."))).toEqual({
 			error: "not_found",
 			message: "Job not found.",
+			next_step: REFUSALS.not_found.nextStep,
 		});
 	});
 
@@ -91,13 +106,33 @@ describe("toolErrorAnswer — internal failures", () => {
 		expect(toolErrorAnswer("a string")).toEqual(INTERNAL);
 	});
 
-	it("keeps a deliberate server-action sentence under the code it was always answered with", () => {
+	it("keeps a deliberate server-action sentence, under a snake_case code and never its class name (A-23)", () => {
 		expect(toolErrorAnswer(new Error("Environment not found for this project"))).toEqual({
-			error: "Error",
+			error: "refused",
 			message: "Environment not found for this project",
+			next_step: REFUSALS.refused.nextStep,
 		});
 		const coded = Object.assign(new Error("Stale revision."), { code: "stale_revision" });
 		expect(toolErrorAnswer(coded).error).toBe("stale_revision");
+		const kebab = Object.assign(new Error("Stale revision."), { code: "stale-revision" });
+		expect(toolErrorAnswer(kebab).error).toBe("stale_revision");
+		const shouting = Object.assign(new Error("Stale revision."), { code: "STALE" });
+		expect(toolErrorAnswer(shouting).error).toBe("refused");
+		const refusedJob = new Error("A job is already running for this environment.");
+		refusedJob.name = "JobRefusalError";
+		expect(toolErrorAnswer(refusedJob)).toMatchObject({ error: "job_refused", next_step: REFUSALS.job_refused.nextStep });
+	});
+
+	it("answers Next's notFound() as not_found, never its digest", () => {
+		const err = Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+		const answer = toolErrorAnswer(err);
+		expect(answer.error).toBe("not_found");
+		expect(answer.message).not.toContain("NEXT_");
+	});
+
+	it("logs an internal failure's class after its code, for diagnosis", () => {
+		expect(toolErrorOutcome(new TypeError("x")).logged).toBe("internal_error:TypeError");
+		expect(toolErrorOutcome(new McpToolRefusal("not_found", "x")).logged).toBe("not_found");
 	});
 });
 

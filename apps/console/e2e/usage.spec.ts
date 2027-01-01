@@ -17,6 +17,7 @@
 // Run locally with `pnpm dev:up` + `pnpm -C apps/console run test:e2e`.
 
 import { expect, test } from "./fixtures/auth";
+import { untilPageHydrated } from "./helpers/hydration";
 
 test.describe("Usage page (a brand-new org)", () => {
 	test("the four taxonomy sections render as the page's outline", async ({
@@ -50,6 +51,13 @@ test.describe("Usage page (a brand-new org)", () => {
 		await expect(
 			page.getByRole("heading", { name: "Usage over time", level: 2 }),
 		).toBeVisible({ timeout: 30_000 });
+		// Visible is not interactive (`helpers/hydration.ts`): this fixture's `goto` does not wait for
+		// hydration the way `fixtures/qa.ts`'s does, and the click below is a popover trigger that
+		// only React can open. The calendar trigger beside it also swaps its placeholder for the real
+		// label at hydration; on 1 January 2027 that label was wider than the placeholder's sizer and
+		// slid "Last 7 days" left mid-click (release-gate run 53060694804). The sizer is fixed in
+		// `@repo/ui/date-range-filter`; this wait is for the hydration half.
+		await untilPageHydrated(page);
 
 		// Anchored names (`^…$`) on both: once the popover is open the preset list carries every
 		// label the trigger can carry, so an unanchored /last 7 days/i is two nodes and a strict

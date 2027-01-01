@@ -17,7 +17,8 @@
     },
     "required": [
       "job_id"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Read job logs",
