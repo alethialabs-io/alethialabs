@@ -4,8 +4,8 @@
 // THE SHELL'S READS ON A SELF-MANAGED INSTANCE THAT SELLS NOTHING.
 //
 // Every `/{org}` page's chrome — the project switcher, the bell, the recent-jobs feed and its
-// toasts — is fed by four reads of the read router: `workspace.projects`, `workspace.recentJobs`,
-// `workspace.supportCases` and `approvals.bell`. On the sandbox all four answered 500 on every page
+// toasts — is fed by reads of the read router: `workspace.projects`, `workspace.recentJobs`,
+// `workspace.supportCases`, `approvals.bell` and the bell's read mark `notifications.mark`. On the sandbox all four answered 500 on every page
 // load while the page itself rendered, so nothing on screen said the shell was broken, and the
 // layout's server prefetch dropped its own failure without a word. A self-hosted install has no
 // Stripe key and no BILLING_PROVIDER, and that configuration was the first suspect: if it 500s the
@@ -13,7 +13,7 @@
 //
 // This leg (`audit`, release-gate.yml) is exactly that configuration — `next start`, self-managed,
 // no billing capability — so this is where the claim is measured:
-//   · each of the four reads answers 200 when asked directly, as the browser asks; and
+//   · each of these reads answers 200 when asked directly, as the browser asks; and
 //   · loading the org overview produces no 5xx from the read router at all, for any procedure.
 // A 500 answers with a reference (`ref`, lib/rpc/unexpected-error.ts); it is in the failure message,
 // and the console's `[rpc] unexpected error ref=…` log line carries the same one.
@@ -24,7 +24,7 @@ import { waitForShell } from "../helpers/shell";
 import { resolveOrgSlug } from "./context";
 
 /** The read router procedures the shell chrome fetches, as their URL paths. */
-const SHELL_READS = ["workspace/projects", "workspace/recentJobs", "workspace/supportCases", "approvals/bell"];
+const SHELL_READS = ["workspace/projects", "workspace/recentJobs", "workspace/supportCases", "approvals/bell", "notifications/mark"];
 
 test.describe("the shell's reads on a self-managed instance with no billing", () => {
 	test("each shell read answers, and an org page load sees no 5xx from the read router", async ({ page }) => {
