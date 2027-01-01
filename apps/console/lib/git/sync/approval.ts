@@ -19,6 +19,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Actor } from "@/lib/authz/types";
 import { readApproveBlock } from "@/lib/approvals/decidable";
+import { withApprovalRecord } from "@/lib/approvals/events";
 import { requestApproval } from "@/lib/approvals/request";
 import { withActorScope } from "@/lib/db";
 import { applyApprovals } from "@/lib/db/schema";
@@ -42,8 +43,9 @@ export async function requestMergeApproval(
 	mergerUserId: string | null,
 	reason: string,
 ): Promise<MergeApprovalResult> {
-	return withActorScope(actor, async (tx): Promise<MergeApprovalResult> => {
-		const requested = await requestApproval(tx, actor, { planJobId, operation: "deploy", reason });
+	// The request's and the merger's decision's Activity rows are written once this commits (#10688).
+	return withApprovalRecord(actor, async (tx, outbox): Promise<MergeApprovalResult> => {
+		const requested = await requestApproval(tx, actor, { planJobId, operation: "deploy", reason }, outbox);
 		if (requested.status === "approved") return { approvalId: requested.id, approved: true };
 		if (mergerUserId === null || requested.status !== "pending") return { approvalId: requested.id, approved: false };
 		const block = await readApproveBlock(tx, requested, mergerUserId);
@@ -58,6 +60,14 @@ export async function requestMergeApproval(
 			})
 			.where(and(eq(applyApprovals.id, requested.id), eq(applyApprovals.status, "pending")))
 			.returning({ id: applyApprovals.id });
+		// Approved by the person who merged, through the merge (the git surface).
+		if (decided) {
+			outbox.add({
+				event: "approval.approved",
+				actor: { kind: "person", personId: mergerUserId, via: "git", client: null, credentialRef: null, requestId: null },
+				approval: requested,
+			});
+		}
 		return { approvalId: requested.id, approved: Boolean(decided) };
 	});
 }

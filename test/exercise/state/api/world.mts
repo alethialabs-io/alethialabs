@@ -15,7 +15,7 @@
 //   * A person's approval decision. The console decides it in a server action, which nothing outside
 //     Next.js can call, so this file does what apps/console/scripts/cli-demo-approval.mts does: signs
 //     the owner in (a real `session` row) and calls `decideApproval`, the engine that action calls,
-//     inside `withActorScope`. Every rule the engine holds still applies.
+//     inside `withApprovalRecord`. Every rule the engine holds still applies.
 //   * A runner's death. A killed runner is a heartbeat that stops; recovery acts only after
 //     `runner_liveness_window()` and a 15-minute claim age. The driver cannot wait that out per kill,
 //     so `kill` moves the runner's `last_heartbeat` and the job's `claimed_at` into the past — the
@@ -31,13 +31,14 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 
 import { decideApproval } from "../../../../apps/console/lib/approvals/decide";
+import { withApprovalRecord } from "../../../../apps/console/lib/approvals/events";
 import { ApprovalError } from "../../../../apps/console/lib/approvals/refusal";
 import { getActiveScope } from "../../../../apps/console/lib/auth/scope";
 import { actorWithCredential } from "../../../../apps/console/lib/authz/actor-credential";
 import { BUILTIN_ROLE_IDS } from "../../../../apps/console/lib/authz/registry";
 import { seedAuthz } from "../../../../apps/console/lib/authz/seed";
 import { mintServiceToken } from "../../../../apps/console/lib/cli/service-token";
-import { type Db, getServiceDb, withActorScope } from "../../../../apps/console/lib/db";
+import { type Db, getServiceDb } from "../../../../apps/console/lib/db";
 import { profiles } from "../../../../apps/console/lib/db/schema/accounts";
 import { session } from "../../../../apps/console/lib/db/schema/auth";
 import { cloudProvider } from "../../../../apps/console/lib/db/schema/enums";
@@ -278,12 +279,19 @@ export async function decide(w: World, approvalId: string, decision: "approve" |
 		})
 		.returning({ id: session.id, createdAt: session.createdAt });
 	try {
-		const result = await withActorScope(actor, (tx) =>
-			decideApproval(tx, { actor, sessionId: signedIn.id, sessionCreatedAt: signedIn.createdAt }, approvalId, {
-				decision,
-				confirmEnvironmentName: w.envName,
-				reason: decision === "reject" ? "px-api tier: rejected by the generated sequence" : null,
-			}),
+		// The console's own path (#10688): the decision's Activity row is written after the commit.
+		const result = await withApprovalRecord(actor, (tx, outbox) =>
+			decideApproval(
+				tx,
+				{ actor, sessionId: signedIn.id, sessionCreatedAt: signedIn.createdAt },
+				approvalId,
+				{
+					decision,
+					confirmEnvironmentName: w.envName,
+					reason: decision === "reject" ? "px-api tier: rejected by the generated sequence" : null,
+				},
+				outbox,
+			),
 		);
 		return result.ok ? { ok: true } : { ok: false, code: result.error.code };
 	} catch (err) {

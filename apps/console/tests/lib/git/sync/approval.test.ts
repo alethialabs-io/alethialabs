@@ -38,6 +38,7 @@ vi.mock("@/lib/approvals/decidable", () => ({ readApproveBlock: vi.fn() }));
 
 import { readApproveBlock } from "@/lib/approvals/decidable";
 import { requestApproval } from "@/lib/approvals/request";
+import { ApprovalOutbox } from "@/lib/approvals/events";
 import type { Actor } from "@/lib/authz/types";
 import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
 import { requestMergeApproval } from "@/lib/git/sync/approval";
@@ -90,9 +91,24 @@ describe("the approval of a merge", () => {
 			approvalId: "appr-1",
 			approved: true,
 		});
-		expect(requestApproval).toHaveBeenCalledWith(tx, ACTOR, { planJobId: "plan-1", operation: "deploy", reason: "Merged pull request #12" });
+		expect(requestApproval).toHaveBeenCalledWith(
+			tx,
+			ACTOR,
+			{ planJobId: "plan-1", operation: "deploy", reason: "Merged pull request #12" },
+			expect.any(ApprovalOutbox),
+		);
 		expect(readApproveBlock).toHaveBeenCalledWith(tx, expect.objectContaining({ id: "appr-1" }), "alice-user");
 		expect(state.updated).toEqual([expect.objectContaining({ status: "approved", approver_user_id: "alice-user" })]);
+		// #10688: the merger's decision is an Activity row, by the merger as a person, through git.
+		const outbox = vi.mocked(requestApproval).mock.calls[0]?.[3];
+		if (!(outbox instanceof ApprovalOutbox)) throw new Error("no outbox handed to the engine");
+		expect(outbox.pending).toEqual([
+			expect.objectContaining({
+				event: "approval.approved",
+				actor: expect.objectContaining({ kind: "person", personId: "alice-user", via: "git" }),
+				approval: expect.objectContaining({ id: "appr-1" }),
+			}),
+		]);
 	});
 
 	it("stays pending — a console request — when the policy would refuse the merger", async () => {

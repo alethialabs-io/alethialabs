@@ -20,7 +20,7 @@
 // browser session and hands it to `decideApproval` (lib/approvals/decide.ts). A server action cannot
 // be called from outside Next.js, so this script does what the action does and nothing else: it signs
 // the approver in (a Better Auth `session` row), builds the same session-credential actor
-// `currentActor` would, and calls the same engine inside `withActorScope`. Every rule the engine holds
+// `currentActor` would, and calls the same engine inside `withApprovalRecord`. Every rule the engine holds
 // still applies: the PDP verb on the project, the fresh-sign-in limit, the binding to the plan, a
 // different approver when the org requires one, and the typed environment name for a destroy. Nothing
 // here writes `apply_approvals` directly, and no bypass exists in product code.
@@ -46,10 +46,11 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { decideApproval } from "@/lib/approvals/decide";
+import { withApprovalRecord } from "@/lib/approvals/events";
 import { getActiveScope } from "@/lib/auth/scope";
 import { actorWithCredential } from "@/lib/authz/actor-credential";
 import { resolveServiceToken } from "@/lib/cli/service-token";
-import { getServiceDb, withActorScope } from "@/lib/db";
+import { getServiceDb } from "@/lib/db";
 import { session } from "@/lib/db/schema/auth";
 import { cliServiceTokens } from "@/lib/db/schema/cli-service-tokens";
 import { projectEnvironments } from "@/lib/db/schema/project-environments";
@@ -175,12 +176,13 @@ async function approve(): Promise<void> {
 		})
 		.returning({ id: session.id, createdAt: session.createdAt });
 	try {
-		const result = await withActorScope(actor, (tx) =>
+		const result = await withApprovalRecord(actor, (tx, outbox) =>
 			decideApproval(
 				tx,
 				{ actor, sessionId: signedIn.id, sessionCreatedAt: signedIn.createdAt },
 				approvalId,
 				{ decision: "approve", confirmEnvironmentName },
+				outbox,
 			),
 		);
 		if (!result.ok) throw result.error;

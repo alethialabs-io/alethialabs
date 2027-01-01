@@ -17,6 +17,7 @@ import type { ApplyOperation } from "@/lib/approvals/types";
 import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
 import { withActorScope } from "@/lib/db";
+import { withApprovalRecord } from "@/lib/approvals/events";
 import { applyApprovals } from "@/lib/db/schema";
 
 /**
@@ -58,7 +59,8 @@ export async function requestOwnApproval(
 	actor: Actor,
 	input: { planJobId: string; operation: ApplyOperation; reason?: string | null },
 ): Promise<ApprovalView> {
-	return withActorScope(actor, async (tx) => viewOf(tx, await requestApproval(tx, actor, input)));
+	// The approval's Activity row is written once this transaction commits (#10688).
+	return withApprovalRecord(actor, async (tx, outbox) => viewOf(tx, await requestApproval(tx, actor, input, outbox)));
 }
 
 /** Approval `approvalId` for an actor who may view its project, or a `not_found` refusal. */
