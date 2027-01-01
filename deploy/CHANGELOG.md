@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.0-alpha.14](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.13...v1.0.0-alpha.14) (2027-01-01)
+
+
+### Features
+
+* **agents:** serve /.well-known/ai-catalog.json (AI Catalog 0.9) and an optional OpenAI domain challenge ([#10568](https://github.com/alethialabs-io/alethialabs/issues/10568)) ([e939041](https://github.com/alethialabs-io/alethialabs/commit/e93904180df8c8f6c9117ac7576ecd3bcdd2bc5e))
+* **verify:** check a receipt file without signing in, against published platform keys ([#10565](https://github.com/alethialabs-io/alethialabs/issues/10565)) ([8417717](https://github.com/alethialabs-io/alethialabs/commit/8417717ed492d3db5e4eb226df218776b6f5abe1))
+
+
+### Bug Fixes
+
+* **billing:** hold the paid launch until configuration opens it ([#10771](https://github.com/alethialabs-io/alethialabs/issues/10771)) ([0329ac0](https://github.com/alethialabs-io/alethialabs/commit/0329ac0b50b4d5abd6be341dada599390b65c3c8))
+* **deploy:** connector auto-pairing on by default in hosted production ([#10433](https://github.com/alethialabs-io/alethialabs/issues/10433)) ([35ab9c4](https://github.com/alethialabs-io/alethialabs/commit/35ab9c4d92aebb3f816a2cba3de65c2b0b1965a9))
+
 ## [1.0.0-alpha.13](https://github.com/alethialabs-io/alethialabs/compare/v1.0.0-alpha.12...v1.0.0-alpha.13) (2026-12-25)
 
 
