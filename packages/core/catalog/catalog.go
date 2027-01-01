@@ -221,12 +221,25 @@ type CacheTier struct {
 // It is read by the console's cost estimate, not by the resolver: nothing here decides what is
 // provisioned. DefaultTier names the tier the provisioning template deploys. A tier whose
 // HourlyUSD is nil has no fee, and the estimate shows no line for it rather than a zero.
-// SelfHostedServers is the number of ordinary servers that run the control plane on a cloud
-// without a managed one (Hetzner/Talos); those are billed as servers, not as a fee.
+// SelfHostedServers is the number of ordinary servers that run a single-node control plane on a
+// cloud without a managed one (Hetzner/Talos); those are billed as servers, not as a fee. A design
+// that runs more control-plane nodes (Hetzner's three-node control plane, #10725) is priced at its
+// own count, plus APILoadBalancer when the cloud puts one in front of the API.
 type ControlPlanePricing struct {
-	DefaultTier       string             `json:"default_tier"`
-	SelfHostedServers int                `json:"self_hosted_servers"`
-	Tiers             []ControlPlaneTier `json:"tiers"`
+	DefaultTier       string               `json:"default_tier"`
+	SelfHostedServers int                  `json:"self_hosted_servers"`
+	APILoadBalancer   *APILoadBalancerRate `json:"api_load_balancer,omitempty"`
+	Tiers             []ControlPlaneTier   `json:"tiers"`
+}
+
+// APILoadBalancerRate is the monthly price of the load balancer a multi-node self-hosted control
+// plane puts in front of the Kubernetes API, with the page it was read from and the date.
+type APILoadBalancerRate struct {
+	Label      string  `json:"label"`
+	MonthlyUSD float64 `json:"monthly_usd"`
+	Note       string  `json:"note,omitempty"`
+	Source     string  `json:"source"`
+	AsOf       string  `json:"as_of"`
 }
 
 // ServiceRates is what one cloud charges for the managed parts the console's estimate prices

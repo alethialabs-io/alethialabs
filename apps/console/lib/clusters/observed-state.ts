@@ -19,6 +19,7 @@
 // I/O, no clock of its own) so the cluster card, the environment card and the list read agree, and
 // so the rule is unit-tested rather than inferred from a screenshot.
 
+import type { ControlPlaneNodeCounts } from "@/lib/clusters/control-plane-nodes";
 import type { DriftDetail } from "@/types/jsonb.types";
 import { PROBE_CADENCE_MS, tierForStage } from "@/lib/probes/schedule";
 
@@ -60,6 +61,8 @@ export interface ProbeEvidence {
 	message: string | null;
 	/** The probe POSITIVELY showed the cluster is gone (`environment_probes.detail.gone`). */
 	gone?: boolean;
+	/** The control-plane nodes the probe counted and how many were Ready (#10725); null when it did not count them. */
+	controlPlaneNodes?: ControlPlaneNodeCounts | null;
 }
 
 /**

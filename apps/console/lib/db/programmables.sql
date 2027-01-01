@@ -734,6 +734,9 @@ $$;
 -- A job whose snapshot carries the top-level `resource_name` (a project created since the column
 -- existed) needs `project-resource-name`, also required, never stripped: a runner without it would
 -- name the project's cloud objects from the display name.
+-- A job whose snapshot carries the top-level `environment_tier` (a plan or deploy of a Hetzner
+-- production environment with no cluster yet, #10725) needs `environment-tier`, also required, never
+-- stripped: a runner without it would build that cluster with one control-plane node for good.
 CREATE OR REPLACE FUNCTION public.job_required_capabilities(
     p_job_type public.provision_job_type, p_snapshot JSONB
 ) RETURNS TEXT[] LANGUAGE sql IMMUTABLE AS $$
@@ -762,14 +765,21 @@ CREATE OR REPLACE FUNCTION public.job_required_capabilities(
       ELSE ARRAY[]::TEXT[]
     END
     || CASE
+      WHEN jsonb_typeof(p_snapshot) = 'object' AND p_snapshot ? 'environment_tier'
+        THEN ARRAY['environment-tier']::TEXT[]
+      ELSE ARRAY[]::TEXT[]
+    END
+    || CASE
       -- #10685: a service's `public` or `hostname` (refusalForRunner's serviceExposureRefusal).
-      WHEN jsonb_typeof(p_snapshot) = 'object'
-        AND jsonb_typeof(p_snapshot -> 'services') = 'array'
-        AND EXISTS (
-          SELECT 1 FROM jsonb_array_elements(p_snapshot -> 'services') s
-           WHERE jsonb_typeof(s) = 'object' AND (s ? 'public' OR s ? 'hostname')
-        )
-        THEN ARRAY['service-exposure']::TEXT[]
+      -- Nested CASE: jsonb_array_elements raises on a non-array, and AND promises no order.
+      WHEN jsonb_typeof(p_snapshot) = 'object' AND jsonb_typeof(p_snapshot -> 'services') = 'array'
+        THEN CASE
+          WHEN EXISTS (
+            SELECT 1 FROM jsonb_array_elements(p_snapshot -> 'services') s
+             WHERE jsonb_typeof(s) = 'object' AND (s ? 'public' OR s ? 'hostname')
+          ) THEN ARRAY['service-exposure']::TEXT[]
+          ELSE ARRAY[]::TEXT[]
+        END
       ELSE ARRAY[]::TEXT[]
     END;
 $$;

@@ -71,6 +71,23 @@ function deployStateLine(status: string, deployState: DeployState): string {
 }
 
 /**
+ * The network section's heading in this cloud's own term — "Network (VPC)" on AWS, "Network
+ * (VNet)" on Azure, "VPC Network" on GCP — never one cloud's word on another's card (#10855).
+ */
+export function networkHeading(provider: string | null): string {
+	if (!provider) return "Network";
+	const term = getProvider(provider).networkName;
+	return /network/i.test(term) ? term : `Network (${term})`;
+}
+
+/** The cloud's own registry service by name (ECR on AWS), or nothing when the cloud has none or is not known yet. */
+function nativeRegistryName(provider: string | null): string | undefined {
+	if (!provider) return undefined;
+	const service = getProvider(provider).registryService;
+	return service === "—" ? undefined : service;
+}
+
+/**
  * The inspector on the ENVIRONMENT (#6834): everything that belongs to the environment as a whole
  * rather than to any one card. Four views:
  *
@@ -95,13 +112,6 @@ function deployStateLine(status: string, deployState: DeployState): string {
  * subject now, drawn inside its frame. The host hands both in, so this file reads no server action
  * and a view the host cannot fill is not offered as an empty tab.
  */
-/** The cloud's own registry service by name (ECR on AWS), or nothing when the cloud has none or is not known yet. */
-function nativeRegistryName(provider: string | null): string | undefined {
-	if (!provider) return undefined;
-	const service = getProvider(provider).registryService;
-	return service === "—" ? undefined : service;
-}
-
 export function EnvSettingsCard({
 	destroyEnvironment,
 	sources,
@@ -235,7 +245,7 @@ export function EnvSettingsCard({
 				)}
 				{!iacGoverned && network && networkSchema && (
 					<section className="space-y-2">
-						<SectionHeading level={3} title="Network (VPC)" />
+						<SectionHeading level={3} title={networkHeading(provider)} />
 						<ConfigFields
 							schema={networkSchema}
 							config={network.data.config}

@@ -114,6 +114,82 @@ export function snapshotCarriesServiceExposure(snapshot: Record<string, unknown>
 }
 
 /**
+ * The runner reads the top-level `environment_tier` (#10725), and a Hetzner production environment then
+ * gets three control-plane nodes behind an API load balancer. Mirrors Go
+ * `types.RunnerCapabilityEnvironmentTier`.
+ *
+ * REFUSED, never stripped. A runner without it decodes the snapshot strictly, so the key fails the job;
+ * and served without the key it would build a new production cluster with ONE node, which then stays
+ * at one (an existing cluster keeps the size it runs). The key is on the snapshot only for a plan or a
+ * deploy of a Hetzner production environment that has never been deployed
+ * ({@link environmentTierSnapshot}), so every existing cluster's jobs are served to any runner exactly
+ * as before. Such a plan or deploy is refused BEFORE it is queued when the job's live runners all lack
+ * the capability ({@link environmentTierQueueRefusal}); the claim-time refusal below and the SQL half
+ * (`job_required_capabilities` in lib/db/programmables.sql) cover a runner that comes up later.
+ */
+export const RUNNER_CAPABILITY_ENVIRONMENT_TIER = "environment-tier";
+
+/** The top-level snapshot key {@link RUNNER_CAPABILITY_ENVIRONMENT_TIER} gates. */
+const ENVIRONMENT_TIER_KEY = "environment_tier";
+
+/** What a self-operated runner's person is told when it cannot build a new Hetzner production cluster. */
+export const ENVIRONMENT_TIER_RUNNER_REFUSAL = `A new production environment on Hetzner gets three control-plane nodes behind a load balancer, and that needs a newer runner (one that sends the ${RUNNER_CAPABILITY_ENVIRONMENT_TIER} capability). Update the runner, then run the job again.`;
+
+/** The environment fields {@link environmentTierSnapshot} decides from. */
+export interface EnvironmentTierInput {
+	/** The cloud the job runs on (`cloud_identities.provider`). */
+	provider: string;
+	/** `project_environments.stage`: the tier enum. */
+	stage: string;
+	/** `project_environments.status`. */
+	status: string;
+	/** `project_environments.last_deployed_at`: null when never deployed successfully. */
+	lastDeployedAt: Date | string | null;
+	/** The job being built. */
+	jobKind: "plan" | "deploy" | "destroy" | "drift";
+}
+
+/**
+ * The snapshot's `environment_tier`, or `null` to leave the key off (#10725). Set ONLY for a plan or a
+ * deploy of a Hetzner production environment with no cluster to keep: never deployed, or destroyed
+ * since. Everywhere else the template's answer without the key is the same — an existing cluster keeps
+ * the size it runs, and every other cloud and tier is unaffected — so those jobs freeze the same
+ * snapshot bytes as before and any runner decodes them.
+ */
+export function environmentTierSnapshot(input: EnvironmentTierInput): "production" | null {
+	if (input.provider !== "hetzner" || input.stage !== "production") return null;
+	if (input.jobKind !== "plan" && input.jobKind !== "deploy") return null;
+	const noClusterToKeep = input.lastDeployedAt === null || input.status === "DESTROYED";
+	return noClusterToKeep ? "production" : null;
+}
+
+/** The live runners that could claim a job, split by who runs them and whether they read the tier. */
+export interface LiveRunnerPool {
+	/** Live self-operated runners of the org that advertise {@link RUNNER_CAPABILITY_ENVIRONMENT_TIER}. */
+	selfCapable: number;
+	/** Live self-operated runners of the org that do not. */
+	selfIncapable: number;
+	/** Live managed runners that advertise it. */
+	managedCapable: number;
+	/** Live managed runners that do not. */
+	managedIncapable: number;
+}
+
+/**
+ * Why a plan or deploy whose snapshot carries `environment_tier` must not be QUEUED, or `null` when it
+ * may be: refused when runners that could claim it are live and none of them reads the key, so the
+ * person is told before anything is queued rather than shown a failed job. When no runner is live at
+ * all the job is queued like every other job (it waits, and "Waiting for a runner" fires); whichever runner
+ * then claims it is held to the same rule by {@link refusalForRunner}.
+ */
+export function environmentTierQueueRefusal(pool: LiveRunnerPool): string | null {
+	if (pool.selfCapable + pool.managedCapable > 0) return null;
+	if (pool.selfIncapable > 0) return ENVIRONMENT_TIER_RUNNER_REFUSAL;
+	if (pool.managedIncapable > 0) return MANAGED_RUNNER_UPDATING;
+	return null;
+}
+
+/**
  * Whether {@link iacEngineSnapshot} writes `iac_engine` onto new snapshots. TRUE since runner 0.20.0,
  * the first release that models the key and advertises {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT}
  * (#9207). The spec's ordering rule (§9): the console's snapshot change was merged dark and turned on
@@ -182,7 +258,8 @@ const ADDON_DEPLOYING_JOB_TYPES: ReadonlySet<string> = new Set(["DEPLOY"]);
 /**
  * Why this job must NOT be served to a runner with `capabilities`, or `null` when it may be.
  *
- * FAIL CLOSED, for four cases. The first is any job whose snapshot carries `iac_engine` (IAC-P2) on a
+ * FAIL CLOSED, for five cases. A job whose snapshot carries `environment_tier` (#10725) on a runner
+ * without {@link RUNNER_CAPABILITY_ENVIRONMENT_TIER} is refused like `resource_name`. The first is any job whose snapshot carries `iac_engine` (IAC-P2) on a
  * runner without {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT}: see `iacEngineRefusal`. The second is any
  * job whose snapshot carries `resource_name` on a runner without
  * {@link RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME}: see `resourceNameRefusal`. The third is any job
@@ -226,6 +303,9 @@ export function refusalForRunner(
 	if (resourceName) return resourceName;
 	const exposure = serviceExposureRefusal(snapshot, capabilities, operator);
 	if (exposure) return exposure;
+	if (!capabilities.has(RUNNER_CAPABILITY_ENVIRONMENT_TIER) && ENVIRONMENT_TIER_KEY in snapshot) {
+		return operator === "managed" ? MANAGED_RUNNER_UPDATING : ENVIRONMENT_TIER_RUNNER_REFUSAL;
+	}
 	if (capabilities.has(RUNNER_CAPABILITY_ADDON_BYO_MARKER) || !ADDON_DEPLOYING_JOB_TYPES.has(jobType)) {
 		return null;
 	}

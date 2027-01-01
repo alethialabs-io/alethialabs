@@ -125,7 +125,7 @@ func TestRunnerHeaders_AdvertiseTheSnapshotCapabilities(t *testing.T) {
 	if _, err := NewRunnerAPIClient(server.URL, "r1", "tok").ClaimJob(); err != nil {
 		t.Fatalf("ClaimJob: %v", err)
 	}
-	if want := "addon-byo-marker,preview-namespace-prefix,placement-host-namespaces,byo-admission,iac-engine-select,project-resource-name,service-exposure"; got != want {
+	if want := "addon-byo-marker,preview-namespace-prefix,placement-host-namespaces,byo-admission,iac-engine-select,project-resource-name,environment-tier,service-exposure"; got != want {
 		t.Errorf("%s = %q, want %q (the console matches these exact names)", types.RunnerCapabilitiesHeader, got, want)
 	}
 }
@@ -301,5 +301,44 @@ func TestSnapshotContract_ThisRunnerTellsAbsentByoAdmissionFromNone(t *testing.T
 	}
 	if without.ByoAdmission != nil {
 		t.Errorf("ByoAdmission without the key = %+v, want nil (not sent is not the same as nothing ran)", without.ByoAdmission)
+	}
+}
+
+// TestSnapshotContract_AnOldRunnerDecodesASnapshotWithoutTheEnvironmentTier (#10725): every snapshot
+// but a NEVER-DEPLOYED Hetzner production environment's carries no `environment_tier`, and decodes
+// under a runner built before the key exactly as before; the one carrying it would fail that runner's
+// strict decode, which is why the console refuses such a job before queueing it and requires the
+// capability at claim.
+func TestSnapshotContract_AnOldRunnerDecodesASnapshotWithoutTheEnvironmentTier(t *testing.T) {
+	decode := func(name string) error {
+		data, err := json.Marshal(snapshotFixture(t, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.DisallowUnknownFields()
+		return dec.Decode(reflect.New(projectConfigWithout(t, "EnvironmentTier")).Interface())
+	}
+	if err := decode("without-environment-tier.json"); err != nil {
+		t.Fatalf("an old runner must decode an existing cluster's snapshot: %v", err)
+	}
+	if err := decode("with-environment-tier.json"); err == nil || !strings.Contains(err.Error(), `unknown field "environment_tier"`) {
+		t.Fatalf("an old runner must refuse the key (the reason it is gated), got %v", err)
+	}
+}
+
+// TestSnapshotContract_ThisRunnerReadsTheEnvironmentTier: this build decodes both shapes and reads the
+// tier, which is what makes a new Hetzner production environment three control-plane nodes.
+func TestSnapshotContract_ThisRunnerReadsTheEnvironmentTier(t *testing.T) {
+	with, err := snapshotToProjectConfig(snapshotFixture(t, "with-environment-tier.json"))
+	if err != nil {
+		t.Fatalf("with the tier: %v", err)
+	}
+	without, err := snapshotToProjectConfig(snapshotFixture(t, "without-environment-tier.json"))
+	if err != nil {
+		t.Fatalf("without the tier: %v", err)
+	}
+	if with.EnvironmentTier != "production" || without.EnvironmentTier != "" {
+		t.Errorf("EnvironmentTier with=%q without=%q, want \"production\" and \"\"", with.EnvironmentTier, without.EnvironmentTier)
 	}
 }

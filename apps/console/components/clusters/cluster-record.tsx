@@ -39,6 +39,7 @@ import { KubeconfigDownload } from "@/components/clusters/kubeconfig-download/ku
 import { MissingClusterActions } from "@/components/clusters/missing-cluster-actions";
 import { ClusterSupportNotice, ClusterVersionFact, SentenceTime, runningVersion } from "@/components/clusters/cluster-version";
 import { RelativeStamp } from "@/components/environments/env-ui";
+import { type ControlPlaneNodesField, controlPlaneNodesSentence } from "@/lib/clusters/control-plane-nodes";
 import { envHref, projectHref } from "@/lib/routing";
 import type { ClusterListItem } from "@/lib/rpc/procedures/clusters";
 import { orpc } from "@/lib/rpc/client";
@@ -181,6 +182,25 @@ function ObservationLine({ observed, envStatus }: { observed: Observed; envStatu
 					<p>{t("neverObserved")}</p>
 				))}
 		</div>
+	);
+}
+
+/**
+ * How many of the cluster's own control-plane nodes the latest probe found healthy — "2 of 3
+ * control-plane nodes healthy" (#10725). Only a cluster that runs its own control plane (Hetzner)
+ * has the line; a count below the total reads in the secondary ink, like an unreachable probe.
+ */
+function ControlPlaneNodesLine({ field }: { field: ControlPlaneNodesField }) {
+	const t = useTranslations("environments.clusters.detail");
+	const sentence = controlPlaneNodesSentence(field);
+	if (!sentence) return null;
+	return (
+		<p
+			data-slot="cluster-control-plane-nodes"
+			className={sentence.tone === "all" ? "text-ui-sm text-text-tertiary" : "text-ui-sm text-text-secondary"}
+		>
+			{t("controlPlaneNodes", { healthy: sentence.healthy, count: sentence.count })}
+		</p>
 	);
 }
 
@@ -511,6 +531,7 @@ export function ClusterRecordView({
 					actions={<ClusterLinks cluster={cluster} orgSlug={orgSlug} />}
 				/>
 				<ObservationLine observed={observed} envStatus={cluster.status} />
+				<ControlPlaneNodesLine field={cluster.project_cluster.control_plane_nodes} />
 			</div>
 			{/* Support for the running version ends within 60 days, or has ended (#10669). */}
 			<ClusterSupportNotice view={cluster.project_cluster.version} />

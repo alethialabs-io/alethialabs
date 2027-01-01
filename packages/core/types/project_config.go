@@ -23,7 +23,12 @@ type ProjectConfig struct {
 	// were. Read it through names.ProjectResourceName, never directly.
 	ResourceName     string           `json:"resource_name,omitempty"`
 	EnvironmentStage EnvironmentStage `json:"environment_stage"`
-	Region           string           `json:"region"`
+	// EnvironmentTier is the environment's tier, the environment_stage ENUM (development, staging,
+	// production). EnvironmentStage above carries the environment's NAME on the wire (a frozen key),
+	// so it cannot answer "is this production". Empty on a snapshot written before the key existed,
+	// which reads as not production (#10725: Hetzner's production control-plane default).
+	EnvironmentTier EnvironmentStage `json:"environment_tier,omitempty"`
+	Region          string           `json:"region"`
 	// IacVersion is the project's stored `iac_version`. The runner does NOT run it: since IAC-P2d
 	// the engine is resolved per environment from IacEngine and the module itself
 	// (tofu.Resolve, docs/design/iac-engine-selection.md §2.1 and §10 O1). It stays on the wire
@@ -296,8 +301,9 @@ type ProjectClusterConfig struct {
 	// load balancer for the API. 2 is refused (ControlPlaneQuorumReason): etcd needs a majority, so a
 	// second node adds a failure point and no tolerance. Only a cluster Alethia runs itself can honour
 	// it (Hetzner); the managed clouds run their own control plane (DesignContractFields). Nil means
-	// the stage default, DefaultControlPlaneNodes. Design contract (#10680): declared, not yet read —
-	// the Hetzner provider still fixes control_plane_count to 1 until #10725 lands.
+	// the stage default, DefaultControlPlaneNodes (read from EnvironmentTier). The Hetzner provider
+	// reads it (#10725); a cluster that already runs keeps the size it was built with
+	// (infra/templates/project/hetzner/api_lb.tf).
 	ControlPlaneNodes *int `json:"control_plane_nodes,omitempty" contract:"design"`
 }
 

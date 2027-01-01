@@ -60,6 +60,7 @@
 			"observedByProbe": "Control plane last observed <when></when>, by a liveness probe",
 			"observedByDeploy": "Control plane last observed <when></when>, by the last successful deploy",
 			"neverObserved": "Control plane never observed",
+			"controlPlaneNodes": "{healthy} of {count} control-plane nodes healthy",
 			"openProject": "Open project",
 			"openArchitecture": "Open Architecture",
 			"viewLastRun": "View last run",

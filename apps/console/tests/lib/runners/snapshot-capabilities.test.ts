@@ -11,8 +11,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+	ENVIRONMENT_TIER_RUNNER_REFUSAL,
 	IAC_ENGINE_SNAPSHOT_LIVE,
 	MANAGED_RUNNER_UPDATING,
+	RUNNER_CAPABILITY_ENVIRONMENT_TIER,
 	RUNNER_CAPABILITY_ADDON_BYO_MARKER,
 	RUNNER_CAPABILITY_BYO_ADMISSION,
 	RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
@@ -20,6 +22,8 @@ import {
 	RUNNER_CAPABILITY_PLACEMENT_HOST_NAMESPACES,
 	RUNNER_CAPABILITY_PREVIEW_NAMESPACE_PREFIX,
 	RUNNER_CAPABILITY_SERVICE_EXPOSURE,
+	environmentTierQueueRefusal,
+	environmentTierSnapshot,
 	iacEngineSnapshot,
 	ociByoAddOnIds,
 	parseRunnerCapabilities,
@@ -27,6 +31,7 @@ import {
 	snapshotCarriesServiceExposure,
 	snapshotForRunner,
 } from "@/lib/runners/snapshot-capabilities";
+import type { EnvironmentTierInput } from "@/lib/runners/snapshot-capabilities";
 
 const FIXTURES = resolve(__dirname, "../../../../../packages/core/types/testdata/snapshot-capabilities");
 
@@ -344,5 +349,79 @@ describe("services[].public / hostname (#10685): required of a runner, never str
 
 	it("tells a managed-pool customer to run the job again, never to update a runner", () => {
 		expect(refusalForRunner("DEPLOY", fresh, parseRunnerCapabilities(null), "managed")).toBe(MANAGED_RUNNER_UPDATING);
+	});
+});
+
+// #10725: a NEW Hetzner production environment gets three control-plane nodes, which needs a runner that
+// reads `environment_tier`. Nothing that works today may stop working: an existing cluster's jobs carry
+// no key, and a new production cluster is refused, with a sentence, before it is queued.
+describe("environment_tier: only for a new Hetzner production environment, required of a runner", () => {
+	const fresh = fixture("with-environment-tier.json");
+	const existing = fixture("without-environment-tier.json");
+	const oldRunner = parseRunnerCapabilities(
+		`${RUNNER_CAPABILITY_ADDON_BYO_MARKER},${RUNNER_CAPABILITY_IAC_ENGINE_SELECT},${RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME}`,
+	);
+	const newRunner = parseRunnerCapabilities(`${RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME},${RUNNER_CAPABILITY_ENVIRONMENT_TIER}`);
+	const base: EnvironmentTierInput = { provider: "hetzner", stage: "production", status: "DRAFT", lastDeployedAt: null, jobKind: "deploy" };
+
+	const JOB_KINDS: EnvironmentTierInput["jobKind"][] = ["plan", "deploy", "destroy", "drift"];
+	/** The snapshot buildConfigSnapshot freezes: the key spread in only when there is a tier, as there. */
+	const frozen = (tier: "production" | null) => ({ ...existing, ...(tier ? { environment_tier: tier } : {}) });
+
+	// Proof 1: old runner + existing cluster = the same snapshot bytes as before the key existed.
+	it("leaves the key off every existing cluster's job, so an old runner is served the same bytes as before", () => {
+		const deployed = new Date("2026-12-01T00:00:00.000Z");
+		for (const status of ["ACTIVE", "FAILED", "PROVISIONING", "QUEUED", "DESTROYING"]) {
+			for (const jobKind of JOB_KINDS) {
+				const tier = environmentTierSnapshot({ ...base, status, lastDeployedAt: deployed, jobKind });
+				expect(tier).toBeNull();
+				expect(JSON.stringify(frozen(tier))).toBe(JSON.stringify(existing));
+			}
+		}
+		expect("environment_tier" in existing).toBe(false);
+		expect(refusalForRunner("DEPLOY", existing, parseRunnerCapabilities(null))).toBeNull();
+		expect(snapshotForRunner(existing, parseRunnerCapabilities(null))).toBe(existing);
+	});
+
+	it("leaves the key off every other cloud and tier, and off a destroy or a drift scan", () => {
+		expect(environmentTierSnapshot({ ...base, provider: "aws" })).toBeNull();
+		for (const stage of ["development", "staging"]) expect(environmentTierSnapshot({ ...base, stage })).toBeNull();
+		expect(environmentTierSnapshot({ ...base, jobKind: "destroy" })).toBeNull();
+		expect(environmentTierSnapshot({ ...base, jobKind: "drift" })).toBeNull();
+	});
+
+	it("sets it for a plan or deploy of a Hetzner production environment with no cluster to keep", () => {
+		expect(environmentTierSnapshot(base)).toBe("production");
+		expect(environmentTierSnapshot({ ...base, jobKind: "plan" })).toBe("production");
+		expect(environmentTierSnapshot({ ...base, status: "DESTROYED", lastDeployedAt: "2026-11-01T00:00:00.000Z" })).toBe(
+			"production",
+		);
+		expect(JSON.stringify(frozen("production"))).toBe(JSON.stringify(fresh));
+	});
+
+	// Proof 2: old runner + new production cluster = refused with the sentence, before anything is queued.
+	it("refuses to queue a new production cluster when every live runner is old, naming the runner update", () => {
+		const none = { selfCapable: 0, selfIncapable: 0, managedCapable: 0, managedIncapable: 0 };
+		expect(environmentTierQueueRefusal({ ...none, selfIncapable: 2 })).toBe(ENVIRONMENT_TIER_RUNNER_REFUSAL);
+		expect(ENVIRONMENT_TIER_RUNNER_REFUSAL).toContain("Update the runner, then run the job again.");
+		expect(ENVIRONMENT_TIER_RUNNER_REFUSAL).toContain(RUNNER_CAPABILITY_ENVIRONMENT_TIER);
+		expect(environmentTierQueueRefusal({ ...none, managedIncapable: 1 })).toBe(MANAGED_RUNNER_UPDATING);
+		// A capable runner anywhere in the pool takes it (claim_next_job skips it for the old ones).
+		expect(environmentTierQueueRefusal({ ...none, selfIncapable: 1, managedCapable: 1 })).toBeNull();
+		// No live runner at all: it queues and waits like any job; the claim refuses an old runner.
+		expect(environmentTierQueueRefusal(none)).toBeNull();
+		// At claim, the same rule: never served, never stripped.
+		expect(refusalForRunner("DEPLOY", fresh, oldRunner)).toBe(ENVIRONMENT_TIER_RUNNER_REFUSAL);
+		expect(refusalForRunner("PLAN", fresh, oldRunner, "managed")).toBe(MANAGED_RUNNER_UPDATING);
+		expect(snapshotForRunner(fresh, oldRunner)).toEqual(fresh);
+	});
+
+	// Proof 3 (console half): new runner + new production cluster = queued and served with the key, which
+	// the runner reads as three control-plane nodes (Go: TestSnapshotContract_ThisRunnerReadsTheEnvironmentTier,
+	// TestHetznerControlPlane_DefaultsByTier).
+	it("queues and serves a new production cluster to a runner that reads the tier", () => {
+		expect(environmentTierQueueRefusal({ selfCapable: 1, selfIncapable: 0, managedCapable: 0, managedIncapable: 0 })).toBeNull();
+		expect(refusalForRunner("DEPLOY", fresh, newRunner)).toBeNull();
+		expect(snapshotForRunner(fresh, newRunner)).toBe(fresh);
 	});
 });

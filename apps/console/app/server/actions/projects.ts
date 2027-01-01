@@ -53,7 +53,13 @@ import {
 	resolveReviewedPlan,
 } from "@/lib/approvals/plan-binding";
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
-import { iacEngineSnapshot } from "@/lib/runners/snapshot-capabilities";
+import { readLiveRunnerPool } from "@/lib/runners/live-runner-pool";
+import {
+	RUNNER_CAPABILITY_ENVIRONMENT_TIER,
+	environmentTierQueueRefusal,
+	environmentTierSnapshot,
+	iacEngineSnapshot,
+} from "@/lib/runners/snapshot-capabilities";
 import { assertRunnerInOrg } from "@/lib/authz/runner-org";
 import { connectorPermissionRefusalForIdentityId } from "@/lib/cloud-providers/permissions/preflight";
 import type { CloudProvider } from "@/lib/db/schema/enums";
@@ -1332,6 +1338,16 @@ async function buildConfigSnapshot(
 		// and which of its BYO charts have run here (#6541).
 		const byoAdmission = byoAdmissionSnapshot(environment.byo_admission_enforce, addonRows);
 		const iacEngine = iacEngineSnapshot(environment);
+		// #10725: a NEW Hetzner production environment carries its tier, and is refused here, before
+		// anything is queued, when every live runner that could claim it predates the key.
+		const environmentTier = environmentTierSnapshot({
+			provider: identity.provider,
+			stage: environment.stage,
+			status: environment.status,
+			lastDeployedAt: environment.last_deployed_at,
+			jobKind,
+		});
+		if (environmentTier) await assertEnvironmentTierRunner(project.org_id ?? orgId, identity);
 		const addons: AddOnInstallSpec[] = addonRows
 			.map((r) =>
 				// A bring-your-own chart (source='byo') resolves to a git- or OCI-source spec marked
@@ -1832,6 +1848,14 @@ async function buildConfigSnapshot(
 			// by the runner as the `alethia:environment-id` tag so a guarded sweeper can scope
 			// destroys to exactly one environment's cloud resources.
 			environment_id: environment.id,
+			// The environment's TIER, which `environment_stage` above is not (it carries the name). Go
+			// `ProjectConfig.EnvironmentTier`: Hetzner builds a NEW production environment with three
+			// control-plane nodes (#10725). Emitted only for a plan or deploy of a Hetzner production
+			// environment with no cluster to keep (lib/runners/snapshot-capabilities.ts
+			// environmentTierSnapshot): an existing cluster keeps its size without it, so every other job
+			// freezes the same snapshot bytes as before and any runner decodes it. A job that carries it
+			// is refused before it is queued when no live runner reads it (assertEnvironmentTierRunner).
+			...(environmentTier ? { environment_tier: environmentTier } : {}),
 			// #837 (decoupled env-model): the Fabric (infra unit) this env is PLACED onto, and how.
 			// The per-Fabric tofu state is keyed on `fabric_id` — a UUID, regex-validated before it
 			// reaches an object key — and it is keyed HERE, in TypeScript: `stateKeyForJob`
@@ -2154,6 +2178,25 @@ async function assertConnectorPermissionsCurrent(
 ): Promise<void> {
 	if (iacSource) return;
 	const refusal = await connectorPermissionRefusalForIdentityId(identity.id, identity.provider, { kind });
+	if (refusal) throw new JobRefusalError(refusal);
+}
+
+/**
+ * Refuses a plan or deploy of a NEW Hetzner production environment before it is queued when runners
+ * that could claim it are live and none reads `environment_tier` (#10725): such a runner would fail the
+ * job's strict decode, and served without the key it would build one control-plane node for good. The
+ * sentence names the runner update (lib/runners/snapshot-capabilities.ts environmentTierQueueRefusal).
+ * Read with the service connection: the pool includes Alethia's managed runners, which no org's scope
+ * can see; only counts leave this function.
+ */
+async function assertEnvironmentTierRunner(orgId: string, identity: { id: string; provider: CloudProvider }): Promise<void> {
+	const pool = await readLiveRunnerPool(getServiceDb(), {
+		orgId,
+		cloudIdentityId: identity.id,
+		provider: identity.provider,
+		capability: RUNNER_CAPABILITY_ENVIRONMENT_TIER,
+	});
+	const refusal = environmentTierQueueRefusal(pool);
 	if (refusal) throw new JobRefusalError(refusal);
 }
 

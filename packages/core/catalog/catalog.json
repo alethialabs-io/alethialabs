@@ -1079,6 +1079,13 @@
 		"hetzner": {
 			"default_tier": "self-hosted",
 			"self_hosted_servers": 1,
+			"api_load_balancer": {
+				"label": "Load balancer for the Kubernetes API (lb11)",
+				"monthly_usd": 7.49,
+				"note": "in front of three control-plane nodes; the monthly cap, EUR excluding VAT, taken at par",
+				"source": "https://www.hetzner.com/cloud/load-balancer/",
+				"as_of": "2027-01-01"
+			},
 			"tiers": [
 				{
 					"tier": "self-hosted",

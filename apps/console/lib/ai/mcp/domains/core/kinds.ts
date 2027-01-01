@@ -7,6 +7,7 @@
 // runtime but zod, the shared schema pieces and the pure cluster-version field schema.
 
 import { z } from "zod";
+import { controlPlaneNodesFieldSchema } from "@/lib/clusters/control-plane-nodes";
 import { clusterVersionFieldsSchema } from "@/lib/clusters/version-readback";
 import {
 	alertFields,
@@ -85,6 +86,8 @@ export const CORE_LIST_ITEM_SCHEMAS = {
 		),
 		caches: z.array(z.strictObject({ name: z.string(), engine: nullableString })),
 		dns: z.strictObject({ domain: nullableString, enabled: z.boolean() }).nullable(),
+		// The cluster's own control-plane nodes and how many are healthy (#10725, GP-D1-12).
+		control_plane_nodes: controlPlaneNodesFieldSchema,
 		// The version the cloud reports the cluster runs, its support end and drift (#10669).
 		// `cluster.version` is the design's; version_running is the one read back.
 		...clusterVersionFieldsSchema.shape,

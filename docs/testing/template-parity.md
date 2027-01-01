@@ -122,6 +122,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `cluster_log_retention_in_days` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `control_plane_arch` | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | baseline |  (#2004) |
 | `control_plane_count` | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | baseline |  (#2004) |
+| `control_plane_count_explicit` | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | uniform | Hetzner-only. It tells the Talos template whether a person chose control_plane_count, which decides between keeping a running cluster's control-plane size quietly and refusing a requested change (api_lb.tf). The managed clouds run their own control plane and have no size to choose. |
 | `control_plane_server_type` | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | baseline |  (#2004) |
 | `cosmos_db_collections` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `cosmos_db_consistency_level` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |

@@ -98,6 +98,13 @@ export interface CostInput {
 	 * cluster is priced at the tier its cloud's template deploys.
 	 */
 	controlPlaneTier?: string | null;
+	/**
+	 * How many control-plane nodes a self-hosted control plane runs (Hetzner: 1, or 3 behind an API
+	 * load balancer, #10725) — the design's `control_plane_nodes`, else `defaultControlPlaneNodes`
+	 * for the environment's stage. Unset, the catalog's single-node count is priced. Ignored on a
+	 * cloud that runs its own control plane.
+	 */
+	controlPlaneNodes?: number | null;
 	nodeDesiredSize: number;
 	singleNatGateway: boolean;
 	databases: DatabaseRow[];
@@ -121,6 +128,15 @@ export interface CostMeta {
 	provider: CloudProviderSlug;
 	/** The project's cloud, which holds the network, databases and caches. Unset: the cluster's. */
 	projectProvider?: CloudProviderSlug;
+}
+
+/**
+ * The number of servers a self-hosted control plane is priced at: the design's count when the
+ * cloud runs a self-hosted control plane at all (catalog count above 0), else the catalog's.
+ */
+export function selfHostedControlPlaneServers(catalogServers: number, controlPlaneNodes?: number | null): number {
+	if (catalogServers <= 0) return catalogServers;
+	return controlPlaneNodes != null && controlPlaneNodes > 0 ? controlPlaneNodes : catalogServers;
 }
 
 /**
@@ -190,7 +206,8 @@ export function computeCostItems(
 	}
 	// A self-hosted control plane (Hetzner/Talos) has no fee but runs on ordinary servers that the
 	// node line does not count: the template orders them beside the workers, of the worker type.
-	const servers = cpPricing.self_hosted_servers;
+	// Three nodes also put a load balancer in front of the Kubernetes API (api_lb.tf), its own line.
+	const servers = selfHostedControlPlaneServers(cpPricing.self_hosted_servers, input.controlPlaneNodes);
 	if (servers > 0) {
 		const machine = machines[0];
 		const hourly = machine ? nodeHourly(machine, meta.provider, p) : defaultHr;
@@ -199,6 +216,20 @@ export function computeCostItems(
 			cost: hourly * servers * HOURS_PER_MONTH,
 			detail: `${servers}x ${machine ?? templateDefault.instanceType} · ${tier.label}, no managed fee`,
 		});
+		const lb = cpPricing.api_load_balancer;
+		if (servers > 1 && lb) {
+			controlPlane.push({
+				label: `${meta.clusterService} API Load Balancer`,
+				cost: lb.monthly_usd,
+				detail: lb.note ? `${lb.label} · ${lb.note}` : lb.label,
+			});
+		} else if (servers > 1) {
+			controlPlane.push({
+				label: `${meta.clusterService} API Load Balancer`,
+				cost: null,
+				detail: "No price is recorded for this cloud's API load balancer.",
+			});
+		}
 	}
 	result.unshift(...controlPlane);
 

@@ -394,6 +394,10 @@ export interface ProbeDetail {
 	/** Nodes the probe saw, and how many were Ready — omitted when it didn't list nodes. */
 	nodeCount?: number;
 	readyNodeCount?: number;
+	/** The control-plane nodes among them (node-role.kubernetes.io/control-plane) and how many are
+	 *  Ready — "2 of 3 healthy" (#10725). 0 Ready is kept; absent when the node list was not read. */
+	controlPlaneNodeCount?: number;
+	readyControlPlaneNodeCount?: number;
 	/** Round-trip latency of the liveness check, in milliseconds. */
 	latencyMs?: number;
 	/** Failure reason when unreachable (dial error / TLS / timeout) — a message, never a secret. */

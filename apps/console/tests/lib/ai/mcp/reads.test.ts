@@ -245,6 +245,7 @@ describe("list_resources", () => {
 			databases: [],
 			caches: [],
 			dns: null,
+			control_plane_nodes: null,
 			...NOT_READ_VERSION,
 		};
 		const d = deps({
@@ -312,6 +313,7 @@ describe("list_resources", () => {
 			databases: [],
 			caches: [],
 			dns: null,
+			control_plane_nodes: null,
 			...NOT_READ_VERSION,
 		};
 		const connector = { slug: "github", name: "GitHub", category: "git" as const, status: "active" as const, connected: true, token_health: null, accounts: [] };
