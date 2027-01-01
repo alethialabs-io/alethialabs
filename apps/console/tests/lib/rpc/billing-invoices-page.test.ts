@@ -16,7 +16,10 @@ const { authorizeRead, queryInvoicesPage, stripe, getOrgBilling, readSubscriptio
 	queryInvoicesPage: vi.fn(),
 	/** Whether a Stripe key is configured; off unless a test turns it on. */
 	stripe: { configured: false },
-	getOrgBilling: vi.fn(async () => null),
+	getOrgBilling: vi.fn(
+		async (): Promise<{ status: string; stripeSubscriptionId: string; stripeSubscriptionEventAt: null } | null> =>
+			null,
+	),
 	readSubscription: vi.fn(),
 }));
 vi.mock("@/lib/billing/config", async (importOriginal) => ({
