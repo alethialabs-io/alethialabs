@@ -3,9 +3,7 @@
 // @vitest-environment node
 
 // The scope of an organization's Stripe-era invoices (lib/billing/invoice-scope.ts): its own rows AND
-// its own Stripe customer's. Page look 1 Jan showed three paid invoices on an organization that were
-// billed to other customers — another deployment's, delivered by a Stripe account they share under the
-// same `organization_id` metadata. Rendered to SQL, because the subquery's columns are the point.
+// its own Stripe customer's. Rendered to SQL, because the subquery's columns are the point.
 
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";

@@ -10,11 +10,8 @@ import { invoice, organizationBilling } from "@/lib/db/schema";
 
 /**
  * THE scope of an organization's Stripe-era invoices: mirrored for it AND billed to its own Stripe
- * customer (`organization_billing.stripe_customer_id`). The mirror attributes an invoice to an
- * organization from the subscription's `organization_id` metadata; a Stripe account shared by more than
- * one deployment (every branch environment on the test account) delivers other deployments' invoices
- * under the same metadata, and none of those is this organization's customer. An organization with no
- * Stripe customer has no Stripe-era invoice. Every read of the table for a person goes through this.
+ * customer (`organization_billing.stripe_customer_id`). An organization with no Stripe customer has no
+ * Stripe-era invoice. Every read of the table for a person goes through this.
  */
 export function ownInvoiceScope(orgId: string): SQL | undefined {
 	// A subquery in SQL rather than a second `db.select()`: every column in it is organization_billing's
