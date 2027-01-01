@@ -12,8 +12,17 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@repo/ui/dialog";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
+import {
+	Form,
+	FormControl,
+	FormField,
+	FormItem,
+	FormLabel,
+	FormMessage,
+	useFormField,
+} from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
+import { Notice } from "@repo/ui/notice";
 import {
 	Select,
 	SelectContent,
@@ -33,6 +42,12 @@ import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { ENVIRONMENT_STAGES } from "@/lib/environments/stages";
 import { orpc } from "@/lib/rpc/client";
+import {
+	addedEnvironmentPlacementSchema,
+	defaultAddedPlacement,
+	placementHost,
+} from "@/lib/validations/added-environment-placement";
+import { RadioCardGroup } from "@/components/design-project/canvas/inspector/radio-card-group";
 import { type EnvironmentsT, envStageLabel } from "./environments-facets";
 import { settleFieldRefusal } from "./settle-action";
 
@@ -42,6 +57,9 @@ const ENV_DOCS_HREF = "/docs/concepts/domain-model#environments";
 /**
  * What the dialog collects. A duplicate names its base and takes the base's stage; an empty
  * environment names its own stage — it used to be created as Development whatever it was called.
+ * Either way the person says where it runs (`placement`): a namespace on the project's cluster, or a
+ * cluster of its own. Without the choice every environment the console added was a whole cluster.
+ * The default is the one that works for this project ({@link defaultAddedPlacement}).
  */
 export const newEnvironmentSchema = (t: EnvironmentsT) =>
 	z
@@ -50,6 +68,7 @@ export const newEnvironmentSchema = (t: EnvironmentsT) =>
 			mode: z.enum(["duplicate", "empty"]),
 			baseId: z.string(),
 			stage: z.enum(ENVIRONMENT_STAGES),
+			placement: addedEnvironmentPlacementSchema,
 		})
 		.superRefine((value, ctx) => {
 			if (value.mode === "duplicate" && value.baseId === "") {
@@ -69,8 +88,8 @@ export type NewEnvironmentValues = z.infer<ReturnType<typeof newEnvironmentSchem
  *
  * A real form (react-hook-form + zod): Enter submits it, a missing name or base is said under its
  * field, and the create goes through the mutation contract (`useActionMutation`, ADR 0005 D4) — the
- * button is disabled while it is in flight (the double-submit guard), a name the server refuses
- * lands under the name field, and a created environment invalidates every read that lists
+ * button is disabled while it is in flight (the double-submit guard), a refusal lands as a problem
+ * notice under the control it is about (the name, or "Runs on"), and a created environment invalidates every read that lists
  * environments (the topbar switcher and the Environments page), so both show it at once.
  */
 export function NewEnvironmentDialog({
@@ -99,33 +118,51 @@ export function NewEnvironmentDialog({
 	const t = useTranslations("environments");
 	const schema = useMemo(() => newEnvironmentSchema(t), [t]);
 	const seedBaseId = defaultBaseId ?? (envs.find((e) => e.is_default) ?? envs[0])?.id ?? "";
+	// The cluster a namespace would land on — the rule the server applies, read from the same rows —
+	// so the dialog never offers, defaults to, or describes a placement the server will refuse.
+	const host = useMemo(() => placementHost(envs), [envs]);
+	const seedPlacement = defaultAddedPlacement(host);
+	const namePlaceholder = unusedNameExample(envs);
+	const defaults: NewEnvironmentValues = {
+		name: "",
+		mode: "duplicate",
+		baseId: seedBaseId,
+		stage: "development",
+		placement: seedPlacement,
+	};
 
 	const form = useForm<NewEnvironmentValues>({
 		resolver: zodResolver(schema),
-		defaultValues: { name: "", mode: "duplicate", baseId: seedBaseId, stage: "development" },
+		defaultValues: defaults,
 	});
 	const mode = useWatch({ control: form.control, name: "mode" });
 
 	// Each opening starts from the defaults, seeded with the environment it was opened to duplicate.
 	const { reset } = form;
 	useEffect(() => {
-		if (open) reset({ name: "", mode: "duplicate", baseId: seedBaseId, stage: "development" });
-	}, [open, seedBaseId, reset]);
+		if (open) {
+			reset({ name: "", mode: "duplicate", baseId: seedBaseId, stage: "development", placement: seedPlacement });
+		}
+	}, [open, seedBaseId, seedPlacement, reset]);
 
 	const create = useActionMutation(
 		(values: NewEnvironmentValues) =>
 			settleFieldRefusal(async () => {
 				const res =
 					values.mode === "duplicate"
-						? await duplicateEnvironment(projectId, values.baseId, values.name)
-						: await addEnvironment(projectId, { name: values.name, stage: values.stage });
+						? await duplicateEnvironment(projectId, values.baseId, values.name, values.placement)
+						: await addEnvironment(projectId, {
+								name: values.name,
+								stage: values.stage,
+								placement: values.placement,
+							});
 				if (!res.ok) return res;
 				return { ok: true, value: res.environment.name };
 			}, "name"),
 		{
 			outcome: { on: "screen" },
 			invalidates: [orpc.workspace.environments.key(), orpc.environments.key()],
-			form: { instance: form, fields: ["name"] },
+			form: { instance: form, fields: ["name", "placement"] },
 			closes: onOpenChange,
 			// No toast: the dialog closes onto the list, and the new environment is in it (row 1).
 			onSuccess: (createdName) => {
@@ -165,13 +202,13 @@ export function NewEnvironmentDialog({
 						<FormField
 							control={form.control}
 							name="name"
-							render={({ field }) => (
+							render={({ field, fieldState }) => (
 								<FormItem>
 									<FormLabel>{t("create.name")}</FormLabel>
 									<FormControl>
-										<Input placeholder="staging" autoComplete="off" autoFocus disabled={submitting} {...field} />
+										<Input placeholder={namePlaceholder} autoComplete="off" autoFocus disabled={submitting} {...field} />
 									</FormControl>
-									<FormMessage role="alert" />
+									<FieldProblem error={fieldState.error} />
 								</FormItem>
 							)}
 						/>
@@ -246,6 +283,39 @@ export function NewEnvironmentDialog({
 							</ModeCard>
 						</div>
 
+						<FormField
+							control={form.control}
+							name="placement"
+							render={({ field, fieldState }) => (
+								<FormItem>
+									<FormLabel>{t("create.placement")}</FormLabel>
+									<RadioCardGroup
+										value={field.value}
+										onChange={(next) => {
+											if (!submitting) field.onChange(next);
+										}}
+										ariaLabel={t("create.placement")}
+										options={[
+											{
+												value: "namespace",
+												label: t("create.placementNamespace"),
+												description: host?.owner
+													? t("create.placementNamespaceDescription", { environment: host.owner })
+													: t("create.placementNamespaceDescriptionShared"),
+												unavailable: host ? undefined : t("create.placementNamespaceUnavailable"),
+											},
+											{
+												value: "dedicated",
+												label: t("create.placementDedicated"),
+												description: t("create.placementDedicatedDescription"),
+											},
+										]}
+									/>
+									<FieldProblem error={fieldState.error} />
+								</FormItem>
+							)}
+						/>
+
 						<FormRootError form={form} />
 
 						<DialogFooter>
@@ -261,6 +331,35 @@ export function NewEnvironmentDialog({
 			</DialogContent>
 		</Dialog>
 	);
+}
+
+/**
+ * What went wrong with one field. A refusal from the server (`type: "server"` — a name taken, a
+ * namespace the cluster reserves, no cluster to share) is a problem `Notice` right under the control
+ * it is about, in the error tier; a validation message the schema raised stays the field's message.
+ */
+function FieldProblem({ error }: { error: { type: string; message?: string } | undefined }) {
+	// The field's message id, so the control it is about stays described by it (aria-describedby).
+	const { formMessageId } = useFormField();
+	if (error?.type === "server" && error.message) {
+		return (
+			<div id={formMessageId}>
+				<Notice tone="problem" raised>
+					{error.message}
+				</Notice>
+			</div>
+		);
+	}
+	return <FormMessage role="alert" />;
+}
+
+/** Example names for the name field's placeholder, in the order they are offered. */
+const NAME_EXAMPLES = ["staging", "qa", "preview", "sandbox", "demo"];
+
+/** The first example name the project does not already use, so the placeholder never names a taken one. */
+function unusedNameExample(envs: readonly SwitcherEnv[]): string {
+	const taken = new Set(envs.map((e) => e.name));
+	return NAME_EXAMPLES.find((n) => !taken.has(n)) ?? "";
 }
 
 /** A selectable option card for the creation mode (Duplicate / Empty). */

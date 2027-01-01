@@ -5,14 +5,19 @@
 // The organization's limit on verification exceptions (#10095, S4): the longest an exception that
 // lets a deploy past failing checks may run. Its own section with its own read and its own save, so
 // the profile form above is not held up by it. Changing it needs `org:manage_exceptions` (owners by
-// default); anyone else sees the value and why they cannot change it. Lowering it ends nothing already
-// granted; it bounds the next grant or renewal, on the server.
+// default). Lowering it ends nothing already granted; it bounds the next grant or renewal, on the
+// server.
+//
+// Settings General freeze (2026-12-31, Δ2 and Δ7): the same save pattern as the profile above — the
+// foot is empty until something changes, "Saved" sits beside the button after a save, and the button
+// reads "Save changes". The default is said once, in the hint. What lowering means for exceptions
+// already granted is said only when the limit is lowered. Anyone without the permission sees the
+// value as text (Δ8): the page's notice names who can change it, so there is no dead control here.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
-import { DisabledReason } from "@repo/ui/disabled-reason";
 import { InlineStatus, useInlineStatus } from "@repo/ui/inline-status";
+import { ReadOnlyValue } from "@repo/ui/read-only-value";
 import { RegionError } from "@repo/ui/region-error";
 import { SegmentedControl } from "@repo/ui/segmented-control";
 import { Skeleton } from "@repo/ui/skeleton";
@@ -23,7 +28,6 @@ import { useEffect, useId } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { setExceptionPolicyAction } from "@/app/server/actions/exception-policy";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import {
 	SettingsCardFoot,
 	SettingsField,
@@ -57,6 +61,18 @@ function limitSchema(hoursMessage: string) {
 
 type LimitValues = z.infer<ReturnType<typeof limitSchema>>;
 
+/** The hours a form value stands for, or null while a custom value is not a whole number. */
+function hoursOf(v: LimitValues): number | null {
+	const n = v.choice === "custom" ? Number(v.customHours) : Number(v.choice);
+	return v.choice === "custom" && (v.customHours.trim() === "" || !Number.isInteger(n)) ? null : n;
+}
+
+/** A limit in words: whole days as days, anything else as hours. */
+function useLimitLabel(): (hours: number) => string {
+	const t = useTranslations("settings.general.exceptionLimit");
+	return (h: number) => (h % 24 === 0 ? t("days", { count: h / 24 }) : t("hours", { count: h }));
+}
+
 /** The form's starting values for a stored limit. */
 function valuesOf(capHours: number): LimitValues {
 	return LIMIT_PRESETS.some((h) => h === capHours)
@@ -67,20 +83,35 @@ function valuesOf(capHours: number): LimitValues {
 /** The "Verification exceptions" section of the organization's General settings. */
 export function ExceptionLimitSection() {
 	const t = useTranslations("settings.general.exceptionLimit");
+	const label = useLimitLabel();
+	// Prefetched by the route with the profile (page.tsx), so the first paint is the loaded section;
+	// the bars below stand only for a client that arrived without it.
 	const query = useQuery(orpc.evidence.exceptionPolicy.queryOptions());
 	return (
 		<SettingsSection title={t("title")}>
 			<SettingsPanel>
 				{query.data ? (
-					<ExceptionLimitForm key={query.data.capHours} policy={query.data} />
+					query.data.canManage ? (
+						<ExceptionLimitForm policy={query.data} />
+					) : (
+						<div className="py-1">
+							<SettingsField label={t("label")} hint={t("hintReadOnly")}>
+								<ReadOnlyValue>{label(query.data.capHours)}</ReadOnlyValue>
+							</SettingsField>
+						</div>
+					)
 				) : query.isError ? (
 					<div className="p-4">
 						<RegionError title={t("loadFailed")} onRetry={() => void query.refetch()} />
 					</div>
 				) : (
-					<div className="space-y-2 p-5" aria-busy="true">
-						<Skeleton className="h-5 w-48 rounded-sm" />
-						<Skeleton className="h-9 w-full rounded-sm" />
+					<div className="py-1" aria-busy="true">
+						<SettingsField
+							label={t("label")}
+							hint={t("hint", { limit: label(DEFAULT_EXCEPTION_CAP_HOURS) })}
+						>
+							<Skeleton className="h-8 w-[420px] max-w-full rounded-md" />
+						</SettingsField>
 					</div>
 				)}
 			</SettingsPanel>
@@ -91,11 +122,14 @@ export function ExceptionLimitSection() {
 /** The limit's form, over a loaded policy. */
 function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 	const t = useTranslations("settings.general.exceptionLimit");
-	const locale = useFormatLocale();
+	const label = useLimitLabel();
 	const errorId = useId();
 	const form = useForm<LimitValues>({
 		resolver: zodResolver(limitSchema(t("hoursRange", { min: EXCEPTION_CAP_RANGE.min, max: EXCEPTION_CAP_RANGE.max }))),
 		defaultValues: valuesOf(policy.capHours),
+		// A custom value out of range is said as it is typed, and Save stays off until it is in range
+		// (page look 2026-12-31: 9999 hours left Save enabled, with the range in plain text).
+		mode: "onChange",
 	});
 	// An explicit-save card says "Saved" beside its button until the next edit (feedback SPEC row 1),
 	// and a refusal in the same place (row 5); it raises no toast.
@@ -109,6 +143,12 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 		onSuccess: () => form.reset(form.getValues()),
 	});
 	const clearStatus = status.reset;
+	// Another owner's change (or this save's own refetch) arrives as a new read. A pristine form follows
+	// it; one with an edit in it is left alone. Not a remount keyed on the value, which would also drop
+	// the "Saved" that this save just put beside the button.
+	useEffect(() => {
+		if (!form.formState.isDirty) form.reset(valuesOf(policy.capHours));
+	}, [policy.capHours, form]);
 	useEffect(() => {
 		// Only a person's edit clears "Saved": the reset to the saved baseline also notifies watchers,
 		// and it runs right after the hook says "Saved".
@@ -117,12 +157,14 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 		});
 		return () => sub.unsubscribe();
 	}, [form, clearStatus]);
-	const [choice] = useWatch({ control: form.control, name: ["choice"] });
-	const label = (h: number) => (h % 24 === 0 ? t("days", { count: h / 24 }) : t("hours", { count: h }));
-	const customError = form.formState.errors.customHours?.message;
-	const note = policy.maxHours === null ? t("defaultNote", { limit: label(DEFAULT_EXCEPTION_CAP_HOURS) }) : policy.updatedAt
-		? t("changedNote", { when: formatDate(policy.updatedAt, "datetime", undefined, locale) })
-		: null;
+	const [choice, customHours] = useWatch({ control: form.control, name: ["choice", "customHours"] });
+	// Read on every render, so the form state's proxy keeps it current; said only while Custom is the
+	// choice (a preset is always valid, whatever the hidden field last held).
+	const customHoursError = form.formState.errors.customHours?.message;
+	const customError = choice === "custom" ? customHoursError : undefined;
+	// Said only when it matters: a lower limit bounds the next grant or renewal, never one already made.
+	const chosen = hoursOf({ choice, customHours });
+	const note = chosen !== null && chosen < policy.capHours ? t("loweredNote") : null;
 
 	const submit = form.handleSubmit((v) => {
 		const hours = v.choice === "custom" ? Number(v.customHours) : Number(v.choice);
@@ -131,14 +173,17 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 
 	return (
 		<form noValidate onSubmit={submit} aria-label={t("title")}>
-			<fieldset disabled={!policy.canManage} className="m-0 min-w-0 border-0 p-0">
+			<fieldset disabled={save.isPending} className="m-0 min-w-0 border-0 p-0">
 				<div className="py-1">
-					<SettingsField label={t("label")} hint={t("hint")}>
+					<SettingsField label={t("label")} hint={t("hint", { limit: label(DEFAULT_EXCEPTION_CAP_HOURS) })}>
 						<Controller
 							control={form.control}
 							name="choice"
 							render={({ field }) => (
 								<SegmentedControl
+									// As wide as its options, not the column: the column is a flex
+									// column, which would otherwise stretch the track to its full width.
+									className="self-start"
 									label={t("label")}
 									value={field.value}
 									onChange={field.onChange}
@@ -167,7 +212,10 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 							</div>
 						) : null}
 						{customError ? (
-							<p id={errorId} className="mt-1.5 text-ui-sm text-destructive">
+							// The error's ink and the error marker the inline status uses, so it reads as an
+							// error and not as a hint.
+							<p id={errorId} className="mt-1.5 flex items-center gap-1.5 text-ui-sm font-medium text-destructive">
+								<span aria-hidden="true" className="size-2 shrink-0 bg-[var(--signal-critical)]" />
 								{customError}
 							</p>
 						) : null}
@@ -175,22 +223,17 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 				</div>
 			</fieldset>
 			<SettingsCardFoot note={note}>
-				{policy.canManage ? (
-					<>
-						{/* Pending follows the request itself, so an unexpected failure (said by the action's own
-						    message) never leaves "Saving…" behind. */}
-						<InlineStatus state={status.state} message={status.message} />
-						<Button type="submit" size="sm" pending={save.isPending} disabled={!form.formState.isDirty}>
-							{t("save")}
-						</Button>
-					</>
-				) : (
-					<DisabledReason reason={t("refused")}>
-						<Button type="submit" size="sm" disabled>
-							{t("save")}
-						</Button>
-					</DisabledReason>
-				)}
+				{/* Pending follows the request itself, so an unexpected failure (said by the action's own
+				    message) never leaves "Saving…" behind. */}
+				<InlineStatus state={status.state} message={status.message} />
+				<Button
+					type="submit"
+					size="sm"
+					pending={save.isPending}
+					disabled={!form.formState.isDirty || customError !== undefined}
+				>
+					{t("save")}
+				</Button>
 			</SettingsCardFoot>
 		</form>
 	);

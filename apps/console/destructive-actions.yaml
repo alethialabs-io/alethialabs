@@ -231,11 +231,16 @@ controls:
     # named "Delete organization" (`aria-label`, org-general.tsx), and the click scrolls to it.
     control: { role: button, name: "Delete organization" }
     # `ConfirmAction` at `severity: destroy` (#7091): Delete stays disabled until the org's name is typed.
+    # Settings General freeze (2026-12-31, Δ10): titled "Delete <org>?". While anything still runs in
+    # the customer's cloud the dialog lists it by project with one "Open environment" link each, drops
+    # the typed field and the consequences, and keeps Delete disabled with the count as its reason; the
+    # typed field and the consequences come back once nothing runs. Either way the button is there and
+    # disabled, which is what the live spec asserts.
     confirm: typed
     rung: typed-consequences
     class: destroy
     confirm_action: "Delete organization"
-    dialog_title: "Delete this organization?"
+    dialog_title: "Delete <org>?"
     fixture: none
     persona: owner
     status: confirmed
@@ -862,7 +867,10 @@ controls:
     route: /[org]/~/settings/sso
     surface: apps/console/components/settings/sso/sso-manager.tsx
     mutation: deleteSsoProvider
-    control: { role: button, name: "Remove provider" }
+    # The provider table's row menu (org settings design 2026-12-31, Δ1). The fixture's provider id
+    # is `audit-idp-<unique>`, and a reach step matches a substring of the menu's accessible name.
+    reach: [{ menu: "Actions for audit-idp" }]
+    control: { role: menuitem, name: "Remove provider" }
     confirm: typed
     rung: typed
     confirm_action: "Remove provider"

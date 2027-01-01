@@ -281,11 +281,12 @@ test.describe("RBAC — member permission denials", () => {
 	test("a member cannot delete the organization", async ({ member }) => {
 		await member.page.goto(`/${member.orgSlug}/~/settings/general`);
 		await expect(member.page.getByRole("heading", { name: "Danger zone" })).toBeVisible({ timeout: 30_000 });
-		// #6128: the page knows the role, so the control is disabled and says why, instead of opening a
-		// confirm whose request is then refused.
-		const del = member.page.getByRole("button", { name: /^Delete organization$/ });
-		await expect(del).toBeDisabled();
-		await expect(del).toHaveAccessibleDescription("Only the organization's owner can delete it");
+		// #6128 and the settings General freeze (2026-12-31, Δ8): the page knows the role, so a member
+		// reads one sentence naming who can change what, and the Danger zone offers only Leave — no
+		// Delete control to open a confirm whose request is then refused.
+		await expect(member.page.getByText("You can see these settings but not change them.")).toBeVisible();
+		await expect(member.page.getByRole("button", { name: /^Delete organization$/ })).toHaveCount(0);
+		await expect(member.page.getByRole("button", { name: /^Leave organization$/ })).toBeVisible();
 
 		// The SERVER still refuses, whatever the page shows: the endpoint itself, called as the member
 		// (cookies from the persona's session, the app's own origin so the refusal is the role check

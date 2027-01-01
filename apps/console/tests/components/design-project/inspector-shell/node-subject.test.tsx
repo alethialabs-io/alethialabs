@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-registry";
 import type { CanvasNode, NodeKind } from "@/components/design-project/canvas/graph/types";
 import { NodeSubject } from "@/components/design-project/canvas/inspector-shell/node-subject";
+import { templateKnobFields } from "@/components/design-project/canvas/inspector/template-knobs-section";
 import type { NodeStatus } from "@/lib/canvas/node-status";
 import { board } from "@/lib/canvas/store/board";
 import { useNode } from "@/lib/canvas/store/use-board";
@@ -79,8 +80,8 @@ vi.mock("@/components/design-project/canvas/inspector/bindings-field", () => ({
 	),
 }));
 
-/** A design node of `kind` named `name`. */
-function designNode(kind: NodeKind, name: string): CanvasNode {
+/** A design node of `kind` named `name`, placed on `provider` (null: no cloud known yet). */
+function designNode(kind: NodeKind, name: string, provider: "aws" | null = "aws"): CanvasNode {
 	return {
 		id: `${kind}-${name}`,
 		type: kind,
@@ -89,7 +90,7 @@ function designNode(kind: NodeKind, name: string): CanvasNode {
 			kind,
 			config: { ...NODE_REGISTRY[kind].defaultData("aws"), name },
 			cloud_identity_id: null,
-			provider: "aws",
+			provider,
 		},
 	} as unknown as CanvasNode;
 }
@@ -127,6 +128,21 @@ describe("NodeSubject", () => {
 		expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("orders");
 		expect(screen.getByText(NODE_REGISTRY.database.eyebrow)).toBeInTheDocument();
 		expect(screen.getByTestId("field-keys")).toBeInTheDocument();
+	});
+
+	it("Settings carries the generated Advanced section for the node's cloud", () => {
+		renderSubject(designNode("database", "orders"));
+		const keys = screen.getByTestId("field-keys").textContent?.split(",") ?? [];
+		const expected = templateKnobFields("aws", "database").map((f) => f.key);
+		// The manifest offers knobs for an AWS database; every one of them is a field in Settings.
+		expect(expected.length).toBeGreaterThan(0);
+		expect(keys).toEqual(expect.arrayContaining(expected));
+	});
+
+	it("a node whose cloud is not known yet gets no Advanced section", () => {
+		renderSubject(designNode("database", "orders", null));
+		const keys = screen.getByTestId("field-keys").textContent?.split(",") ?? [];
+		expect(keys.filter((k) => k.startsWith("knob:"))).toEqual([]);
 	});
 
 	it("has no commit button: nothing is named Save, Install or Update", () => {

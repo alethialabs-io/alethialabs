@@ -391,6 +391,9 @@ export function handleFailure<T, V, F extends FieldValues>(
 		case "validation":
 			if (options.form) {
 				applyValidation(options.form, error.fields, error.message);
+				// The form now says what to change, under the field: "Saving…" beside the button would
+				// otherwise stay up for a save that has already been answered.
+				if (options.outcome?.on === "inline") options.outcome.status.reset();
 				return;
 			}
 			show({ say: error.message });

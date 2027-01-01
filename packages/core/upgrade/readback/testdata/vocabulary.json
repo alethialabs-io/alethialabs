@@ -1,0 +1,23 @@
+{
+  "state": [
+    "read",
+    "not_read"
+  ],
+  "drift": [
+    "none",
+    "ahead",
+    "behind",
+    "unpinned",
+    "unknown"
+  ],
+  "support_source": [
+    "provider_api",
+    "dated_table"
+  ],
+  "method": [
+    "eks-api",
+    "aks-arm",
+    "gke-api",
+    "talos-kube-api"
+  ]
+}

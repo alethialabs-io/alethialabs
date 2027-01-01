@@ -5,7 +5,8 @@
 // state (see lib/query/README.md → "Server-side filters"). Each one is URL-synced by its page
 // via `useFilterUrlSync` and fed, debounced and normalized, into a parameterized `qk.*` key.
 //
-// Seven stores share one module deliberately. Before this, six settings surfaces carried
+// Six stores share one module deliberately (SSO's went with its filter bar, org settings design
+// 2026-12-31, Δ1). Before this, six settings surfaces carried
 // forty-plus `useState` calls between them — nine on the activity log, eleven on the SSO
 // manager, fifteen on Access — each re-deriving the same debounce/reset/persist behaviour by
 // hand and none of them shareable by URL. Splitting them into one-export files would have
@@ -41,10 +42,6 @@ import {
 	type RolesFilters,
 } from "@/components/settings/roles/roles-filters";
 import {
-	DEFAULT_SSO_FILTERS,
-	type SsoFilters,
-} from "@/components/settings/sso/sso-filters";
-import {
 	DEFAULT_TEAMS_FILTERS,
 	type TeamsFilters,
 } from "@/components/settings/teams/teams-filters";
@@ -55,12 +52,6 @@ import { createFilterStore } from "@/lib/stores/create-filter-store";
 export const useActivityFilters = createFilterStore<ActivityFilters>({
 	name: "settings-activity-filters",
 	defaults: DEFAULT_ACTIVITY_FILTERS,
-});
-
-/** Filter selections for /~/settings/sso. */
-export const useSsoFilters = createFilterStore<SsoFilters>({
-	name: "settings-sso-filters",
-	defaults: DEFAULT_SSO_FILTERS,
 });
 
 /** Filter selections for /~/settings/roles. */

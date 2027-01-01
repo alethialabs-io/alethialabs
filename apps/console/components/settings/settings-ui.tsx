@@ -309,12 +309,14 @@ export function SettingsTextarea({
 }
 
 /**
- * Tailwind classes for a settings form control (input / textarea / select), matching
- * the authored design's filled, squared field. Compose onto native elements or shadcn
- * Input: `className={cn(settingsControl, "...")}`.
+ * Tailwind classes for a settings form control (input / textarea / select): a squared field on the
+ * console's input fill, the same fill `@repo/ui/input` uses. It used to rest on the sunken surface,
+ * which in light reads as a disabled field (page look 2026-12-31); the sunken surface is kept for
+ * what is NOT editable, such as the URL field's fixed prefix. An invalid field (`aria-invalid`) wears
+ * the error border. Compose onto native elements or shadcn Input: `className={cn(settingsControl, "...")}`.
  */
 export const settingsControl =
-	"w-full rounded-sm border border-border-strong bg-surface-sunken text-ui-md text-text-primary outline-none transition-[border-color,box-shadow] placeholder:text-text-disabled focus:border-ring focus:ring-2 focus:ring-ring/15";
+	"w-full rounded-sm border border-border-strong bg-input-fill text-ui-md text-text-primary outline-none transition-[border-color,box-shadow] placeholder:text-text-disabled focus:border-ring focus:ring-2 focus:ring-ring/15 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-ring-invalid";
 
 /** Height + padding for single-line controls (inputs, selects). */
 export const settingsControlSize = "h-[38px] px-3";
