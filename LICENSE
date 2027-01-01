@@ -1,24 +1,4 @@
-Alethia Labs
 Copyright (c) 2026-present Borislav Borisov and contributors
-
-Alethia Labs is open core. Portions of this software are licensed as follows:
-
-  * All content that resides under the "ee/" directory of this repository, if
-    that directory exists, is licensed under the license defined in
-    "ee/LICENSE" (a commercial license; production use requires a subscription).
-  * All third-party components incorporated into this software are licensed under
-    the original license provided by the owner of the applicable component (for
-    example, the AWS Load Balancer Controller IAM policy under
-    "infra/templates/project/aws/modules/eks/policies/" is licensed under
-    Apache-2.0).
-  * The shared tooling under "packages/typescript-config/" is licensed under MIT.
-  * Content outside of the above-mentioned directories or restrictions is
-    available under the "AGPL-3.0-only" license whose full text follows below.
-
-A human-readable map of which directories are governed by which license is kept
-in LICENSING.md, and SPDX-License-Identifier tags are applied per file.
-
-================================================================================
 
                     GNU AFFERO GENERAL PUBLIC LICENSE
                        Version 3, 19 November 2007
