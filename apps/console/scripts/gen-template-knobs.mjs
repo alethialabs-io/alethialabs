@@ -178,6 +178,7 @@ const COMPONENT_OF_DIR = {
  * file because a root template's files ARE its component boundary; `rds.tf` builds the database. */
 const COMPONENT_OF_ROOT_FILE = {
 	"aws/acm-certificate.tf": "dns",
+	"aws/bucket_identity.tf": "bucket",
 	"aws/cost_guards.tf": "platform",
 	"aws/connector-providers.tf": "platform",
 	"aws/custom_secrets.tf": "secret",
@@ -225,6 +226,7 @@ const COMPONENT_OF_ROOT_FILE = {
 	"azure/azure-db.tf": "database",
 	"azure/azure-dns.tf": "dns",
 	"azure/azure-waf.tf": "dns",
+	"azure/bucket_identity.tf": "bucket",
 	"azure/connector-providers.tf": "platform",
 	"azure/cosmos-db.tf": "nosql",
 	"azure/existing-network.tf": "network",

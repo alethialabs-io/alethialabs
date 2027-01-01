@@ -57,3 +57,10 @@ output "cors_rule" {
   description = "The account's blob CORS rule (the union of every container's cors_origins); null when no container allowed an origin"
   value       = one(azurerm_storage_account.this.blob_properties[0].cors_rule)
 }
+
+# The account's Resource Manager id, so the root can scope a role assignment to ONE container
+# (`<account id>/blobServices/default/containers/<name>`) for a service's bucket identity (#10824).
+output "account_id" {
+  description = "Resource Manager id of the storage account"
+  value       = azurerm_storage_account.this.id
+}
