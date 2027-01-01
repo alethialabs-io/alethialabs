@@ -37,7 +37,7 @@ BEGIN
     'project_storage_buckets', 'project_chart_workloads', 'jobs',
     'environment_protection_rules', 'environment_promotions',
     'support_cases', 'deployments', 'cluster_upgrade_runs',
-    'backup_policies', 'restore_runs', 'restore_drills', 'previews'
+    'backup_policies', 'restore_runs', 'restore_drills', 'previews', 'service_secret_env'
   ]) LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %1$s_updated_at ON public.%1$I', tbl);
     EXECUTE format(
@@ -5404,6 +5404,151 @@ DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
     EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.previews FROM alethia_app';
   END IF;
+END $$;
+
+-- ── Secret environment variables (GP-D1-07, #10684; lib/db/schema/service-secret-env.ts) ─────────────
+--
+-- References only: no column can hold a value, and `ref` is a generated column the database computes
+-- under the row's own environment (see the schema file). What this section adds is the org, the binding
+-- of the ids to each other, the history rules and row security.
+--
+-- THE ORG IS THE DATABASE'S COPY, as for previews: taken from the project (derive_component_org_id),
+-- and carried along when a project changes org.
+DROP TRIGGER IF EXISTS service_secret_env_derive_org_id ON public.service_secret_env;
+CREATE TRIGGER service_secret_env_derive_org_id BEFORE INSERT OR UPDATE OF project_id, org_id ON public.service_secret_env
+  FOR EACH ROW EXECUTE FUNCTION public.derive_component_org_id();
+
+CREATE OR REPLACE FUNCTION public.propagate_project_org_id_to_service_secret_env()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  UPDATE public.service_secret_env SET org_id = NEW.org_id
+   WHERE project_id = NEW.id AND org_id IS DISTINCT FROM NEW.org_id;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS projects_propagate_org_id_to_service_secret_env ON public.projects;
+CREATE TRIGGER projects_propagate_org_id_to_service_secret_env
+  AFTER UPDATE OF org_id ON public.projects
+  FOR EACH ROW WHEN (OLD.org_id IS DISTINCT FROM NEW.org_id)
+  EXECUTE FUNCTION public.propagate_project_org_id_to_service_secret_env();
+
+-- THE IDS ARE BOUND ON INSERT. Row security checks org_id only, and nothing there ties the ids to each
+-- other. The environment must belong to the project, and the service must exist under that name in
+-- that environment when the row is written. Because the org comes from the project and the reference
+-- comes from the environment, a row can never name another org's environment or another
+-- environment's path. service_secret_env_keep_history refuses any later change of these columns.
+-- Definer rights, so the lookup does not depend on the caller's GUCs; every read is bounded to the
+-- row's own project.
+CREATE OR REPLACE FUNCTION public.service_secret_env_bind()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.project_environments e
+                  WHERE e.id = NEW.environment_id AND e.project_id = NEW.project_id) THEN
+    RAISE EXCEPTION 'service_secret_env: environment % is not an environment of project %', NEW.environment_id, NEW.project_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.project_services s
+                  WHERE s.project_id = NEW.project_id AND s.environment_id = NEW.environment_id
+                    AND s.name = NEW.service_name) THEN
+    RAISE EXCEPTION 'service_secret_env: environment % of project % has no service of that name', NEW.environment_id, NEW.project_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS service_secret_env_bind ON public.service_secret_env;
+CREATE TRIGGER service_secret_env_bind
+  BEFORE INSERT ON public.service_secret_env
+  FOR EACH ROW EXECUTE FUNCTION public.service_secret_env_bind();
+
+-- HISTORY AND TIMES, by the database. On INSERT and on every UPDATE:
+--   * The identity (project, environment, service, variable, store, who declared it, created_at) is
+--     immutable: everything except the mutable list. A column added later stays immutable until it is
+--     put on the list on purpose. `ref` is generated, so it cannot be written; it is left out of the
+--     comparison because a BEFORE trigger does not see its new value.
+--   * The times are stamped here and never taken from the writer. The first version sets
+--     `first_set_at`, and each later change of version sets `rotated_at`. A write that leaves the
+--     version as it is keeps both times and the writer's columns unchanged.
+--   * Once set, a version never goes back to NULL. To clear a secret, delete its row.
+-- The CHECKs require a writer whenever there is a version.
+CREATE OR REPLACE FUNCTION public.service_secret_env_keep_history()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+  mutable CONSTANT text[] := ARRAY['org_id', 'ref', 'version', 'first_set_at', 'rotated_at',
+    'set_actor_kind', 'set_actor_id', 'set_via', 'set_client', 'set_credential_ref', 'updated_at'];
+  setter CONSTANT text[] := ARRAY['set_actor_kind', 'set_actor_id', 'set_via', 'set_client', 'set_credential_ref'];
+  o jsonb;
+  n jsonb;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    NEW.first_set_at := CASE WHEN NEW.version IS NULL THEN NULL ELSE now() END;
+    NEW.rotated_at := NULL;
+    RETURN NEW;
+  END IF;
+  o := to_jsonb(OLD);
+  n := to_jsonb(NEW);
+  IF (n - mutable) IS DISTINCT FROM (o - mutable) THEN
+    RAISE EXCEPTION 'service_secret_env: variable % keeps its service, name and store; declare a new one instead', OLD.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.version IS NOT NULL AND NEW.version IS NULL THEN
+    RAISE EXCEPTION 'service_secret_env: variable % keeps its version once set; delete the row to remove it', OLD.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.version IS DISTINCT FROM OLD.version THEN
+    IF OLD.version IS NULL THEN
+      NEW.first_set_at := now();
+      NEW.rotated_at := NULL;
+    ELSE
+      NEW.first_set_at := OLD.first_set_at;
+      NEW.rotated_at := now();
+    END IF;
+  ELSE
+    IF (SELECT jsonb_object_agg(k, n -> k) FROM unnest(setter) k)
+       IS DISTINCT FROM (SELECT jsonb_object_agg(k, o -> k) FROM unnest(setter) k) THEN
+      RAISE EXCEPTION 'service_secret_env: variable % records a writer only with a new version', OLD.id
+        USING ERRCODE = 'check_violation';
+    END IF;
+    NEW.first_set_at := OLD.first_set_at;
+    NEW.rotated_at := OLD.rotated_at;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS service_secret_env_keep_history ON public.service_secret_env;
+CREATE TRIGGER service_secret_env_keep_history
+  BEFORE INSERT OR UPDATE ON public.service_secret_env
+  FOR EACH ROW EXECUTE FUNCTION public.service_secret_env_keep_history();
+
+-- ROW SECURITY. Org-bounded for reads AND writes, in the projects/jobs arm (NULL GUCs deny). The app
+-- role keeps its write grants because the executor is the console: the design save declares a
+-- variable and the write-only action records a version. The policy's WITH CHECK runs after the BEFORE
+-- triggers, so a write that names another tenant's project arrives carrying that tenant's org and is
+-- refused. Which member may write is decided by the PDP before any write: `project:edit` to declare,
+-- and `project:deploy` to set or rotate a value (see the schema file). ENABLE first; not FORCEd, as no
+-- table here is.
+DO $$
+BEGIN
+  ALTER TABLE public.service_secret_env ENABLE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS owner_all ON public.service_secret_env;
+  CREATE POLICY owner_all ON public.service_secret_env FOR ALL
+    USING (org_id = current_setting('app.current_org', true)::uuid
+           OR org_id = current_setting('app.current_owner', true)::uuid)
+    WITH CHECK (org_id = current_setting('app.current_org', true)::uuid
+           OR org_id = current_setting('app.current_owner', true)::uuid);
 END $$;
 
 -- ── activity_last_seen: a person's own "seen up to here" mark (#10665, DECISIONS A-36) ──────────────
