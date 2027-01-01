@@ -9,7 +9,7 @@
 
 import { z } from "zod";
 import { serviceBindingSchema } from "@/lib/validations/project-form.schema";
-import { serviceWorkloadTypeUnavailableReason } from "@/lib/validations/service-workload-types";
+import { serviceWorkloadTypeBoardReason } from "@/lib/validations/service-workload-types";
 import {
 	designFieldOffered,
 	designFieldUnavailableReason,
@@ -569,8 +569,9 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						type: "radio-card",
 						label: "Type",
 						// Every type stays listed so a design holding one shows it. Deployment and Job can be
-						// chosen; CronJob (no stored schedule yet) and StatefulSet (no template) cannot, and
-						// say why (lib/validations/service-workload-types.ts). The validator refuses them too.
+						// chosen. CronJob cannot be chosen HERE because the board has no schedule control yet,
+						// though the CLI and agents may create one; StatefulSet has no template. Each says why
+						// (lib/validations/service-workload-types.ts); the validator refuses only StatefulSet.
 						options: [
 							{
 								value: "deployment",
@@ -581,19 +582,19 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 								value: "job",
 								label: "Job",
 								description: "Runs once to completion.",
-								unavailable: serviceWorkloadTypeUnavailableReason("job") ?? undefined,
+								unavailable: serviceWorkloadTypeBoardReason("job") ?? undefined,
 							},
 							{
 								value: "cronjob",
 								label: "CronJob",
 								description: "Runs on a schedule.",
-								unavailable: serviceWorkloadTypeUnavailableReason("cronjob") ?? undefined,
+								unavailable: serviceWorkloadTypeBoardReason("cronjob") ?? undefined,
 							},
 							{
 								value: "statefulset",
 								label: "StatefulSet",
 								description: "Stable identity and storage.",
-								unavailable: serviceWorkloadTypeUnavailableReason("statefulset") ?? undefined,
+								unavailable: serviceWorkloadTypeBoardReason("statefulset") ?? undefined,
 							},
 						],
 					},

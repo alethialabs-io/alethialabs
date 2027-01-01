@@ -265,20 +265,20 @@ const SECRET_ENV_UNBUILT =
  */
 export const DESIGN_CONTRACT_FIELDS: readonly DesignContractField[] = [
 	{ kind: "service", key: "ports", label: "Ports", default: [], offered: true, owner: 10681, unavailable: {} },
-	{ kind: "service", key: "schedule", label: "Schedule", default: null, offered: false, owner: 10681, unavailable: {} },
-	{ kind: "service", key: "retries", label: "Retries", default: DEFAULT_SERVICE_RETRIES, offered: false, owner: 10681, unavailable: {} },
-	{ kind: "service", key: "readiness_probe", label: "Ready when", default: null, offered: false, owner: 10681, unavailable: {} },
-	{ kind: "service", key: "liveness_probe", label: "Restart when", default: null, offered: false, owner: 10681, unavailable: {} },
+	{ kind: "service", key: "schedule", label: "Schedule", default: null, offered: true, owner: 10681, unavailable: {} },
+	{ kind: "service", key: "retries", label: "Retries", default: DEFAULT_SERVICE_RETRIES, offered: true, owner: 10681, unavailable: {} },
+	{ kind: "service", key: "readiness_probe", label: "Ready when", default: null, offered: true, owner: 10681, unavailable: {} },
+	{ kind: "service", key: "liveness_probe", label: "Restart when", default: null, offered: true, owner: 10681, unavailable: {} },
 	{
 		kind: "service",
 		key: "disruption_budget",
 		label: "Disruption budget",
 		default: { max_unavailable: DEFAULT_SERVICE_MAX_UNAVAILABLE },
-		offered: false,
+		offered: true,
 		owner: 10681,
 		unavailable: {},
 	},
-	{ kind: "service", key: "autoscale", label: "Autoscaling", default: null, offered: false, owner: 10681, unavailable: {} },
+	{ kind: "service", key: "autoscale", label: "Autoscaling", default: null, offered: true, owner: 10681, unavailable: {} },
 	{
 		kind: "service",
 		key: "public",
