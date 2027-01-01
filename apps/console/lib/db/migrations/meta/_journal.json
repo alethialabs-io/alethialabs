@@ -1702,6 +1702,13 @@
       "when": 1798805085101,
       "tag": "0242_lonely_smasher",
       "breakpoints": true
+    },
+    {
+      "idx": 243,
+      "version": "7",
+      "when": 1798810619913,
+      "tag": "0243_exotic_rictor",
+      "breakpoints": true
     }
   ]
 }
