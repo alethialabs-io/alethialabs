@@ -94,7 +94,6 @@
 		{ "event": "environment.destroyed", "lifts": "#10688" },
 		{ "event": "promotion.approved", "lifts": "#10688" },
 		{ "event": "promotion.rejected", "lifts": "#10688" },
-		{ "event": "design.changed", "lifts": "#10694" },
 		{ "event": "staff.access_used", "lifts": "#10689" }
 	]
 }

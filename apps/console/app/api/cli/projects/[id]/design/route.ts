@@ -117,7 +117,8 @@ async function handlePost(
 		// sync (decision M18); `?dry_run` and `?stage` above write none and stay open in either mode.
 		await guardComponentWrite(actor, project.id, "edit");
 		await runWithActor(actor, () =>
-			updateProjectDesign(project.id, target.id, parsed.data),
+			// Said here, not read off the credential: a CLI device login is bound as a plain session (#10694).
+			updateProjectDesign(project.id, target.id, parsed.data, { surface: "cli" }),
 		);
 		return cliJson(cliDesignApplyResponse, {
 			ok: true,

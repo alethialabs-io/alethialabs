@@ -242,7 +242,7 @@ describe("formToGraph / graphToForm round-trip", () => {
 });
 
 // #1767 — the overlay path has to survive the canvas round-trip, which is the SAME
-// delete-then-insert the save path runs (updateProjectDesign → writeComponents). Anything
+// reconcile the save path runs (updateProjectDesign → writeComponents). Anything
 // formToGraph declines to put on the graph is gone from the next save with no error, which is
 // exactly the silent-wipe class this issue exists to close.
 // #5251 moved the catalog defaults (aws t3.medium → t3.large, hetzner cax11 → cpx22). The default is

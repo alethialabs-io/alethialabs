@@ -206,16 +206,17 @@ import type {
 	ServiceBinding,
 	TopicSubscription,
 	VerifyOverrideInput,
+	DesignRename,
+	DesignWriteAuditChanges,
 } from "@/types/jsonb.types";
+import type { EventVia } from "@/lib/events/kinds";
 import {
 	serviceContractFields,
 	withServiceContractFields,
 } from "@/lib/projects/service-contract-columns";
-import {
-	clearServicesKeepingExposure,
-	type ServiceExposure,
-	withoutServiceExposure,
-} from "@/lib/projects/service-exposure";
+import { withoutServiceExposure } from "@/lib/projects/service-exposure";
+import { diffDesignRows, diffProjectRow } from "@/lib/design-history/diff";
+import { designActivityChanges, designChangeRecord } from "@/lib/design-history/record";
 import {
 	environmentNameProblem,
 	normalizeEnvironmentName,
@@ -523,6 +524,16 @@ type ComponentInsert<T> = Omit<
  */
 export interface DesignWriteOptions {
 	idempotencyKey?: string;
+	/**
+	 * The surface the write came through, as its caller knows it: the dock "console", the CLI design
+	 * route "cli", the MCP design tools "mcp". Recorded on the Design history entry (#10694); without it
+	 * the credential decides (lib/design-history/record.ts `designSurfaceOf`).
+	 */
+	surface?: EventVia;
+	/** The approval the write was made under, when one was required; recorded on the entry. */
+	approvalId?: string | null;
+	/** Components this write renames: each keeps its row and id under the new name. */
+	renames?: readonly DesignRename[];
 }
 
 /** A SHA-256 hex: the only shape a design-write idempotency key is recorded in. */
@@ -632,63 +643,6 @@ export interface CreateProjectInput {
 // ============================================================
 // Create
 // ============================================================
-
-/** A withOwnerScope transaction handle (the arg drizzle passes the callback). */
-type ComponentTx = Parameters<Parameters<typeof withActorScope>[1]>[0];
-
-/** Deletes every component row for one (project, environment) — the delete half of the canvas
- * delete-then-insert reconcile, scoped so other environments are untouched. Returns the deleted
- * services' exposure (`public`, `hostname`) by name, which writeComponents carries forward
- * (lib/projects/service-exposure.ts). */
-async function clearComponents(
-	tx: ComponentTx,
-	projectId: string,
-	environmentId: string,
-): Promise<ReadonlyMap<string, ServiceExposure>> {
-	await tx
-		.delete(projectNetwork)
-		.where(envScope(projectNetwork, projectId, environmentId));
-	await tx
-		.delete(projectCluster)
-		.where(envScope(projectCluster, projectId, environmentId));
-	await tx
-		.delete(projectDns)
-		.where(envScope(projectDns, projectId, environmentId));
-	await tx
-		.delete(projectRepositories)
-		.where(envScope(projectRepositories, projectId, environmentId));
-	await tx
-		.delete(projectSourceRepos)
-		.where(envScope(projectSourceRepos, projectId, environmentId));
-	await tx
-		.delete(projectDatabases)
-		.where(envScope(projectDatabases, projectId, environmentId));
-	await tx
-		.delete(projectCaches)
-		.where(envScope(projectCaches, projectId, environmentId));
-	await tx
-		.delete(projectQueues)
-		.where(envScope(projectQueues, projectId, environmentId));
-	await tx
-		.delete(projectTopics)
-		.where(envScope(projectTopics, projectId, environmentId));
-	await tx
-		.delete(projectNosqlTables)
-		.where(envScope(projectNosqlTables, projectId, environmentId));
-	await tx
-		.delete(projectSecrets)
-		.where(envScope(projectSecrets, projectId, environmentId));
-	await tx
-		.delete(projectStorageBuckets)
-		.where(envScope(projectStorageBuckets, projectId, environmentId));
-	await tx
-		.delete(projectContainerRegistries)
-		.where(envScope(projectContainerRegistries, projectId, environmentId));
-	await tx
-		.delete(projectHelmRegistries)
-		.where(envScope(projectHelmRegistries, projectId, environmentId));
-	return clearServicesKeepingExposure(tx, projectId, environmentId);
-}
 
 /**
  * What a console create can carry besides the design: the caller's own idempotency key, as the
@@ -811,11 +765,15 @@ export async function tryCreateProject(
 
 /**
  * Reconcile an existing project's components to the desired canvas config (the
- * `graphToForm` output). Config is treated as desired-state: each singleton is rewritten
- * and array components (databases/caches/queues/topics/nosql/secrets/buckets/registries) are replaced to
- * match `data`, all in one tx. Provisioned outputs/status repopulate on the next deploy
- * via finalizeDeployment. The canvas persists through this (via applyStagedChanges) so an
- * existing project is *edited* rather than re-created.
+ * `graphToForm` output). Config is treated as desired-state: each component is matched to its stored
+ * row by its identity and updated IN PLACE, keeping its id (#10694); new ones are inserted and only the
+ * ones `data` no longer holds are deleted, all in one tx (lib/projects/write-components.ts).
+ * Provisioned outputs/status repopulate on the next deploy via finalizeDeployment. The canvas persists
+ * through this (via applyStagedChanges), as do the CLI design route and the MCP design tools.
+ *
+ * Each write records one Design history entry in its audit row — actor, surface, approval and the
+ * structural diff (lib/design-history/) — in the same transaction, and once it committed a
+ * `design.changed` Activity event when the design changed.
  */
 export async function updateProjectDesign(
 	projectId: string,
@@ -823,9 +781,11 @@ export async function updateProjectDesign(
 	data: CreateProjectInput,
 	opts?: DesignWriteOptions,
 ) {
-	const actor = await authorize("edit", { type: "project", id: projectId });
+	// Recorded after the write commits, as `design.changed` with its diff (A-33, A-34): `authorize()`
+	// wrote "edited project" before any of the refusals below. A denial is still recorded, by the PDP.
+	const actor = await authorizeDeferred("edit", { type: "project", id: projectId });
 	const owner = actor.userId;
-	return withActorScope(actor, async (tx) => {
+	const result = await withActorScope(actor, async (tx) => {
 		// environment_stage seeds the default env at create time; not a project column.
 		// webhook_ca_consumers is set at CREATE by the template and is not a canvas field: the canvas
 		// form round-trips it (getProjectAsFormData), but a save must not be able to clear or widen
@@ -841,7 +801,7 @@ export async function updateProjectDesign(
 		} = data.project;
 		void environment_stage;
 		void webhook_ca_consumers;
-		// Before ANY write, and before the clear below deletes the rows a legacy value would be
+		// Before ANY write, and before the write below replaces the rows a legacy value would be
 		// recognised against: a credential in provider_config is refused unless it is already stored,
 		// unchanged, in this project (#5565). This action is also the CLI design route's write path.
 		await assertDesignStoresNoNewCredentials(tx, projectId, data);
@@ -874,28 +834,49 @@ export async function updateProjectDesign(
 			.set(projectFields)
 			.where(eq(projects.id, projectId));
 
-		// Reconcile THIS environment's components only (delete-then-insert within the tx);
+		// Reconcile THIS environment's components only, in place (upsert by identity within the tx);
 		// other environments of the project keep their own config.
-		const priorExposure = await clearComponents(tx, projectId, environmentId);
-		await writeComponents(tx, projectId, environmentId, data, priorExposure);
+		const written = await writeComponents(tx, projectId, environmentId, data, { renames: opts?.renames });
 
+		const design = designChangeRecord(
+			{ environmentId, actor, surface: opts?.surface, approvalId: opts?.approvalId ?? null },
+			[
+				...diffProjectRow(projectId, data.project.project_name, storedProject, projectFields),
+				...diffDesignRows(written.before, written.after),
+			],
+		);
+		const changes: DesignWriteAuditChanges = {
+			project_name: data.project.project_name,
+			// The environment whose design this row wrote: its revision is counted per environment
+			// (lib/projects/design-revision.ts), so a save here does not make another one stale. A save
+			// that changed the shared project row names none, which counts toward every environment.
+			...(changesProjectRow ? {} : { environment_id: environmentId }),
+			...(regionMove ? { region: { from: regionMove.from, to: regionMove.to } } : {}),
+			...designWriteKey(opts),
+			// The Design history entry (#10694): it always names its environment, whatever the above says.
+			design,
+		};
 		await tx.insert(auditLog).values({
 			project_id: projectId,
 			user_id: owner,
 			action: "UPDATED",
-			changes: {
-				project_name: data.project.project_name,
-				// The environment whose design this row wrote: its revision is counted per environment
-				// (lib/projects/design-revision.ts), so a save here does not make another one stale. A save
-				// that changed the shared project row names none, which counts toward every environment.
-				...(changesProjectRow ? {} : { environment_id: environmentId }),
-				...(regionMove ? { region: { from: regionMove.from, to: regionMove.to } } : {}),
-				...designWriteKey(opts),
-			},
+			changes,
 		});
 
-		return { success: true };
+		return { success: true, design };
 	});
+
+	// Committed: the design changed, so "changed the design" is true now. A save that changed nothing
+	// moved the revision but records no event.
+	if (result.design.components.length > 0) {
+		recordAllowed(actor, "edit", { type: "project", id: projectId }, {
+			recordAs: "design.changed",
+			place: { projectId, environmentId, approvalId: result.design.approval_id },
+			details: { kind: "change", changes: designActivityChanges(result.design) },
+			actor: { via: result.design.surface },
+		});
+	}
+	return { success: result.success };
 }
 
 // ============================================================
@@ -1097,7 +1078,7 @@ export async function getProject(
 }
 
 /**
- * Reconciles a SINGLE environment's components to `data` (delete-then-insert), leaving the projects
+ * Reconciles a SINGLE environment's components to `data` (in place, by identity), leaving the projects
  * row and every other environment untouched. Used by environment promotion to write the merged
  * candidate design into the target env before planning it. Unlike `updateProjectDesign`, it never
  * writes project-level fields (a promotion must not rename/re-region/re-cloud the project).
@@ -1110,10 +1091,9 @@ export async function reconcileEnvironmentComponents(
 	const actor = await authorize("edit", { type: "project", id: projectId });
 	const owner = actor.userId;
 	return withActorScope(actor, async (tx) => {
-		// Same guard as updateProjectDesign, before the clear (#5565).
+		// Same guard as updateProjectDesign, before the write (#5565).
 		await assertDesignStoresNoNewCredentials(tx, projectId, data);
-		const priorExposure = await clearComponents(tx, projectId, environmentId);
-		await writeComponents(tx, projectId, environmentId, data, priorExposure);
+		await writeComponents(tx, projectId, environmentId, data);
 		return { success: true };
 	});
 }

@@ -4,9 +4,9 @@
 // Integration (#10685): a service's exposure on project_services, against real Postgres.
 //   (1) migration 0242's backfill marks public exactly the services whose (project, environment) has
 //       a domain, leaves the rest private, and changes nothing when run a second time;
-//   (2) a design save after the migration — the real delete (clearServicesKeepingExposure) and the
-//       real writer (writeComponents), with a design that does not carry `public` — keeps a
-//       backfilled service public and makes a new service private;
+//   (2) a design save after the migration — the real writer (writeComponents, which reconciles in
+//       place since #10694), with a design that does not carry `public` — keeps a backfilled service
+//       public and makes a new service private;
 //   (3) the two CHECKs refuse a hostname that is not one DNS label and a hostname on a private service.
 
 import { randomUUID } from "node:crypto";
@@ -17,15 +17,11 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import type { CreateProjectInput } from "@/app/server/actions/projects";
 import { getServiceDb } from "@/lib/db";
 import {
-	projectCluster,
 	projectDns,
 	projectEnvironments,
-	projectNetwork,
-	projectRepositories,
 	projectServices,
 	projects,
 } from "@/lib/db/schema";
-import { clearServicesKeepingExposure } from "@/lib/projects/service-exposure";
 import { writeComponents } from "@/lib/projects/write-components";
 import { describeIfDb, refusalText } from "./db";
 
@@ -124,12 +120,7 @@ describeIfDb("project_services — a service's exposure (public, hostname)", () 
 			],
 		};
 		await getServiceDb().transaction(async (tx) => {
-			// The rest of the save's delete half, for the singleton rows this environment holds.
-			for (const table of [projectNetwork, projectCluster, projectDns, projectRepositories]) {
-				await tx.delete(table).where(and(eq(table.project_id, PROJ), eq(table.environment_id, WITH_DOMAIN)));
-			}
-			const prior = await clearServicesKeepingExposure(tx, PROJ, WITH_DOMAIN);
-			await writeComponents(tx, PROJ, WITH_DOMAIN, design, prior);
+			await writeComponents(tx, PROJ, WITH_DOMAIN, design);
 		});
 
 		expect(await isPublic(WITH_DOMAIN, "web")).toBe(true);

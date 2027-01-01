@@ -66,9 +66,9 @@ function mkDesired(overrides: Partial<CreateProjectInput> = {}): CreateProjectIn
 }
 
 describe("diffConfig — services / source_repos", () => {
-	// This is the regression this test locks: updateProjectDesign's clearComponents issues an
-	// unconditional DELETE for projectServices/projectSourceRepos, and writeComponents only
-	// restores each `if (data.X?.length)`. A document that OMITS a populated collection must
+	// This is the regression this test locks: updateProjectDesign's writeComponents deletes every
+	// service/source repo the document does not hold (#10694: in place, by identity), so a document that
+	// leaves out the whole collection deletes all of it. A document that OMITS a populated collection must
 	// therefore be reported by the diff (as DELETE rows) — not read as "no changes", or a
 	// dry-run says nothing changes and the real apply then wipes every service/source repo.
 	it("reports a populated `services` collection omitted from the desired document as DELETE, not silence", () => {

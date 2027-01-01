@@ -298,6 +298,7 @@ function setupDb(cfg: {
 			limit: () => c,
 			orderBy: () => c,
 			onConflictDoNothing: () => c,
+			onConflictDoUpdate: () => c,
 			returning: () => c,
 			values: (payload: unknown) => {
 				valuesSpy(from, payload);

@@ -156,7 +156,9 @@ describe("component-table write paths", () => {
 		const writers = new Set(census.sites.map((s) => s.unit));
 		const unseen = [
 			"lib/projects/write-components.ts#writeComponents",
-			"app/server/actions/projects.ts#clearComponents",
+			// The design write's rename step (#10694, which retired clearComponents' delete-everything for an
+			// upsert by identity; its deletes of what a design removed are writeComponents' own sites).
+			"lib/projects/write-components.ts#renameRow",
 			"lib/cli/project-components.ts#updateProjectComponent",
 			"lib/cli/project-components.ts#deleteProjectComponent",
 			"app/server/actions/addons.ts#enableAddon",
