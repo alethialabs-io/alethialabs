@@ -199,6 +199,18 @@ entries:
     rule: cloud-list
     lists: 1
     reason: "capability: the clouds whose cross-account registry lane is wired"
+  - file: test/e2e/golden.go
+    rule: cloud-list
+    lists: 1
+    reason: "capability: the clouds the golden dimension runs on; TestGoldenProvidersMatchTheResolver holds it to dimension_providers in scripts/e2e/resolve-dimension.sh"
+  - file: scripts/programme-rollup.mjs
+    rule: cloud-list
+    lists: 1
+    reason: "capability: the golden app column's clouds; the self-test holds every column's clouds to dimension_providers in scripts/e2e/resolve-dimension.sh"
+  - file: scripts/exercise/lib/declarations.mjs
+    rule: cloud-list
+    lists: 1
+    reason: "capability: the clouds the golden dimension's shape runs on, as dimension_providers in scripts/e2e/resolve-dimension.sh names them"
   - file: apps/console/lib/seed/catalog.ts
     rule: cloud-list
     lists: 1

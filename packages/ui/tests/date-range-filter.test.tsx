@@ -55,24 +55,47 @@ describe("DateRangeFilter", () => {
 	// the filter bar's `flex-1` search box paid for it by sliding every control between them left by
 	// a whole button width — a click aimed in that window hit the bar. jsdom has no layout, so this
 	// measures what decides the width: the characters the pre-mount trigger lays out.
-	it("holds the default label's width before mount, without naming it", () => {
-		const host = document.createElement("div");
-		host.innerHTML = renderToString(
-			<DateRangeFilter value={presetRange("7d")} onChange={() => {}} />,
-		);
-		const trigger = host.querySelector("button");
-		if (!trigger) throw new Error("no trigger in the server HTML");
-		// The widest line the trigger lays out before mount: the visible placeholder and any
-		// invisible sizer share one grid cell, so the longer of them sets the width.
-		const cells = [...trigger.querySelectorAll("span")].map((s) => s.textContent ?? "");
-		const laidOut = Math.max(trigger.textContent?.length ?? 0, ...cells.map((c) => c.length));
-		const label = formatRangeLabel(presetRange("7d"));
-		expect(laidOut).toBeGreaterThanOrEqual(label.length - 2);
-		// What a reader and the accessible name get is still only the placeholder.
-		const named = [...trigger.querySelectorAll("span")].filter(
-			(s) => !s.closest("[aria-hidden]") && s.querySelector("span") === null,
-		);
-		expect(named.map((s) => s.textContent).join("")).toBe("Date range");
+	//
+	// The clock is PINNED, because the label's length depends on the day: in the first week of
+	// January the default window crosses the year and the label writes it on both sides. This test
+	// ran on the real clock and so was green on every day it had ever run, until 1 January 2027, when
+	// the sizer was ~12 characters short and the usage page's click on "Last 7 days" was lost in the
+	// release gate (run 53060694804). One ordinary day, and five minutes into the new year.
+	describe.each([
+		["an ordinary day", "2026-06-16T12:00:00.000Z"],
+		["five minutes into the new year", "2027-01-01T00:05:00.000Z"],
+	])("on %s", (_name, instant) => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it("holds the default label's width before mount, without naming it", () => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(new Date(instant));
+			const value = presetRange("7d");
+			const host = document.createElement("div");
+			host.innerHTML = renderToString(<DateRangeFilter value={value} onChange={() => {}} />);
+			const trigger = host.querySelector("button");
+			if (!trigger) throw new Error("no trigger in the server HTML");
+			// The widest line the trigger lays out before mount: the visible placeholder and any
+			// invisible sizer share one grid cell, so the longer of them sets the width. The LEAF
+			// spans, one per cell: the trigger's whole `textContent` is the two cells concatenated,
+			// which is longer than either, and measuring it let a sizer 11 characters short pass.
+			const cells = [...trigger.querySelectorAll("span")]
+				.filter((s) => s.querySelector("span") === null)
+				.map((s) => s.textContent ?? "");
+			const laidOut = Math.max(...cells.map((c) => c.length));
+			// Measured against the label in UTC (the zone the release gate's browser runs in) and in
+			// this machine's own zone: the sizer must cover what either would mount.
+			for (const zone of ["UTC", localTimeZone()]) {
+				expect(laidOut).toBeGreaterThanOrEqual(formatRangeLabel(value, zone).length - 2);
+			}
+			// What a reader and the accessible name get is still only the placeholder.
+			const named = [...trigger.querySelectorAll("span")].filter(
+				(s) => !s.closest("[aria-hidden]") && s.querySelector("span") === null,
+			);
+			expect(named.map((s) => s.textContent).join("")).toBe("Date range");
+		});
 	});
 
 	it("opens to a calendar + start/end date+time inputs", async () => {

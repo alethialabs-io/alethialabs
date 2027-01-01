@@ -1,0 +1,69 @@
+{
+  "sync": [
+    "synced",
+    "out_of_sync",
+    "unknown"
+  ],
+  "health": [
+    "healthy",
+    "progressing",
+    "degraded",
+    "suspended",
+    "missing",
+    "asleep",
+    "unknown"
+  ],
+  "operation": [
+    "none",
+    "running",
+    "terminating",
+    "succeeded",
+    "failed",
+    "error"
+  ],
+  "unit_kind": [
+    "service",
+    "add_on",
+    "external"
+  ],
+  "change": [
+    "observed",
+    "sync_started",
+    "sync_finished",
+    "sync_failed",
+    "sync_changed",
+    "health_changed",
+    "revision_changed",
+    "rolled_back",
+    "auto_sync_paused",
+    "auto_sync_resumed",
+    "restarted",
+    "operation_terminated",
+    "slept",
+    "woke",
+    "removed"
+  ],
+  "action": [
+    "refresh",
+    "hard_refresh",
+    "sync",
+    "restart",
+    "rollback",
+    "suspend_auto_sync",
+    "resume_auto_sync",
+    "terminate_operation",
+    "sleep",
+    "wake"
+  ],
+  "image": {
+    "container": "api",
+    "repository": "registry.example.com/acme/api",
+    "tag": "v1.42.0",
+    "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "condition": {
+    "severity": "warning",
+    "message": "2 of 3 pods fail readiness",
+    "since": "2026-12-31T14:05:00Z"
+  }
+}
