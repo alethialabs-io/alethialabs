@@ -22,8 +22,8 @@ const SSO_POLICY_COPY: Readonly<Record<Locale, { ssoPolicyCopy: typeof enSsoPoli
 	bg: { ssoPolicyCopy: bgSsoPolicyCopy },
 };
 
-/** The element id of the provider pane's domain-verification card ("Verify the domain" scrolls to it). */
-export const DOMAIN_VERIFICATION_ANCHOR = "sso-domain-verification";
+/** The element id of the Identity providers section ("Verify the domain" brings it into view). */
+export const IDENTITY_PROVIDERS_ANCHOR = "sso-identity-providers";
 
 /** The element id of the Enforcement section ("Go to Enforcement" in the removal dialog scrolls to it). */
 export const ENFORCEMENT_ANCHOR = "sso-enforcement";

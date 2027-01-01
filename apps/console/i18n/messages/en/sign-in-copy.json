@@ -30,7 +30,7 @@
 		},
 		"requireIdpMfaClaim": {
 			"title": "Require MFA from your identity provider",
-			"description": "An SSO sign-in counts only when the provider says MFA was used (OIDC amr). SAML providers do not say, so their members confirm a factor in Alethia."
+			"description": "An SSO sign-in counts only when the provider reports that MFA was used. SAML providers do not report it, so their members confirm a factor in Alethia."
 		}
 	}
 }
