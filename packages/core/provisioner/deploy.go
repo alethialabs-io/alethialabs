@@ -1621,6 +1621,11 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		// never a fabricated pass. Always non-nil after a real apply so the console can
 		// tell "direct mode" from "pre-#574 job with no data".
 		result.GitopsStatus = readGitopsSnapshot(gitopsRequested, vc.Repositories.AppsDestinationRepo, stdout, stderr)
+		// Why a public service's certificate is not issued (#10685): cert-manager issues it on azure
+		// and hetzner; AWS's certificate is ACM's, whose failure is the deploy's own error.
+		if params.Provider == "azure" || params.Provider == "hetzner" {
+			result.GitopsStatus.Certificates = argocd.ReadServiceCertificates(appNamespace, stderr)
+		}
 		// Bootstrap-only hooks whose operation ended without running a delete policy (#6413). Only
 		// on this dedicated path: it is the only one that renders the keyless bootstrap into the apps
 		// Application, in appNamespace. Best-effort; see bootstrap_reaper.go.

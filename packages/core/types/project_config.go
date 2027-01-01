@@ -583,8 +583,9 @@ type ProjectServiceConfig struct {
 	//
 	// A POINTER, so that "the console did not say" stays distinct from false: nil is a snapshot
 	// written before the column existed, and the renderer keeps today's behaviour for it (an
-	// Ingress for every service when the project has a domain). Nothing reads this field yet; the
-	// manifests flip is #10685's.
+	// Ingress for every service when the project has a domain). The console writes it only where it
+	// differs from that rule, so an unchanged design freezes the same snapshot bytes; a snapshot that
+	// carries it needs a runner with RunnerCapabilityServiceExposure.
 	Public *bool `json:"public,omitempty" contract:"design"`
 	// Hostname is the DNS label the service answers on under the project's domain
 	// (<hostname>.<domain>). Only meaningful when Public is true and refused otherwise
@@ -844,10 +845,10 @@ var DesignContractFields = []DesignContractField{
 	{Kind: "service", Key: "liveness_probe", Label: "Restart when", Default: nil, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
 	{Kind: "service", Key: "disruption_budget", Label: "Disruption budget", Default: map[string]any{"max_unavailable": DefaultServiceMaxUnavailable}, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
 	{Kind: "service", Key: "autoscale", Label: "Autoscaling", Default: nil, Offered: true, Owner: 10681, Unavailable: map[CloudProvider]string{}},
-	{Kind: "service", Key: "public", Label: "Reachable from the internet", Default: false, Offered: false, Owner: 10685, Unavailable: map[CloudProvider]string{
+	{Kind: "service", Key: "public", Label: "Reachable from the internet", Default: false, Offered: true, Owner: 10685, Unavailable: map[CloudProvider]string{
 		CloudProviderGcp: publicHostnameUnbuilt, CloudProviderAlibaba: publicHostnameUnbuilt,
 	}},
-	{Kind: "service", Key: "hostname", Label: "Hostname", Default: nil, Offered: false, Owner: 10685, Unavailable: map[CloudProvider]string{
+	{Kind: "service", Key: "hostname", Label: "Hostname", Default: nil, Offered: true, Owner: 10685, Unavailable: map[CloudProvider]string{
 		CloudProviderGcp: publicHostnameUnbuilt, CloudProviderAlibaba: publicHostnameUnbuilt,
 	}},
 	{Kind: "service", Key: "secret_env", Label: "Secret environment variables", Default: []any{}, Offered: false, Owner: 10684, Unavailable: map[CloudProvider]string{

@@ -11,6 +11,7 @@ import (
 
 	"github.com/alethialabs-io/alethialabs/packages/core/categories"
 	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
+	"github.com/alethialabs-io/alethialabs/packages/core/manifests"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -56,6 +57,12 @@ type InfraFacts struct {
 	// deploy that issues no public certificate at all — which is why the install gate and the
 	// ISSUE gate are two predicates now rather than one.
 	WebhookCAConsumers []string
+	// PublicIngressCount is how many of the project's services get a public Ingress under
+	// DomainName: manifests.PublicIngressCount over vc.Services, the same decision the app renderer
+	// makes (an unset public switch follows the legacy rule, public exactly when there is a domain).
+	// On Azure and Hetzner those Ingresses ask the ClusterIssuer for their certificate, so a count
+	// above zero opens the issuer there even with the managed-certificate switch off (#10685).
+	PublicIngressCount int
 	EnableKarpenter    bool
 
 	ClusterName     string
@@ -338,20 +345,23 @@ func (f *InfraFacts) missingAzureDNSOutputs() []string {
 //	          (cert-manager-webhook-alidns). external-dns is already skipped on Alibaba for
 //	          the sibling upstream gap (external-dns#5019), so the cloud has no in-cluster
 //	          DNS automation of any kind today.
-//	hetzner — EXCLUDED. cert-manager has no Hetzner Cloud DNS solver; it needs a third-party
-//	          webhook, exactly as external-dns needs the Hetzner webhook sidecar. Shipping a
-//	          ClusterIssuer without one would create an issuer whose every Challenge is stuck
-//	          `pending` forever — a certificate that never issues is WORSE than an honest skip,
-//	          because nothing in the cluster reports it as broken.
+//	hetzner — hetzner-webhook: cert-manager ships no Hetzner solver, so the platform installs
+//	          Hetzner's official webhook (cert-manager-webhook-hetzner, in cert-manager.yaml)
+//	          beside the controller, authenticated by the Hetzner Cloud API token the deploy
+//	          already holds, seeded into the cert-manager namespace (CertManagerHetznerSeedFor),
+//	          exactly as external-dns's webhook sidecar is fed the same token (#10685).
 //
-// DNS01 and not HTTP01 on purpose: HTTP01 needs a reachable ingress, and AWS is the only
-// cloud with an ingress controller today (argocd.ingressControllers). DNS01 needs only the
-// zone, which every one of these three clouds provisions.
+// DNS01 and not HTTP01 on purpose: HTTP01 needs an ingress that is already reachable, and
+// DNS01 needs only the zone, which every one of these clouds provisions.
 var certManagerDNS01Solvers = map[string]string{
-	"aws":   "route53",
-	"gcp":   "clouddns",
-	"azure": "azuredns",
+	"aws":     "route53",
+	"gcp":     "clouddns",
+	"azure":   "azuredns",
+	"hetzner": CertManagerHetznerSolver,
 }
+
+// CertManagerHetznerSolver is the solver name for Hetzner's DNS01 webhook.
+const CertManagerHetznerSolver = "hetzner-webhook"
 
 // CertManagerSolver returns the cert-manager DNS01 solver this deploy can honestly issue
 // with, or "" when it cannot. It is the SINGLE GATE for the cert-manager platform add-on:
@@ -362,7 +372,8 @@ var certManagerDNS01Solvers = map[string]string{
 // It fails closed on three separate things, because each of them produces an issuer that
 // looks installed and never issues:
 //
-//   - a cloud with no in-box solver (alibaba, hetzner — see certManagerDNS01Solvers);
+//   - a cloud with no solver (alibaba — see certManagerDNS01Solvers), or hetzner without the
+//     Cloud API token its webhook authenticates with;
 //   - a NON-NATIVE DNS connector (cloudflare): the cloud's own zone is then not
 //     authoritative for the domain, so a route53/clouddns/azuredns solver would write its
 //     TXT record into a zone the ACME server never queries. cert-manager does ship a
@@ -393,6 +404,12 @@ func (f *InfraFacts) CertManagerSolver() string {
 			f.AzureSubscriptionID == "" || f.AzureTenantID == "" {
 			return ""
 		}
+	case "hetzner":
+		// The webhook authenticates with the Hetzner Cloud API token; without it every challenge
+		// would fail at the Hetzner API, so no issuer rather than one that never issues.
+		if !f.DNSCredentialPresent {
+			return ""
+		}
 	}
 	return solver
 }
@@ -407,7 +424,35 @@ func (f *InfraFacts) CertManagerSolver() string {
 // structurally requires a solver: with Solver == "" every arm of its `if` is false and it would
 // render a `dns01:` key with an empty body. An issuer is not a thing you can install "partly".
 func (f *InfraFacts) CertManagerIssuerEnabled() bool {
-	return f.ManagedCertificate && f.DNSEnabled && f.DomainName != "" && f.CertManagerSolver() != ""
+	return (f.ManagedCertificate || f.PublicIngressNeedsIssuer()) &&
+		f.DNSEnabled && f.DomainName != "" && f.CertManagerSolver() != ""
+}
+
+// PublicIngressNeedsIssuer reports whether a public service's Ingress on this deploy asks the
+// ClusterIssuer for its certificate: at least one service gets a public Ingress, on a cloud whose
+// Ingress names the issuer (Azure and Hetzner, see manifests.ingressExposure). AWS serves the ACM
+// certificate from the ALB and GCP/Alibaba public Ingresses are unchanged, so there the issuer is
+// still opened only by the managed-certificate switch.
+func (f *InfraFacts) PublicIngressNeedsIssuer() bool {
+	return f.PublicIngressCount > 0 && (f.Provider == "azure" || f.Provider == "hetzner")
+}
+
+// CertManagerHetznerWebhookEnabled gates the Hetzner DNS01 webhook Application in cert-manager.yaml
+// and its token Secret: exactly when the issuer renders with the Hetzner solver.
+func (f *InfraFacts) CertManagerHetznerWebhookEnabled() bool {
+	return f.CertManagerIssuerEnabled() && f.CertManagerSolver() == CertManagerHetznerSolver
+}
+
+// PlatformTraefikApp is the platform Traefik's ArgoCD Application, release and namespace name.
+const PlatformTraefikApp = "alethia-ingress"
+
+// PlatformTraefikEnabled gates the platform Traefik (infra/templates/argocd/traefik.yaml): the
+// ingress controller installed where the cloud brings none — Hetzner always, Azure when the deploy
+// provisioned no Application Gateway. manifests.ingressExposure picks the class from the same fact
+// (the application_gateway_name output), so an Ingress never names a controller that is absent.
+// Installed whether or not a service is public yet, so switching one public needs no new controller.
+func (f *InfraFacts) PlatformTraefikEnabled() bool {
+	return f.Provider == "hetzner" || (f.Provider == "azure" && f.AzureAppGatewayName == "")
 }
 
 // CertManagerWebhookCARequired reports whether something on this deploy needs the cert-manager
@@ -429,7 +474,7 @@ func (f *InfraFacts) CertManagerWebhookCARequired() bool { return len(f.WebhookC
 //	INJECT a webhook CA         → needs none of those. A self-signed Issuer signs an operator's
 //	                              own webhook certificate, and no ACME challenge is involved.
 //
-// Collapsing them refused cert-manager on hetzner — correctly, for issuing — and thereby also
+// Collapsing them refused cert-manager on hetzner — correctly then, for issuing — and thereby also
 // refused every operator whose webhook is fail-closed, which is how `nosql` came to read as a
 // cloud ceiling when ScyllaDB carries the kind perfectly well (#3228).
 //
@@ -485,6 +530,7 @@ func BuildFromOutputs(outputs map[string]interface{}, vc *types.ProjectConfig) *
 		DNSCredentialPresent: dnsCredentialPresent(vc),
 		ManagedCertificate:   managedCertificateAsk(vc),
 		WebhookCAConsumers:   webhookCAConsumers(vc),
+		PublicIngressCount:   manifests.PublicIngressCount(vc.Services, vc.DNS.DomainName),
 		EnableKarpenter:      enableKarpenter,
 		AppsDestinationRepo:  vc.Repositories.AppsDestinationRepo,
 		AppsPath:             strings.TrimSpace(vc.Repositories.AppsPath),

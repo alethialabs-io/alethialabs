@@ -768,6 +768,19 @@ CREATE OR REPLACE FUNCTION public.job_required_capabilities(
       WHEN jsonb_typeof(p_snapshot) = 'object' AND p_snapshot ? 'environment_tier'
         THEN ARRAY['environment-tier']::TEXT[]
       ELSE ARRAY[]::TEXT[]
+    END
+    || CASE
+      -- #10685: a service's `public` or `hostname` (refusalForRunner's serviceExposureRefusal).
+      -- Nested CASE: jsonb_array_elements raises on a non-array, and AND promises no order.
+      WHEN jsonb_typeof(p_snapshot) = 'object' AND jsonb_typeof(p_snapshot -> 'services') = 'array'
+        THEN CASE
+          WHEN EXISTS (
+            SELECT 1 FROM jsonb_array_elements(p_snapshot -> 'services') s
+             WHERE jsonb_typeof(s) = 'object' AND (s ? 'public' OR s ? 'hostname')
+          ) THEN ARRAY['service-exposure']::TEXT[]
+          ELSE ARRAY[]::TEXT[]
+        END
+      ELSE ARRAY[]::TEXT[]
     END;
 $$;
 

@@ -94,9 +94,13 @@ func TestCertManagerGateMatchesTemplate(t *testing.T) {
 	for _, m := range regexp.MustCompile(`eq\s+\.Provider\s+"([a-z]+)"`).FindAllSubmatch(annBlock, -1) {
 		found[string(m[1])] = true
 	}
+	// Every solver cloud that authenticates with a cloud identity. Hetzner's webhook reads a
+	// token Secret instead (#10685), so it has no annotation arm — and must not have one.
 	want := map[string]bool{}
 	for cloud := range certManagerDNS01Solvers {
-		want[cloud] = true
+		if cloud != "hetzner" {
+			want[cloud] = true
+		}
 	}
 	if !equalCertManagerSets(found, want) {
 		t.Fatalf("cert-manager identity-annotation DRIFT:\n  template %s annotates: %v\n  certManagerDNS01Solvers:  %v\nThey must match — a cloud in one and not the other either ships an unbacked annotation or an identity-less ServiceAccount.",

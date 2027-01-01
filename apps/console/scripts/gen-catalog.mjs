@@ -282,7 +282,7 @@ for (const p of data.providers) {
 	}
 }
 
-// NAT, database and cache rates. The estimate once priced all three with AWS's rates on every cloud,
+// NAT, database, cache and load-balancer rates. The estimate once priced all three with AWS's rates on every cloud,
 // so every catalog provider must have its own entry, and every rate must carry its source and the
 // date it was read. A price nobody could read is `not_estimated`, never a zero or a borrowed figure.
 // The Go side checks the same in TestServiceRatesAreSourced; each consumer fails on its own.
@@ -290,6 +290,8 @@ const RATE_MODELS = {
 	nat: ["gateway", "none", "not_estimated"],
 	database: ["capacity", "instance", "volume", "not_estimated"],
 	cache: ["instance", "memory", "volume", "not_estimated"],
+	load_balancer: ["load_balancer", "none", "not_estimated"],
+	application_gateway: ["load_balancer", "none", "not_estimated"],
 };
 /** Throws unless every value is a finite number above zero. */
 const assertPositive = (where, values) => {
@@ -317,6 +319,12 @@ for (const p of data.providers) {
 		if (rate.model === "not_estimated" && !rate.note) throw new Error(`catalog.json ${where} needs a note saying why`);
 		if (rate.model === "gateway") assertPositive(where, [rate.hourly_usd + rate.node_hourly_usd, rate.address_hourly_usd]);
 		if (rate.model === "capacity") assertPositive(where, [rate.hourly_usd]);
+		if (rate.model === "load_balancer") {
+			assertPositive(where, [rate.hourly_usd]);
+			if (rate.capacity_units) assertPositive(where, [rate.capacity_unit_hourly_usd]);
+			if (rate.addresses) assertPositive(where, [rate.address_hourly_usd]);
+			if (rate.monthly_cap_usd !== undefined) assertPositive(where, [rate.monthly_cap_usd]);
+		}
 		if (rate.model === "volume") assertPositive(where, [rate.gb_month_usd, rate.default_gb, rate.min_gb]);
 		if (rate.model === "memory") assertPositive(where, rate.tiers.flatMap((t) => [t.hourly_usd, t.ha_hourly_usd]));
 		if (rate.model === "instance") {
@@ -494,6 +502,23 @@ export interface GatewayRate extends RateSource {
 	node_fee_max_hourly_usd?: number;
 }
 
+/**
+ * A load balancer: an hourly fee, plus the capacity units it is billed for at least and the public
+ * addresses it holds. A monthly cap (Hetzner) bounds the hourly fee over a month.
+ */
+export interface LoadBalancerRate extends RateSource {
+	model: "load_balancer";
+	hourly_usd: number;
+	/** The capacity units billed at least, whatever the traffic; 0 when the SKU has none. */
+	capacity_units?: number;
+	capacity_unit_hourly_usd?: number;
+	/** Public IPv4 addresses billed beside the balancer; 0 when they are included. */
+	addresses?: number;
+	address_hourly_usd?: number;
+	/** The most the hourly fee can come to in one month, when the provider caps it. */
+	monthly_cap_usd?: number;
+}
+
 /** A part the template does not create, so the estimate has no line for it. */
 export interface NoRate extends RateSource {
 	model: "none";
@@ -546,6 +571,10 @@ export interface ServiceRates {
 	nat: GatewayRate | NoRate | NotEstimatedRate;
 	database: CapacityRate | InstanceRate | VolumeRate | NotEstimatedRate;
 	cache: InstanceRate | MemoryRate | VolumeRate | NotEstimatedRate;
+	/** The load balancer in front of every public service of an environment. */
+	load_balancer: LoadBalancerRate | NoRate | NotEstimatedRate;
+	/** Azure's Application Gateway, billed for as long as it exists; none elsewhere. */
+	application_gateway: LoadBalancerRate | NoRate | NotEstimatedRate;
 }
 
 export interface Catalog {

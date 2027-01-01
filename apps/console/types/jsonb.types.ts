@@ -1205,6 +1205,10 @@ export interface GitopsStatusReport {
 	 *  would seed (#6549, Go `AddonDrift`). Absent when nothing drifted, or from a runner that
 	 *  predates it — that runner still puts the sentence in `manifest_warnings`. */
 	addon_drift?: AddonDriftReport[];
+	/** Each public service whose cert-manager certificate is not Ready, keyed by service name
+	 *  (#10685, Go `Certificates`). Absent when every certificate is issued, on AWS (ACM), or from a
+	 *  runner that predates it. */
+	certificates?: Record<string, GitopsCertificateStatus>;
 }
 
 /**
@@ -1271,6 +1275,15 @@ export interface GitopsServiceHealth {
 	health: ArgocdHealthStatus;
 	sync: ArgocdSyncStatus;
 	message?: string;
+}
+
+/** Why one service's cert-manager certificate is not Ready (Go `argocd.CertificateStatus`, #10685):
+ *  the Ready condition's reason and message, and a failing ACME challenge's reason. Upstream words,
+ *  never a key. */
+export interface GitopsCertificateStatus {
+	reason?: string;
+	message?: string;
+	challenge?: string;
 }
 
 // The cluster's aggregated Trivy-Operator vulnerability posture (packages/core/argocd
