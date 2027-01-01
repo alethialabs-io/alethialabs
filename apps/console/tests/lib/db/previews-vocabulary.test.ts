@@ -141,9 +141,8 @@ describe("the namespace is the Kubernetes namespace rule", () => {
 		if (!checkPattern) throw new Error("previews_namespace: no pattern");
 		const sqlLabel = new RegExp(checkPattern);
 		const samples = ["preview-7", "a", "7", "a-b-c", "a".repeat(63), "a".repeat(64), "-a", "a-", "A1", "a_b", "a.b", "", "pr--1"];
-		for (const sample of samples) {
-			const goAccepts = goLabel.test(sample) && sample.length <= PREVIEW_NAMESPACE_MAX_LENGTH;
-			expect(sqlLabel.test(sample), sample).toBe(goAccepts);
-		}
+		const sqlVerdicts = samples.map((sample) => [sample, sqlLabel.test(sample)]);
+		const goVerdicts = samples.map((sample) => [sample, goLabel.test(sample) && sample.length <= PREVIEW_NAMESPACE_MAX_LENGTH]);
+		expect(sqlVerdicts).toEqual(goVerdicts);
 	});
 });
