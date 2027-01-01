@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The SSO provider editor Sheet — an AccordionForm (Protocol → Provider → Alethia's details for your
+// The SSO provider editor — a 680 modal (org settings design 2026-12-30, Δ1; S7: modals, never side
+// sheets) holding an AccordionForm (Protocol → Provider → Alethia's details for your
 // IdP → Your IdP's details → mapping → Review) with a persistent footer submit. Registration and
 // edits go through the registerSsoProvider / updateSsoProvider server actions — the write path the
 // CLI shares (#8317). An edit merges into the stored config, so an untouched secret is preserved.
@@ -18,13 +19,21 @@
 // double-submit guard), field errors under their fields, the plugin's refusal shown in the form
 // beside the values it is about (#5445), and every `sso.*` read invalidated. The sheet TRACKS DIRTY
 // STATE: an edit with no change cannot be saved, and closing it with unsaved changes asks first.
+//
+// ONE MODAL FOR EVERY STORED DETAIL (org settings design 2026-12-31, Δ1). The provider list is a table
+// now, and this modal is where a provider's details live: Alethia's values for the IdP (with the
+// Start URL), and the IdP's values as stored. A viewer without `member:manage_members` opens the same
+// modal READ-ONLY: every value is drawn as text at full strength — never a disabled field, whose value
+// a dimmed control hides (worst in dark) — and the footer offers Close alone.
+//
+// A refusal sits in the footer beside the button it refused (2026-12-30, decision 4); field errors stay
+// under their fields. When the SP entity ID is our metadata URL it is shown once (2026-12-30, Δ3).
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatDate } from "@repo/format";
-import { KeyRound } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
-import { FormProvider, type UseFormReturn, useForm, useWatch } from "react-hook-form";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { FormProvider, type UseFormReturn, useForm, useFormContext, useWatch } from "react-hook-form";
 import {
 	describeSamlCertificate,
 	readSamlIdpMetadata,
@@ -41,7 +50,7 @@ import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { ssoReadKeys } from "@/lib/query/use-sso-query";
 import type { SamlCertificateSummary } from "@/lib/sso/certificate";
 import type { SamlIdpDetails } from "@/lib/sso/provider-writes";
-import { samlSpEntityId } from "@/lib/sso/sp-urls";
+import { samlSpEntityId, samlSpUrls } from "@/lib/sso/sp-urls";
 import { dateLocaleFor } from "@/i18n/locales";
 import {
 	type SamlIdpSource,
@@ -49,32 +58,39 @@ import {
 	ssoProviderSchema,
 } from "@/lib/validations/sso";
 import { Button } from "@repo/ui/button";
-import { DisabledReason } from "@repo/ui/disabled-reason";
+import {
+	Dialog,
+	DialogBody,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@repo/ui/dialog";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { SegmentedControl } from "@repo/ui/segmented-control";
-import {
-	Sheet,
-	SheetContent,
-	SheetDescription,
-	SheetFooter,
-	SheetHeader,
-	SheetTitle,
-} from "@repo/ui/sheet";
 import { Skeleton } from "@repo/ui/skeleton";
 import { Textarea } from "@repo/ui/textarea";
 import { cn } from "@repo/ui/utils";
-import { OidcSpRows, SamlSpRows } from "./sp-details";
+import { CopyRow, OidcSpRows, SamlSpRows } from "./sp-details";
 
-interface ProviderSheetProps {
+/** The props of {@link ProviderDialog}. */
+export interface ProviderDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	/** The provider being edited, or null to register a new one. */
+	/** The provider being edited (or read), or null to register a new one. */
 	provider: SsoProviderRow | null;
+	/** The viewer holds `member:manage_members`; without it the modal is read-only. */
 	canManage: boolean;
 	/** The public origin the SP URLs are built on (the SSO bootstrap's). */
 	origin: string;
+	/** The addressed organization's slug, for the SP-initiated Start URL of a stored provider. */
+	slug: string;
 }
+
+/** True inside a read-only modal: every field draws its value as text. */
+const ReadOnlyContext = createContext(false);
 
 const BLANK: SsoProviderInput = {
 	type: "oidc",
@@ -146,9 +162,10 @@ function shortFingerprint(cert: SamlCertificateSummary): string {
 }
 
 /**
- * The editor sheet for one IdP: a new one, or the stored `provider`.
+ * The editor modal for one IdP: a new one, or the stored `provider` — read-only for a viewer who may
+ * not manage providers.
  */
-export function ProviderSheet({ open, onOpenChange, provider, canManage, origin }: ProviderSheetProps) {
+export function ProviderDialog({ open, onOpenChange, provider, canManage, origin, slug }: ProviderDialogProps) {
 	const t = useTranslations("access.sso.sheet");
 	const dateLocale = dateLocaleFor(useLocale());
 	const [openSection, setOpenSection] = useState("protocol");
@@ -189,12 +206,14 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 			);
 			setMetadata(null);
 			setCertSummary(null);
-			setOpenSection("protocol");
+			// A stored provider opens on Alethia's details for the IdP, the step people come back for
+			// (org settings design 2026-12-31, the Edit provider state); a new one starts at Protocol.
+			setOpenSection(provider ? "sp" : "protocol");
 		}
 		wasOpen.current = open;
 	}, [open, provider, form]);
 
-	// Subscribing here re-renders the sheet, so the sections below (whose `fields` swap per protocol
+	// Subscribing here re-renders the modal, so the sections below (whose `fields` swap per protocol
 	// and per source) are rebuilt on a switch.
 	const type = useWatch({ control: form.control, name: "type" });
 	const source = useWatch({ control: form.control, name: "idpSource" });
@@ -222,7 +241,7 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 
 	const save = useActionMutation(saveProvider, {
 		invalidates: ssoReadKeys(),
-		// The provider's row and the sheet show the saved values.
+		// The provider's row and the modal show the saved values.
 		outcome: { on: "screen" },
 		// The plugin's refusal stays in the form that caused it, beside the values it is about —
 		// not a toast that is gone before an admin has read which value the IdP refused (#5445).
@@ -304,10 +323,10 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 		save.mutate(v);
 	}
 
-	// Asked when the sheet is closed with unsaved changes: discard them, or keep editing.
+	// Asked when the modal is closed with unsaved changes: discard them, or keep editing.
 	const unsaved = useUnsavedGuard(form);
 	const dirty = unsaved.dirty;
-	/** Closing asks first when there is something to lose; a pristine sheet just closes. */
+	/** Closing asks first when there is something to lose; a pristine modal just closes. */
 	function requestOpenChange(next: boolean) {
 		if (!next && dirty && !save.isPending) {
 			unsaved.guard(() => {
@@ -326,6 +345,14 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 	const standardSpEntityId = providerId ? samlSpEntityId(origin, providerId) : null;
 	const shownSpEntityId = isEdit && provider.type === "saml" ? (useStandard ? standardSpEntityId : provider.issuer) : null;
 	const busyReading = reading.isPending;
+	const startUrl = `${origin}/sso/${slug}`;
+	// What "Alethia's details for your IdP" holds, counted for its summary line: SAML's ACS URL and SP
+	// entity ID, plus the metadata URL only where it differs from the entity ID (a provider registered
+	// before #8363); OIDC's redirect URI. A stored provider adds its Start URL.
+	const metadataUrl = providerId ? samlSpUrls(origin, providerId).metadataUrl : null;
+	const entityShown = shownSpEntityId ?? metadataUrl;
+	const samlValues = 2 + (entityShown !== null && metadataUrl !== null && entityShown !== metadataUrl ? 1 : 0);
+	const spValueCount = (type === "saml" ? samlValues : 1) + (isEdit ? 1 : 0);
 
 	const sections: FormSectionDef<SsoProviderInput>[] = [
 		{
@@ -341,11 +368,14 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 							key={kind}
 							type="button"
 							disabled={!canManage || isEdit}
+							aria-pressed={v.type === kind}
 							onClick={() => form.setValue("type", kind, { shouldValidate: true, shouldDirty: true })}
 							className={cn(
 								"flex-1 rounded-lg border px-3 py-2.5 text-left transition-colors",
 								v.type === kind ? "border-border-strong bg-surface-muted" : "border-border hover:border-border-strong",
-								(isEdit || !canManage) && "opacity-60",
+								// Fixed once registered: the chosen protocol stays at full strength, so it reads as the
+								// answer; only the one it cannot become is dimmed — never the selected value.
+								(isEdit || !canManage) && v.type !== kind && "opacity-50",
 							)}
 						>
 							<div className="text-ui-md font-medium text-text-primary">{kind === "oidc" ? "OIDC" : "SAML 2.0"}</div>
@@ -365,7 +395,7 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 			summary: (v) => [v.providerId || provider?.providerId, v.domain].filter(Boolean).join(" · "),
 			body: () => (
 				<div className="space-y-3">
-					{!isEdit && (
+					{!isEdit ? (
 						<Field
 							label={t("providerId")}
 							placeholder="okta"
@@ -374,7 +404,9 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 							disabled={!canManage}
 							{...form.register("providerId")}
 						/>
-					)}
+					) : !canManage ? (
+						<ReadOnlyValue label={t("providerId")} value={provider.providerId} />
+					) : null}
 					<Field
 						label={t("emailDomain")}
 						placeholder="acme.com"
@@ -392,32 +424,29 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 			hint: type === "saml" ? t("spHintSaml") : t("spHintOidc"),
 			fields: [],
 			complete: () => providerId !== "",
-			summary: () => t("valuesToCopy", { count: type === "saml" ? 3 : 1 }),
+			summary: () => t("valuesToCopy", { count: spValueCount }),
 			body: () => (
 				<div className="space-y-3">
 					{legacySpEntityId && !useStandard && (
 						<div className="space-y-2 rounded-md border border-border-strong px-3 py-2.5 text-ui-sm text-text-secondary">
 							<p className="font-medium text-text-primary">{t("legacyTitle")}</p>
 							<p>{t("legacyBody")}</p>
-							<DisabledReason
-								reason={
-									!canManage
-										? t("onlyOwnerAdmin")
-										: provider.linkedAccounts > 0
-											? t("linkedLockout", { count: provider.linkedAccounts, provider: provider.providerId })
-											: null
-								}
-							>
+							{/* Read-only: the fact above, and no button the viewer could never press. Why it cannot
+							    move is written out, never left to a disabled button's tooltip. */}
+							{!canManage ? null : provider.linkedAccounts > 0 ? (
+								<p className="text-text-primary">
+									{t("linkedLockout", { count: provider.linkedAccounts, provider: provider.providerId })}
+								</p>
+							) : (
 								<Button
 									type="button"
 									size="sm"
 									variant="outline"
-									disabled={!canManage || provider.linkedAccounts > 0}
 									onClick={() => form.setValue("useStandardSpEntityId", true, { shouldDirty: true })}
 								>
 									{t("useStandard")}
 								</Button>
-							</DisabledReason>
+							)}
 						</div>
 					)}
 					<div className="rounded-lg border border-border">
@@ -431,6 +460,8 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 						) : (
 							<OidcSpRows origin={origin} providerId={providerId} />
 						)}
+						{/* A stored provider's SP-initiated sign-in link (org settings design 2026-12-31, Δ1). */}
+						{isEdit ? <CopyRow label={t("startUrl")} hint={t("startUrlHint")} value={startUrl} /> : null}
 					</div>
 				</div>
 			),
@@ -465,15 +496,19 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 							disabled={!canManage}
 							{...form.register("clientId")}
 						/>
-						<Field
-							label={t("clientSecret")}
-							type="password"
-							placeholder={isEdit ? t("secretUnchanged") : "…"}
-							hint={isEdit ? t("secretKeepHint") : t("secretNewHint")}
-							error={errors.clientSecret?.message}
-							disabled={!canManage}
-							{...form.register("clientSecret")}
-						/>
+						{canManage ? (
+							<Field
+								label={t("clientSecret")}
+								type="password"
+								placeholder={isEdit ? t("secretUnchanged") : "…"}
+								hint={isEdit ? t("secretKeepHint") : t("secretNewHint")}
+								error={errors.clientSecret?.message}
+								{...form.register("clientSecret")}
+							/>
+						) : (
+							// Write-only: the stored secret is never read back, to anyone.
+							<ReadOnlyValue label={t("clientSecret")} value={t("secretStored")} plain />
+						)}
 					</div>
 				) : (
 					<SamlIdpFields
@@ -507,13 +542,13 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 					<Field
 						label={type === "saml" ? t("emailAttribute") : t("emailClaim")}
 						placeholder={t("emailDefault")}
-						disabled={!canManage}
+						emptyText={t("emailDefault")}
 						{...form.register("mappingEmail")}
 					/>
 					<Field
 						label={type === "saml" ? t("nameAttribute") : t("nameClaim")}
 						placeholder={t("nameDefault")}
-						disabled={!canManage}
+						emptyText={t("nameDefault")}
 						{...form.register("mappingName")}
 					/>
 				</div>
@@ -524,6 +559,8 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 			title: t("reviewTitle"),
 			fields: [],
 			terminal: true,
+			// A read-only modal has nothing to submit, so nothing to review.
+			hidden: () => !canManage,
 			complete: () => true,
 			summary: () => "",
 			body: (v) => (
@@ -568,39 +605,38 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 
 	return (
 		<>
-			<Sheet open={open} onOpenChange={requestOpenChange}>
-				<SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
-					<SheetHeader className="gap-3 border-b border-border/60 p-5">
-						<div className="flex items-center gap-3">
-							<span className="flex size-10 items-center justify-center rounded-lg border border-border/60 bg-muted/30">
-								<KeyRound size={18} className="text-text-secondary" />
-							</span>
-							<div>
-								<SheetTitle className="font-display text-base">
-									{isEdit ? t("editTitle") : t("connectTitle")}
-								</SheetTitle>
-								<SheetDescription className="text-xs">
-									{isEdit ? provider.providerId : t("connectDescription")}
-								</SheetDescription>
-							</div>
-						</div>
-					</SheetHeader>
+			<Dialog open={open} onOpenChange={requestOpenChange}>
+				<DialogContent size="lg">
+					<DialogHeader>
+						<DialogTitle className="text-ui-lg font-medium leading-snug">
+							{isEdit ? (canManage ? t("editTitle") : t("readTitle")) : t("connectTitle")}
+						</DialogTitle>
+						<DialogDescription className="font-mono text-ui-sm text-text-secondary">
+							{isEdit ? provider.providerId : t("connectDescription")}
+						</DialogDescription>
+					</DialogHeader>
 					<FormProvider {...form}>
-						<div className="flex-1 overflow-y-auto p-5">
-							<AccordionForm sections={sections} open={openSection} onOpenChange={setOpenSection} />
-							{/* The IdP plugin's refusal of the last save or registration, and a server message about
-							    no field the sheet renders. */}
-							<FormRootError form={form} className="mt-4" />
-						</div>
-						<SheetFooter className="flex-row items-center justify-between border-t border-border/60 p-4">
-							<Button type="button" variant="ghost" size="sm" onClick={() => requestOpenChange(false)}>
+						<ReadOnlyContext.Provider value={!canManage}>
+							<DialogBody>
+								<AccordionForm
+									// Read-only, nothing is filled in, so no section has a Continue: each is only opened.
+									sections={canManage ? sections : sections.map((section) => ({ ...section, terminal: true }))}
+									open={openSection}
+									onOpenChange={setOpenSection}
+								/>
+							</DialogBody>
+						</ReadOnlyContext.Provider>
+						<DialogFooter className="sm:items-center">
+							{/* The IdP plugin's refusal of the last save or registration, beside the button it
+							    refused (2026-12-30, decision 4), in the problem tone. */}
+							<FormRootError form={form} className="sm:mr-auto sm:max-w-[340px]" />
+							<Button type="button" variant="outline" onClick={() => requestOpenChange(false)}>
 								{canManage ? t("cancel") : t("close")}
 							</Button>
 							{/* A member who may not write reads and copies everything; there is nothing to save. */}
 							{canManage && (
 								<Button
 									type="button"
-									size="sm"
 									pending={saving}
 									// An edit with nothing changed has nothing to save; a registration always does. A
 									// metadata read in flight is about to change the values, so nothing is sent before it ends.
@@ -616,10 +652,10 @@ export function ProviderSheet({ open, onOpenChange, provider, canManage, origin 
 											: t("registerProvider")}
 								</Button>
 							)}
-						</SheetFooter>
+						</DialogFooter>
 					</FormProvider>
-				</SheetContent>
-			</Sheet>
+				</DialogContent>
+			</Dialog>
 			<DiscardPrompt
 				{...unsaved.prompt}
 				title={t("discardTitle")}
@@ -681,6 +717,19 @@ function SamlIdpFields({
 			fp: shortFingerprint(cert),
 			date: formatDate(cert.notAfter, "date", undefined, dateLocale),
 		});
+	if (!canManage) {
+		// Read-only: the three values as stored, as text; no source to choose and no certificate to paste.
+		return (
+			<div className="space-y-3">
+				<Field label={t("idpEntityId")} {...form.register("idpEntityId")} />
+				<Field label={t("idpSsoUrl")} {...form.register("entryPoint")} />
+				<ReadOnlyValue
+					label={t("idpCert")}
+					value={storedCert ? `${storedCert.subject} · ${certificateLine(storedCert)}` : "—"}
+				/>
+			</div>
+		);
+	}
 	return (
 		<div className="space-y-3">
 			<SegmentedControl
@@ -826,18 +875,50 @@ function SamlIdpFields({
 	);
 }
 
-/** A labelled input with an optional hint + error. Forwards RHF's register props. */
+/**
+ * A labelled value drawn as text at full strength: what a read-only modal shows in place of a field.
+ * `plain` sets it in the body face rather than mono (a sentence, not a stored value).
+ */
+function ReadOnlyValue({ label, value, plain = false }: { label: string; value: string; plain?: boolean }) {
+	return (
+		<div className="space-y-1" data-slot="sso-read-only-value">
+			<p className="text-ui-xs text-text-tertiary">{label}</p>
+			<p className={cn("break-all text-ui-sm text-text-primary", !plain && "font-mono")}>{value || "—"}</p>
+		</div>
+	);
+}
+
+/** The value a registered field holds, drawn as text: a read-only modal's {@link Field}. */
+function ReadOnlyField({ label, name, emptyText }: { label: string; name: keyof SsoProviderInput; emptyText?: string }) {
+	const { control } = useFormContext<SsoProviderInput>();
+	const value = useWatch({ control, name });
+	const text = typeof value === "string" ? value : "";
+	return <ReadOnlyValue label={label} value={text || emptyText || ""} />;
+}
+
+/**
+ * A labelled input with an optional hint + error. Forwards RHF's register props. Inside a read-only
+ * modal it draws the field's value as text instead (never a disabled input, which dims the value).
+ */
 function Field({
 	label,
 	hint,
 	error,
+	emptyText,
 	...props
 }: React.ComponentProps<typeof Input> & {
 	label: string;
 	hint?: string;
 	error?: string;
+	/** What a read-only modal shows for an empty value, e.g. "email (default)"; "—" otherwise. */
+	emptyText?: string;
 }) {
 	const id = useId();
+	const readOnly = useContext(ReadOnlyContext);
+	const name = props.name;
+	if (readOnly && name !== undefined && isProviderField(name)) {
+		return <ReadOnlyField label={label} name={name} emptyText={emptyText} />;
+	}
 	return (
 		<div className="space-y-1.5">
 			<Label htmlFor={id} className="text-ui-xs text-text-tertiary">
@@ -848,6 +929,11 @@ function Field({
 			{error && <p className="text-destructive text-xs">{error}</p>}
 		</div>
 	);
+}
+
+/** Whether `name` is one of the form's own fields — what a read-only field may read back. */
+function isProviderField(name: string): name is keyof SsoProviderInput {
+	return name in BLANK;
 }
 
 /** One review line: a label and its value. */

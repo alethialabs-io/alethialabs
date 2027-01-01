@@ -126,7 +126,7 @@ function serve(boot: GroupMappingBootstrap, mappings: GroupMappingRow[], missing
 
 /** The section for the org `acme`. */
 function renderSection() {
-	return render(<GroupMappingSection orgId="org-acme" orgSlug="acme" />, { wrapper });
+	return render(<GroupMappingSection orgName="acme" orgSlug="acme" />, { wrapper });
 }
 
 beforeEach(() => {
@@ -160,7 +160,9 @@ describe("who sees what", () => {
 	it("a member: what maps to what, read-only, with no claim values and no controls", async () => {
 		serve(bootstrap({ canManage: false }), [TEAM_LINK]);
 		renderSection();
-		expect(await screen.findByText(/Only owners and admins change this/)).toBeTruthy();
+		// Who can change it is said once, in the page's notice (org settings design 2026-12-31, Δ3).
+		expect(await screen.findByText("Your identity provider's groups decide who is on a team and who is an admin.")).toBeTruthy();
+		expect(screen.queryByText(/Only owners and admins/)).toBeNull();
 		expect(screen.getByText(/Groups come from/).textContent).toContain("SSO sign-in claim");
 		expect(screen.getByText("Team Platform")).toBeTruthy();
 		expect(screen.queryByText(CLAIM_GROUPS[0].claimValue)).toBeNull();

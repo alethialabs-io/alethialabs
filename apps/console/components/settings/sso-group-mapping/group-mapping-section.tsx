@@ -55,7 +55,6 @@ import type { IdpGroupSource } from "@/lib/db/schema/enterprise-identity";
 import { orpc } from "@/lib/rpc/client";
 import type { ClaimGroupRow, GroupMappingBootstrap, GroupMappingRow } from "@/lib/rpc/procedures/sso-group-mapping";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
-import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 import { ClaimGroupDialog } from "./claim-group-dialog";
 import {
 	claimMissingActivityHref,
@@ -86,9 +85,9 @@ import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The props of {@link GroupMappingSection}. */
 export interface GroupMappingSectionProps {
-	/** The addressed organization's id, to find its display name. */
-	orgId: string;
-	/** Its slug, for the Activity link and the name until the workspace knows it. */
+	/** The organization's display name, from the route (the same on the server and in the browser). */
+	orgName: string;
+	/** Its slug, for the Activity link. */
 	orgSlug: string;
 }
 
@@ -96,8 +95,7 @@ export interface GroupMappingSectionProps {
 type Mode = "manage" | "read-only" | "lapsed";
 
 /** The Group mapping section: pending, failed, the upsell, or the blocks for who is looking. */
-export function GroupMappingSection({ orgId, orgSlug }: GroupMappingSectionProps) {
-	const orgName = useWorkspaceStore((s) => s.organizations.find((o) => o.id === orgId)?.name) ?? orgSlug;
+export function GroupMappingSection({ orgName, orgSlug }: GroupMappingSectionProps) {
 	const boot = useQuery(orpc.ssoGroupMapping.bootstrap.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const mappings = useQuery(orpc.ssoGroupMapping.mappings.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const t = useTranslations("access.groupMapping.section");
