@@ -266,6 +266,20 @@ function timePart(d: Date, tz: string, locale?: Locale): string {
 }
 
 /**
+ * Whether {@link formatRangeLabel} writes the year on this range in zone `tz`: when either end
+ * falls outside `now`'s year there. In the first days of January the default "Last 7 days" window
+ * does, and its label is then ~12 characters longer than on any other day of the year.
+ */
+export function rangeLabelCarriesYear(
+	range: DateRange,
+	tz: string = localTimeZone(),
+	now: Date = new Date(),
+): boolean {
+	const year = (d: Date) => formatInZone(d, tz, "yyyy");
+	return year(range.from) !== year(now) || year(range.to) !== year(now);
+}
+
+/**
  * A compact, tz-aware label for a range, Vercel-style: "May 27, 11pm – Jun 26".
  * Drops the year when both ends fall in the current year, and collapses a same-day
  * range to one side. All comparisons are evaluated in the DISPLAY zone (`tz`), not the
@@ -280,9 +294,8 @@ export function formatRangeLabel(
 	now: Date = new Date(),
 	locale?: Locale,
 ): string {
-	const year = (d: Date) => formatInZone(d, tz, "yyyy");
 	const day = (d: Date) => formatInZone(d, tz, "yyyy-MM-dd");
-	const yearless = year(range.from) === year(now) && year(range.to) === year(now);
+	const yearless = !rangeLabelCarriesYear(range, tz, now);
 	const english = isEnglishGrammar(locale);
 	const dateFmt = english ? (yearless ? "MMM d" : "MMM d, yyyy") : yearless ? "d MMM" : "d MMM yyyy";
 	const side = (d: Date) =>

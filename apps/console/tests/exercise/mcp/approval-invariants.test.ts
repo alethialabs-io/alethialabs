@@ -33,6 +33,7 @@ vi.mock("@/app/server/actions/projects", () => ({ planProject: vi.fn(), provisio
 vi.mock("@/app/server/actions/jobs", () => ({ cancelJob: vi.fn() }));
 vi.mock("@/app/server/actions/scanner", () => ({ scanRepo: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobStatus: vi.fn() }));
+vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 vi.mock("@/lib/ai/mcp/approval-store", () => ({
 	findOwnApproval: vi.fn(),
 	requestOwnApproval: vi.fn(),
@@ -288,6 +289,13 @@ class World {
 				return plan.id;
 			},
 			jobStatus: async (jobId) => ({ status: this.jobs.some((job) => job.id === jobId) ? "RUNNING" : "SUCCESS", error_message: null }),
+			jobProgress: async (jobId) => ({
+				status: this.jobs.some((job) => job.id === jobId) ? "RUNNING" : "SUCCESS",
+				queuedAt: new Date(0),
+				startedAt: new Date(0),
+				phase: null,
+			}),
+			cloudAccountState: async () => "other",
 			jobLogPage: refuse("get_job_logs"),
 			cancelJob: async () => ({ ok: true, data: null }),
 			requestRelease: refuse("request_release"),

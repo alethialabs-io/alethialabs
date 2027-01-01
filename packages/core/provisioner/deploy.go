@@ -363,6 +363,18 @@ func readGitopsSnapshot(requested bool, appsRepo string, stdout, stderr io.Write
 		return &argocd.GitopsStatus{Mode: "direct"}
 	}
 	agg, revision, services := argocd.ReadAppsStatus(argocd.UserAppsApplicationName, stdout, stderr)
+	// Since #10677 each service is its own Application (svc-<service>, apps-shared), so the root
+	// `apps` Application holds only the customer's root files. Fold the per-service Applications in,
+	// worst status wins, so the snapshot still covers every workload.
+	if unitAgg, unitServices, ok := argocd.ReadOwnedAppsStatus(stderr); ok {
+		agg = argocd.MergeAppHealth(agg, unitAgg)
+		if services == nil && len(unitServices) > 0 {
+			services = map[string]argocd.ServiceHealth{}
+		}
+		for k, v := range unitServices {
+			services[k] = v
+		}
+	}
 	return &argocd.GitopsStatus{
 		Mode:      "gitops",
 		AppsRepo:  appsRepo,
@@ -1356,9 +1368,9 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 			}
 		}
 
-		// Generate app manifests for detected services into an EMPTY apps repo (never
-		// clobbers a bring-your-own repo). Non-fatal: a git edge case must not fail an
-		// otherwise-healthy cluster — the operator can add manifests later.
+		// Re-render the files Alethia owns in the apps repo (alethia/, one Argo CD Application per
+		// service, #10677); a bring-your-own repo is never written. Non-fatal: a git edge case must
+		// not fail an otherwise-healthy cluster — the warnings say what was not written.
 		manifestWarnings, keylessBindings, genErr := generateAppManifests(ctx, vc, result.Outputs, params.GitAccessToken, facts, stdout, stderr)
 		if genErr != nil {
 			fmt.Fprintf(stderr, "Warning: app manifest generation skipped: %v\n", genErr)
@@ -1605,6 +1617,8 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		// Application, in appNamespace. Best-effort; see bootstrap_reaper.go.
 		if gitopsRequested {
 			reapStrandedBootstrapHooks(ctx, argocd.UserAppsApplicationName, appNamespace, stdout, stderr)
+			// The bootstrap hooks render into the shared Application since #10677.
+			reapStrandedBootstrapHooks(ctx, argocd.SharedAppName, appNamespace, stdout, stderr)
 		}
 		// Attach the manifest-generation warnings (skipped services, unresolved bindings,
 		// unsatisfiable credential facets) so the console's Deploy tab can surface WHY a service

@@ -10,6 +10,11 @@
 import { z } from "zod";
 import { serviceBindingSchema } from "@/lib/validations/project-form.schema";
 import { serviceWorkloadTypeUnavailableReason } from "@/lib/validations/service-workload-types";
+import {
+	designFieldOffered,
+	designFieldUnavailableReason,
+	type DesignContractKind,
+} from "@/lib/validations/design-contract";
 import type { NodeSize } from "@/types/jsonb.types";
 import {
 	CACHE_NODE_TYPES,
@@ -407,6 +412,25 @@ const nameField = <C = AnyConfig>(
 	mono: true,
 	transform: transform ?? ((v) => v.toLowerCase()),
 });
+
+/**
+ * The gate and the per-cloud availability of a design-contract field (#10680,
+ * lib/validations/design-contract.ts), as the two FieldDef closures a Settings field spreads in.
+ *
+ * `visibleWhen` hides the field until the contract offers it — the lane that builds the field flips
+ * `offered` and the control appears, with no second switch to forget. `unavailableWhen` renders it
+ * disabled, with the contract's sentence, on a cloud that cannot honour it. A field that needs its
+ * own visibility rule as well combines the two itself.
+ */
+export function contractFieldGate<C = AnyConfig>(
+	kind: DesignContractKind,
+	key: string,
+): Pick<FieldDef<C>, "visibleWhen" | "unavailableWhen"> {
+	return {
+		visibleWhen: () => designFieldOffered(kind, key),
+		unavailableWhen: (_config, ctx) => designFieldUnavailableReason(kind, key, ctx.provider),
+	};
+}
 
 const CAPACITY_MODE_DESC: Record<string, string> = {
 	on_demand: "Pay per request; scales automatically to traffic.",

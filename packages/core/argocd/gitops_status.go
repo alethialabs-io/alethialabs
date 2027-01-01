@@ -24,9 +24,11 @@ const (
 	GitopsStepApply            = "apply"
 )
 
-// UserAppsApplicationName is the ArgoCD Application that syncs the customer's apps
-// repo (infra/templates/argocd/user-apps.yaml). All GitOps-managed services live
-// inside this one Application; per-service health comes from its status.resources.
+// UserAppsApplicationName is the ArgoCD Application that syncs the ROOT of the customer's apps
+// path (infra/templates/argocd/user-apps.yaml). Since #10677 the services Alethia renders are each
+// their own Application (ServiceAppName, SharedAppName, labelled AppsUnitLabel), so this one holds
+// the customer's own root files and any pre-split service not yet moved; readGitopsSnapshot folds
+// the per-service Applications in (ReadOwnedAppsStatus).
 const UserAppsApplicationName = "apps"
 
 // GitopsStatus is the GitOps-wiring outcome + apps-Application health snapshot for one

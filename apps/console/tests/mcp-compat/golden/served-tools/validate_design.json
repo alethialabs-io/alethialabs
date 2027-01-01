@@ -18,7 +18,8 @@
     },
     "required": [
       "design"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Validate a design",
