@@ -23,6 +23,7 @@ import type { CredentialKind } from "@/lib/authz/types";
 import { applyApprovals, jobs, orgAgentPolicy, projectEnvironments } from "@/lib/db/schema";
 import { type EnterpriseSlot, fakeEnterprisePolicy } from "./fake-enterprise-policy";
 import { fakeExecutor } from "./fake-executor";
+import { ApprovalOutbox } from "@/lib/approvals/events";
 
 const ORG = "00000000-0000-4000-8000-0000000000aa";
 const REQUESTER = "00000000-0000-4000-8000-000000000001";
@@ -198,7 +199,7 @@ describe("decideApproval re-checks the policy", () => {
 
 	it("refuses an approve with policy_refused and writes nothing", async () => {
 		const fake = killSwitchOff();
-		const err = await decideApproval(fake.db, decider, row.id, { decision: "approve" }, NOW).catch((e: unknown) => e);
+		const err = await decideApproval(fake.db, decider, row.id, { decision: "approve" }, new ApprovalOutbox(), NOW).catch((e: unknown) => e);
 		expect(err).toBeInstanceOf(ApprovalError);
 		expect(err instanceof ApprovalError && err.code).toBe("policy_refused");
 		expect(err instanceof ApprovalError && err.status).toBe(403);
@@ -207,7 +208,7 @@ describe("decideApproval re-checks the policy", () => {
 
 	it("still lets the same request be denied", async () => {
 		const fake = killSwitchOff();
-		const result = await decideApproval(fake.db, decider, row.id, { decision: "reject" }, NOW);
+		const result = await decideApproval(fake.db, decider, row.id, { decision: "reject" }, new ApprovalOutbox(), NOW);
 		expect(result.ok).toBe(true);
 		expect(fake.writes).toHaveLength(1);
 	});
@@ -244,7 +245,7 @@ describe("decideApproval and the enterprise allow-list", () => {
 			sessionId: "00000000-0000-4000-8000-0000000000ee",
 			sessionCreatedAt: new Date(NOW.getTime() - 60_000),
 		};
-		const err = await decideApproval(fake.db, decider, row.id, { decision: "approve" }, NOW).catch((e: unknown) => e);
+		const err = await decideApproval(fake.db, decider, row.id, { decision: "approve" }, new ApprovalOutbox(), NOW).catch((e: unknown) => e);
 		expect(err instanceof ApprovalError && err.code).toBe("policy_refused");
 		expect(fake.writes).toEqual([]);
 		enterprise.current = null;

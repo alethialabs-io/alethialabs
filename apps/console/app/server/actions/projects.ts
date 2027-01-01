@@ -483,6 +483,22 @@ async function insertEnvironmentOrRefuse(
 	}
 }
 
+/**
+ * Records `environment.created` for an environment that now exists (#10688, A-34): "created environment
+ * staging", not "updated project …". Nothing for a refusal. Like every environment lifecycle row here,
+ * the resource is the project (so the project's own Activity still lists it), the recorded name is the
+ * environment's (the catalogue's `{environment}`), and the environment is the row's place.
+ */
+function recordEnvironmentCreated(actor: Actor, projectId: string, result: AddEnvironmentResult): void {
+	if (!result.ok) return;
+	const env = result.environment;
+	recordAllowed(actor, "edit", { type: "project", id: projectId }, {
+		recordAs: "environment.created",
+		resourceName: env.name,
+		place: { projectId, environmentId: env.id },
+	});
+}
+
 /** Whether `projectId` already has an environment stored under the slug `name`. */
 async function environmentNameExists(
 	tx: Tx,
@@ -2585,7 +2601,9 @@ export async function planProject(
 	options: PlanProjectOptions = {},
 ) {
 	const destroyPlan = options.destroy === true;
-	const actor = await authorize("plan", { type: "project", id: projectId });
+	// Recorded AFTER the job exists (DECISIONS A-33): `authorize()` wrote "planned" before any gate ran,
+	// so a refused plan still read as one. A denial is still recorded here, by the PDP.
+	const actor = await authorizeDeferred("plan", { type: "project", id: projectId });
 	// Defense-in-depth: a client-supplied assigned runner must belong to the
 	// caller's org (claim_next_job blocks the execution, this blocks the enqueue).
 	if (runnerId) await assertRunnerInOrg(getServiceDb(), runnerId, actor.orgId);
@@ -2649,18 +2667,27 @@ export async function planProject(
 				key,
 			);
 			// A concurrent approval of the same proposal committed first: its job IS this one.
-			if (!job.created) return { jobId: job.id };
+			if (!job.created) return { jobId: job.id, created: false };
 
 			await enqueueEnvTransition(tx, environment.id, "enqueuePlan", job.id, {
 				orgId: actor.orgId,
 				projectId,
 			});
-			return { jobId: job.id };
+			return { jobId: job.id, created: true };
 		},
 	);
 
+	// Committed: the job exists, so the row that says it was asked for is written now. A repeat of an
+	// approval key queued nothing and records nothing.
+	if (result.created) {
+		recordAllowed(actor, "plan", { type: "project", id: projectId }, {
+			recordAs: "plan.queued",
+			resourceName: environment.name,
+			place: { projectId, environmentId: environment.id, jobId: result.jobId },
+		});
+	}
 	notifyScaler();
-	return result;
+	return { jobId: result.jobId };
 }
 
 /** What {@link planPullRequestCandidate} came to: the PLAN job, or why the row is not planned. */
@@ -2684,7 +2711,8 @@ export async function planPullRequestCandidate(prPlanId: string): Promise<PullRe
 	const id = z.string().uuid().parse(prPlanId);
 	const target = await readPullRequestPlanTarget(await currentActor(), id);
 	if (!target) notFound();
-	const actor = await authorize("plan", { type: "project", id: target.projectId });
+	// Recorded after the job exists (A-33), like planProject.
+	const actor = await authorizeDeferred("plan", { type: "project", id: target.projectId });
 	if (!target.candidate.ok) return { queued: false, reason: target.candidate.reason };
 	const key: ApprovalKeyScope = {
 		orgId: actor.orgId,
@@ -2736,10 +2764,17 @@ export async function planPullRequestCandidate(prPlanId: string): Promise<PullRe
 			.update(gitPrPlans)
 			.set({ plan_job_id: job.id, status: "queued", updated_at: new Date() })
 			.where(eq(gitPrPlans.id, id));
-		return { queued: true as const, jobId: job.id };
+		return { queued: true as const, jobId: job.id, created: job.created };
 	});
+	if (result.created) {
+		recordAllowed(actor, "plan", { type: "project", id: target.projectId }, {
+			recordAs: "plan.queued",
+			resourceName: environment.name,
+			place: { projectId: target.projectId, environmentId: environment.id, jobId: result.jobId },
+		});
+	}
 	notifyScaler();
-	return result;
+	return { queued: true, jobId: result.jobId };
 }
 
 /** True when a frozen config snapshot carries at least one repo-sourced service — a W2
@@ -2769,7 +2804,9 @@ export async function buildProject(
 	runnerId?: string | null,
 	approvalId?: string | null,
 ) {
-	const actor = await authorize("deploy", { type: "project", id: projectId });
+	// Recorded after the job exists and its apply authorization passed (A-33): `authorize()` wrote
+	// "deployed" before the gates and the approval check, so a refused deploy still read as one.
+	const actor = await authorizeDeferred("deploy", { type: "project", id: projectId });
 	// Defense-in-depth: a client-supplied assigned runner must belong to the
 	// caller's org (claim_next_job blocks the execution, this blocks the enqueue).
 	if (runnerId) await assertRunnerInOrg(getServiceDb(), runnerId, actor.orgId);
@@ -2817,7 +2854,7 @@ export async function buildProject(
 				)
 				.returning({ id: jobs.id });
 
-			await requireApplyAuthorization(
+			const authorized = await requireApplyAuthorization(
 				tx,
 				{ kind: "actor", actor },
 				"deploy",
@@ -2846,12 +2883,18 @@ export async function buildProject(
 				},
 			});
 
-			return { jobId: job.id };
+			return { jobId: job.id, approvalId: authorized.approvalId };
 		},
 	);
 
+	// Committed: the BUILD exists and its deploy was authorized, so "asked to deploy" is true now.
+	recordAllowed(actor, "deploy", { type: "project", id: projectId }, {
+		recordAs: "deploy.requested",
+		resourceName: environment.name,
+		place: { projectId, environmentId: environment.id, jobId: result.jobId, approvalId: result.approvalId },
+	});
 	notifyScaler();
-	return result;
+	return { jobId: result.jobId };
 }
 
 /**
@@ -2898,7 +2941,10 @@ export async function provisionProject(
 	approvalId?: string | null,
 	verifyOverride?: VerifyOverrideInput | null,
 ) {
-	const actor = await authorize("deploy", { type: "project", id: projectId });
+	// Recorded after the DEPLOY exists and its apply authorization passed (A-33). `authorize()` used to
+	// write "deployed" here, before the plan-limit, gate, approval and validation refusals below — so a
+	// refused deploy read as a deploy (GP-X-11). A denial is still recorded, by the PDP.
+	const actor = await authorizeDeferred("deploy", { type: "project", id: projectId });
 	// Defense-in-depth: a client-supplied assigned runner must belong to the
 	// caller's org (claim_next_job blocks the execution, this blocks the enqueue).
 	if (runnerId) await assertRunnerInOrg(getServiceDb(), runnerId, actor.orgId);
@@ -2972,14 +3018,14 @@ export async function provisionProject(
 				key,
 			);
 			// A concurrent approval of the same proposal committed first: its job IS this one.
-			if (!job.created) return keyedDeployResult(job.id, job.jobType);
+			if (!job.created) return { answer: keyedDeployResult(job.id, job.jobType), recorded: null };
 			if (renewal) {
 				await settlePendingRenewal(tx, environment.id, job.id, { takenId: renewal.id });
 			} else if (verifyOverride) {
 				await settlePendingRenewal(tx, environment.id, job.id, { supersededBy: owner });
 			}
 
-			await requireApplyAuthorization(
+			const authorized = await requireApplyAuthorization(
 				tx,
 				{ kind: "actor", actor },
 				"deploy",
@@ -3005,12 +3051,31 @@ export async function provisionProject(
 				changes: { job_id: job.id, environment_id: environment.id },
 			});
 
-			return { jobId: job.id };
+			return {
+				answer: { jobId: job.id },
+				recorded: { jobId: job.id, approvalId: authorized.approvalId, planSha256: plan.planSha256 },
+			};
 		},
 	);
 
+	// Committed: the DEPLOY exists, so "asked to deploy" is true now, with the approval it consumed and
+	// the digest of the plan it applies. A job an approval key had already queued records nothing again.
+	if (result.recorded) {
+		recordAllowed(actor, "deploy", { type: "project", id: projectId }, {
+			recordAs: "deploy.requested",
+			resourceName: environment.name,
+			place: {
+				projectId,
+				environmentId: environment.id,
+				jobId: result.recorded.jobId,
+				approvalId: result.recorded.approvalId,
+			},
+			// The digest the runner applies (a reference, never plan output); the cost is the plan's row.
+			details: { kind: "plan", plan_sha256: result.recorded.planSha256, cost_delta_monthly: null },
+		});
+	}
 	notifyScaler();
-	return result;
+	return result.answer;
 }
 
 /**
@@ -3058,7 +3123,11 @@ export async function queueDriftDetection(
 	environmentId?: string | null,
 	runnerId?: string | null,
 ) {
-	const actor = await authorize("deploy", { type: "project", id: projectId });
+	// Gated as `deploy`, but NOT recorded as one (A-34): `authorize()` wrote "deployed project …" for
+	// every drift check. The check's row is its outcome — `drift.checked` or `drift.found` — written by
+	// the job-status route once the runner reports it (the seam that knows the outcome, A-33). A denial is
+	// still recorded, by the PDP.
+	const actor = await authorizeDeferred("deploy", { type: "project", id: projectId });
 	// Defense-in-depth: a client-supplied assigned runner must belong to the
 	// caller's org (claim_next_job blocks the execution, this blocks the enqueue).
 	if (runnerId) await assertRunnerInOrg(getServiceDb(), runnerId, actor.orgId);
@@ -3157,7 +3226,9 @@ export async function destroyProject(
 	runnerId?: string | null,
 	options: DestroyProjectOptions = {},
 ): Promise<{ jobId: string; jobs: QueuedDestroy[] }> {
-	const actor = await authorize("destroy", { type: "project", id: projectId });
+	// Recorded after every DESTROY exists and its apply authorization passed (A-33), one row per
+	// environment it will tear down. A denial is still recorded, by the PDP.
+	const actor = await authorizeDeferred("destroy", { type: "project", id: projectId });
 	// Defense-in-depth: a client-supplied assigned runner must belong to the
 	// caller's org (claim_next_job blocks the execution, this blocks the enqueue).
 	if (runnerId) await assertRunnerInOrg(getServiceDb(), runnerId, actor.orgId);
@@ -3227,7 +3298,7 @@ export async function destroyProject(
 	// ONE transaction for the whole tree: if any env refuses its CAS (a job already in flight on it),
 	// nothing is queued — never half a cascade.
 	const queued = await withScope(scope, async (tx) => {
-		const out: QueuedDestroy[] = [];
+		const out: Array<QueuedDestroy & { approvalId: string | null }> = [];
 		// Tenants first, owner last — the same order the claim predicate enforces, so the job ids and
 		// the audit trail read in the order the teardown will actually happen.
 		for (const snap of [...tenantSnapshots, target]) {
@@ -3251,7 +3322,7 @@ export async function destroyProject(
 				)
 				.returning({ id: jobs.id });
 
-			await requireApplyAuthorization(
+			const authorized = await requireApplyAuthorization(
 				tx,
 				{ kind: "actor", actor },
 				"destroy",
@@ -3291,14 +3362,27 @@ export async function destroyProject(
 				jobId: job.id,
 				environmentId: snap.environment.id,
 				name: snap.environment.name,
+				approvalId: authorized.approvalId,
 			});
 		}
 		return out;
 	});
 
+	// Committed: every DESTROY exists. "Asked to destroy" is one row per environment, tenants first,
+	// in the order the teardown happens; `environment.destroyed` follows from the runner's report.
+	for (const q of queued) {
+		recordAllowed(actor, "destroy", { type: "project", id: projectId }, {
+			recordAs: "environment.destroy_requested",
+			resourceName: q.name,
+			place: { projectId, environmentId: q.environmentId, jobId: q.jobId, approvalId: q.approvalId },
+		});
+	}
 	notifyScaler();
 	const own = queued[queued.length - 1];
-	return { jobId: own.jobId, jobs: queued };
+	return {
+		jobId: own.jobId,
+		jobs: queued.map(({ jobId, environmentId, name }) => ({ jobId, environmentId, name })),
+	};
 }
 
 // ============================================================
@@ -3791,7 +3875,9 @@ export async function addEnvironment(
 	// Bound to the addressed organization BEFORE the PDP (lib/promotions/org-binding.ts): RLS alone
 	// would let a team-org address reach the caller's personal-workspace project.
 	await assertProjectInActorOrg(await currentActor(), projectId);
-	const actor = await authorize("edit", { type: "project", id: projectId });
+	// Recorded after the environment exists, as `environment.created` (A-33, A-34): `authorize()` wrote
+	// "updated project …" before the name and placement refusals below.
+	const actor = await authorizeDeferred("edit", { type: "project", id: projectId });
 	const owner = actor.userId;
 	// One definition of what an environment name may be, shared with the CLI's `project env add`
 	// and with `project create --env` (lib/validations/names.ts). The two used to disagree: this
@@ -3800,7 +3886,7 @@ export async function addEnvironment(
 	if (problem) return { ok: false, error: problem };
 	const name = normalizeEnvironmentName(input.name);
 	const placement = addedEnvironmentPlacementSchema.optional().parse(input.placement);
-	return insertEnvironmentOrRefuse(name, () => withActorScope(actor, async (tx): Promise<AddEnvironmentResult> => {
+	const result = await insertEnvironmentOrRefuse(name, () => withActorScope(actor, async (tx): Promise<AddEnvironmentResult> => {
 		const [project] = await tx
 			.select({ org_id: projects.org_id })
 			.from(projects)
@@ -3844,6 +3930,8 @@ export async function addEnvironment(
 			.returning();
 		return { ok: true, environment: env };
 	}));
+	recordEnvironmentCreated(actor, projectId, result);
+	return result;
 }
 
 /**
@@ -3864,7 +3952,8 @@ export async function duplicateEnvironment(
 	// Bound to the addressed organization BEFORE the PDP (lib/promotions/org-binding.ts): RLS alone
 	// would let a team-org address reach the caller's personal-workspace project.
 	await assertProjectInActorOrg(await currentActor(), projectId);
-	const actor = await authorize("edit", { type: "project", id: projectId });
+	// Recorded after the environment exists, as `environment.created` (see addEnvironment).
+	const actor = await authorizeDeferred("edit", { type: "project", id: projectId });
 	const owner = actor.userId;
 	const problem = environmentNameProblem(name);
 	if (problem) return { ok: false, error: problem };
@@ -3875,7 +3964,7 @@ export async function duplicateEnvironment(
 	const baseConfig = await getProjectAsFormData(projectId, baseEnvironmentId)
 		.then((r) => r.formData)
 		.catch(() => null);
-	return insertEnvironmentOrRefuse(slug, () => withActorScope(actor, async (tx): Promise<AddEnvironmentResult> => {
+	const result = await insertEnvironmentOrRefuse(slug, () => withActorScope(actor, async (tx): Promise<AddEnvironmentResult> => {
 		const [base] = await tx
 			.select({
 				org_id: projectEnvironments.org_id,
@@ -3946,6 +4035,8 @@ export async function duplicateEnvironment(
 		}
 		return { ok: true, environment: env };
 	}));
+	recordEnvironmentCreated(actor, projectId, result);
+	return result;
 }
 
 /** Toggles opt-in auto-heal for an environment (reconcile re-applies the deployed design on drift). */

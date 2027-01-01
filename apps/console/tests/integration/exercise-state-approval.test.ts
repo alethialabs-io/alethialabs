@@ -41,6 +41,7 @@ import { applyApprovals, jobs, projectEnvironments, projects } from "@/lib/db/sc
 import { APPLY_APPROVAL_MACHINE, type ApplyApprovalEvent, type ApplyApprovalStatus } from "@/lib/state-machines/apply-approval";
 import { step } from "@/lib/state-machines/table";
 import { actorDatabase, DB_ACTORS, race, runSettings } from "../exercise/state/invariants-db";
+import { ApprovalOutbox } from "@/lib/approvals/events";
 
 const ORG = randomUUID();
 const REQUESTER = randomUUID();
@@ -190,6 +191,7 @@ describeIfDb("exercise · the apply-approval machine under concurrent actors (I4
 						{ actor: { userId: deciders[i].userId, orgId: ORG, credential: "session" }, sessionId: randomUUID(), sessionCreatedAt: new Date() },
 						id,
 						{ decision: deciders[i].decision, reason: "exercise" },
+						new ApprovalOutbox(),
 					),
 				),
 			);
@@ -280,6 +282,7 @@ describeIfDb("exercise · the apply-approval machine under concurrent actors (I4
 						{ actor: { userId: d.userId, orgId: ORG, credential: "session" }, sessionId: randomUUID(), sessionCreatedAt: new Date() },
 						id,
 						{ decision: d.decision, reason: "exercise" },
+						new ApprovalOutbox(),
 					),
 				);
 				return { kind: "decide" as const, ok: r.ok, decider: d };

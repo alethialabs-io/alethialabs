@@ -20,7 +20,10 @@
 // `useActionMutation`. The reads this file used to serve (the promotion list, a promotion's detail,
 // the promote dialog's preview) are GET procedures in `lib/rpc/procedures/environments.ts`.
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { actorFromScope } from "@/lib/events/actor";
+import { recordAfterCommit } from "@/lib/events/lost-write";
+import { type ActivityEventInput, recordActivityEvent } from "@/lib/events/record";
 import { resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
@@ -247,6 +250,29 @@ export async function promoteEnvironment(
 	})(raw);
 }
 
+/**
+ * The Activity row of a person's decision on `promotion`, without its event name (the caller names it
+ * as a literal). The resource is the project; the recorded name is the target environment's, read in
+ * the insert and scoped to the promotion's org; the decision is made in the console. The comment is
+ * not copied into the WORM log: it stays on the promotion's approval row.
+ */
+function promotionEventInput(
+	actor: Actor,
+	orgId: string,
+	promotion: PromotionRow,
+): Omit<ActivityEventInput, "action" | "event"> {
+	return {
+		orgId,
+		actor: actorFromScope(actor, { via: "console" }),
+		resource: { type: "project", id: promotion.project_id },
+		resourceName: sql`(select ${projectEnvironments.name} from ${projectEnvironments} where ${and(
+			eq(projectEnvironments.id, promotion.target_environment_id),
+			eq(projectEnvironments.org_id, orgId),
+		)})`,
+		place: { projectId: promotion.project_id, environmentId: promotion.target_environment_id },
+	};
+}
+
 /** A decision on one promotion, addressed by id; the comment is optional. */
 const decisionInput = z.object({
 	promotionId: z.uuid(),
@@ -261,6 +287,11 @@ async function approve(promotionId: string, comment?: string): Promise<null> {
 	await assertApprover(actor, orgId, rulesRow);
 	// Authorization done → run the shared service-role approval body (claim slot + re-evaluate gates).
 	await applyPromotionApproval(promotionId, actor.userId, comment);
+	// Recorded after the approval is stored (A-33, A-34): "approved the promotion to production".
+	await recordAfterCommit(
+		() => recordActivityEvent({ ...promotionEventInput(actor, orgId, promotion), action: "promotion.approved", event: "promotion.approved" }),
+		{ path: "after_commit", event: "promotion.approved", orgId },
+	);
 	return null;
 }
 
@@ -306,6 +337,11 @@ async function reject(promotionId: string, comment?: string): Promise<null> {
 			.update(promotionApprovals)
 			.set({ status: "rejected", decided_by: actor.userId, comment, decided_at: new Date() })
 			.where(eq(promotionApprovals.id, open.id));
+	// Recorded after the rejection is stored (A-33, A-34): "rejected the promotion to production".
+	await recordAfterCommit(
+		() => recordActivityEvent({ ...promotionEventInput(actor, orgId, promotion), action: "promotion.rejected", event: "promotion.rejected" }),
+		{ path: "after_commit", event: "promotion.rejected", orgId },
+	);
 	return null;
 }
 

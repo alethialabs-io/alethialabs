@@ -66,6 +66,7 @@ import { advanceAfterRescan } from "@/lib/git/rescan/rescan";
 import { reconcileChangePullRequest } from "@/lib/git/change-conflict/reconcile";
 import { log } from "@/lib/observability/log";
 import { outcomeFromStatus, recordProvision } from "@/lib/observability/metrics";
+import { recordJobOutcome } from "@/lib/events/job-outcome";
 import { markJobSpan } from "@/lib/observability/trace";
 import { verifyRunnerToken } from "@/lib/runners/auth";
 import { isRunnerReportStatus, RUNNER_REPORT_EVENTS, RUNNER_REPORT_STATUSES } from "@/lib/state-machines/job";
@@ -191,6 +192,7 @@ export async function PUT(
 					config_snapshot: jobs.config_snapshot,
 					execution_metadata: jobs.execution_metadata,
 					destroy_plan: jobs.destroy_plan,
+					approval_id: jobs.approval_id,
 					idempotency_key: jobs.idempotency_key,
 					provider: jobs.provider,
 					traceparent: jobs.traceparent,
@@ -209,19 +211,28 @@ export async function PUT(
 			// A destroy-mode plan has no verify receipt: its digest is the one the runner recorded for the
 			// plan file it stored (#7455). There is no fallback for it, so a failed stamp leaves the destroy
 			// plan with no digest, and a destroy cannot be approved against it — the closed direction.
-			if (job && status === "SUCCESS" && job.job_type === "PLAN") {
-				const digest = job.destroy_plan
-					? destroyPlanFileDigest(job.execution_metadata)
-					: receiptPlanDigest(job.execution_metadata);
-				if (digest) {
-					await db
-						.update(jobs)
-						.set({ plan_sha256: digest })
-						.where(and(eq(jobs.id, jobId), isNull(jobs.plan_sha256)))
-						.catch((err: unknown) => {
-							jlog.error("failed to record the plan digest on the plan job", { err });
-						});
-				}
+			const planDigest =
+				job && status === "SUCCESS" && job.job_type === "PLAN"
+					? job.destroy_plan
+						? destroyPlanFileDigest(job.execution_metadata)
+						: receiptPlanDigest(job.execution_metadata)
+					: null;
+			if (planDigest) {
+				await db
+					.update(jobs)
+					.set({ plan_sha256: planDigest })
+					.where(and(eq(jobs.id, jobId), isNull(jobs.plan_sha256)))
+					.catch((err: unknown) => {
+						jlog.error("failed to record the plan digest on the plan job", { err });
+					});
+			}
+
+			// How the job ended, as Alethia's row in the Activity log (#10688, A-33): written now that the
+			// job row is terminal, from the job row alone (never this request's body), once per (job,
+			// outcome) so a retried post writes nothing twice. A lost write is counted and never fails this
+			// report (lib/events/job-outcome.ts).
+			if (job && (status === "SUCCESS" || status === "FAILED" || status === "CANCELLED")) {
+				await recordJobOutcome({ id: jobId, ...job }, status, planDigest);
 			}
 
 			// The OpenTofu engine (IAC-P2f, docs/design/iac-engine-selection.md §3.2, §4.2): a terminal

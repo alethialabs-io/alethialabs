@@ -30,6 +30,7 @@ import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
 import { withActorScope } from "@/lib/db";
 import { txAnswering } from "./tx-stub";
+import { ApprovalOutbox } from "@/lib/approvals/events";
 
 const ACTOR: Actor = {
 	userId: "user-1",
@@ -105,7 +106,7 @@ describe("requestOwnApproval", () => {
 
 		const input = { planJobId: "plan-1", operation: "deploy" as const, reason: "ship it" };
 		expect(await requestOwnApproval(ACTOR, input)).toEqual(VIEW);
-		expect(requestApproval).toHaveBeenCalledWith(tx, ACTOR, input);
+		expect(requestApproval).toHaveBeenCalledWith(tx, ACTOR, input, expect.any(ApprovalOutbox));
 		expect(viewOf).toHaveBeenCalledWith(tx, recorded);
 	});
 });
