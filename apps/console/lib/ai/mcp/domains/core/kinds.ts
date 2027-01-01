@@ -4,9 +4,10 @@
 // The core domain's `list_resources` and `get_resource` kinds and their shapes, and the `get_usage`
 // kinds. Moved out of lib/ai/mcp/surface.ts unchanged by the beta seams change (#10663); the composed
 // lists every domain contributes to are in lib/ai/mcp/domains/kinds.ts. This module imports nothing at
-// runtime but zod and the shared schema pieces.
+// runtime but zod, the shared schema pieces and the pure cluster-version field schema.
 
 import { z } from "zod";
+import { clusterVersionFieldsSchema } from "@/lib/clusters/version-readback";
 import {
 	alertFields,
 	approvalFields,
@@ -74,7 +75,7 @@ export const CORE_LIST_ITEM_SCHEMAS = {
 			.strictObject({
 				name: nullableString,
 				endpoint: nullableString,
-				version: nullableString,
+				version: nullableString.describe("The version the design asks for. The version the cluster runs is version_running."),
 				argocd_url: nullableString,
 				status: nullableString,
 			})
@@ -84,6 +85,9 @@ export const CORE_LIST_ITEM_SCHEMAS = {
 		),
 		caches: z.array(z.strictObject({ name: z.string(), engine: nullableString })),
 		dns: z.strictObject({ domain: nullableString, enabled: z.boolean() }).nullable(),
+		// The version the cloud reports the cluster runs, its support end and drift (#10669).
+		// `cluster.version` is the design's; version_running is the one read back.
+		...clusterVersionFieldsSchema.shape,
 	}),
 	connector: z.strictObject({
 		slug: z.string(),

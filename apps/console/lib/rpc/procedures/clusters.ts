@@ -20,6 +20,7 @@ import {
 	KUBECONFIG_MISSING_CLUSTER_NOTE,
 	observeControlPlane,
 } from "@/lib/clusters/observed-state";
+import { type ClusterVersionView, clusterVersionView } from "@/lib/clusters/version-readback";
 import { getServiceDb, withActorScope } from "@/lib/db";
 import { type ProjectFirstRun, readProjectFirstRun } from "@/lib/onboarding/first-run";
 import {
@@ -73,10 +74,15 @@ export interface ClusterData {
 		cluster_name: string | null;
 		cluster_endpoint: string | null;
 		cluster_version: string | null;
-		/** The Kubernetes version the cluster installs, for display. On Hetzner this is the Talos
-		 *  pin whatever `cluster_version` holds, because Hetzner never reads that field (#5366);
-		 *  elsewhere it is `cluster_version`. Null when unset. */
+		/** The Kubernetes version the DESIGN installs. On Hetzner this is the Talos pin whatever
+		 *  `cluster_version` holds, because Hetzner never reads that field (#5366); elsewhere it is
+		 *  `cluster_version`. Null when unset. It is what was asked for, not what runs: a surface
+		 *  showing the running version reads `version` (#10669) and labels this one as designed. */
 		k8s_version: string | null;
+		/** What may be claimed about the version the cluster RUNS, from the probes' read-backs
+		 *  (lib/clusters/version-readback.ts `clusterVersionView`, #10669). `not_read` carries the
+		 *  designed version only as the designed version. */
+		version: ClusterVersionView;
 		argocd_url: string | null;
 		/** What the last successful deploy recorded (`project_cluster.status`) — never refreshed after. */
 		status: string;
@@ -308,7 +314,7 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 
 		// What has been observed since each deploy (#6736) — read after the rows above, scoped to the
 		// org and to the environments this caller's list already holds.
-		const evidence = await readClusterEvidence(actor.orgId, envIds);
+		const evidence = await readClusterEvidence(actor.orgId, envIds, { versions: true });
 		const now = new Date();
 		// The cloud account's name and id are told only to a caller who may view that cloud account.
 		const readableAccounts = await readableCloudAccounts(
@@ -354,6 +360,11 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 					status: r.cluster_status,
 					observation,
 					kubeconfig,
+					version: clusterVersionView({
+						designedVersion: displayedK8sVersion(r.provider, r.cluster_version),
+						readbacks: (envId ? evidence.versions.get(envId) : undefined) ?? { latest: null, lastRead: null },
+						now,
+					}),
 				},
 				project_databases: dbRows
 					.filter((d) => d.environment_id === r.cluster_environment_id)

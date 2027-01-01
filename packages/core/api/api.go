@@ -249,6 +249,39 @@ type ClusterSummary struct {
 	ResourceName string `json:"resource_name,omitempty"`
 	Environment  string `json:"environment"`
 	Region       string `json:"region"`
+	// Version is the Kubernetes version the cloud reports the cluster RUNS, its end of support and
+	// drift (#10669). ClusterVersion above is the design's. Nil from a server older than #10669, or
+	// for a cluster with no environment to probe. Mirrors clusterVersionFieldsSchema in
+	// apps/console/lib/clusters/version-readback.ts (via clusterWire in cli-contract.ts).
+	Version *ClusterVersion `json:"version"`
+}
+
+// ClusterVersion is what may be claimed about the version a cluster runs. VersionRunning is nil
+// unless VersionState is "read"; a cluster not read says so and names the designed version only as
+// the designed version. The same fields `list_resources kind=cluster` carries.
+type ClusterVersion struct {
+	VersionState       string            `json:"version_state"`
+	VersionRunning     *string           `json:"version_running"`
+	VersionDesigned    *string           `json:"version_designed"`
+	VersionReadAt      *string           `json:"version_read_at"`
+	VersionLastReadAt  *string           `json:"version_last_read_at"`
+	VersionDrift       string            `json:"version_drift"`
+	VersionDriftLevel  *string           `json:"version_drift_level"`
+	NodePoolsDiffering []ClusterNodePool `json:"node_pools_differing"`
+	SupportEnd         *string           `json:"support_end"`
+	SupportPlan        *string           `json:"support_plan"`
+	SupportDaysLeft    *int              `json:"support_days_left"`
+	SupportWarning     *string           `json:"support_warning"`
+	SupportSource      *string           `json:"support_source"`
+	SupportSourceURL   *string           `json:"support_source_url"`
+	SupportAsOf        *string           `json:"support_as_of"`
+	VersionNote        *string           `json:"version_note"`
+}
+
+// ClusterNodePool is a node pool whose Kubernetes version differs from the control plane.
+type ClusterNodePool struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
 }
 
 // ClusterGitops is the compact ArgoCD/GitOps posture for a cluster's default environment,
