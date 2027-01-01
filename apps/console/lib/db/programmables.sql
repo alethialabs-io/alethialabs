@@ -734,6 +734,9 @@ $$;
 -- A job whose snapshot carries the top-level `resource_name` (a project created since the column
 -- existed) needs `project-resource-name`, also required, never stripped: a runner without it would
 -- name the project's cloud objects from the display name.
+-- A job whose snapshot carries the top-level `environment_tier` (a plan or deploy of a Hetzner
+-- production environment with no cluster yet, #10725) needs `environment-tier`, also required, never
+-- stripped: a runner without it would build that cluster with one control-plane node for good.
 CREATE OR REPLACE FUNCTION public.job_required_capabilities(
     p_job_type public.provision_job_type, p_snapshot JSONB
 ) RETURNS TEXT[] LANGUAGE sql IMMUTABLE AS $$
@@ -759,6 +762,11 @@ CREATE OR REPLACE FUNCTION public.job_required_capabilities(
     || CASE
       WHEN jsonb_typeof(p_snapshot) = 'object' AND p_snapshot ? 'resource_name'
         THEN ARRAY['project-resource-name']::TEXT[]
+      ELSE ARRAY[]::TEXT[]
+    END
+    || CASE
+      WHEN jsonb_typeof(p_snapshot) = 'object' AND p_snapshot ? 'environment_tier'
+        THEN ARRAY['environment-tier']::TEXT[]
       ELSE ARRAY[]::TEXT[]
     END;
 $$;

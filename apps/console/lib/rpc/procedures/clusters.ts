@@ -13,6 +13,7 @@ import {
 	KUBECONFIG_MINT_UNPROVISIONED_REASON,
 	MINT_UNPROVISIONED_ENV_STATUSES,
 } from "@/lib/clusters/mint-eligibility";
+import { type ControlPlaneNodesField, controlPlaneNodesField } from "@/lib/clusters/control-plane-nodes";
 import { type KubeconfigAccess, readKubeconfigAccess } from "@/lib/clusters/kubeconfig-access";
 import { readClusterEvidence } from "@/lib/clusters/observed-evidence";
 import {
@@ -83,6 +84,10 @@ export interface ClusterData {
 		 *  (lib/clusters/version-readback.ts `clusterVersionView`, #10669). `not_read` carries the
 		 *  designed version only as the designed version. */
 		version: ClusterVersionView;
+		/** The cluster's own control-plane nodes and how many the latest probe found healthy (Hetzner:
+		 *  1, or 3 behind an API load balancer, #10725); null on a cloud that runs the control plane or
+		 *  before a probe counted them (lib/clusters/control-plane-nodes.ts). */
+		control_plane_nodes: ControlPlaneNodesField;
 		argocd_url: string | null;
 		/** What the last successful deploy recorded (`project_cluster.status`) — never refreshed after. */
 		status: string;
@@ -365,6 +370,11 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 						readbacks: (envId ? evidence.versions.get(envId) : undefined) ?? { latest: null, lastRead: null },
 						now,
 					}),
+					control_plane_nodes: controlPlaneNodesField(
+						r.provider,
+						envId ? (evidence.probes.get(envId)?.controlPlaneNodes ?? null) : null,
+						envId ? (evidence.probes.get(envId)?.probedAt ?? null) : null,
+					),
 				},
 				project_databases: dbRows
 					.filter((d) => d.environment_id === r.cluster_environment_id)
