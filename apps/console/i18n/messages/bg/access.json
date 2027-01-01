@@ -75,8 +75,7 @@
 			},
 			"rowMenuLabel": "Действия за {name}",
 			"verifyDomainFor": "Потвърдете домейна за {name}",
-			"emptyCli": "Или от терминал:",
-			"emptyCliCommand": "alethia sso create okta --type saml --domain acme.example --idp-metadata-url https://…"
+			"emptyCli": "Регистрирайте доставчик от терминал"
 		},
 		"sheet": {
 			"hintMetadataUrl": "Okta: Metadata URL · Entra: App Federation Metadata Url. Четем го веднъж сега; пазим съдържанието, не URL-а.",

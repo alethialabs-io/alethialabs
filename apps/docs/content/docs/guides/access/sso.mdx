@@ -63,18 +63,20 @@ ID. It is never Alethia's SP entity ID, and the form refuses that value.
 Change the **Email** and **Name** claim (OIDC) or attribute (SAML) if your IdP uses other names.
 
 ### Review and register
-Check the summary and register the provider. It shows **Pending domain**, Alethia's details for
-your IdP, and the **Start URL** your members sign in at.
+Check the summary and register the provider. It joins the providers table as **Pending domain**.
+**Edit provider** in its row's menu shows Alethia's details for your IdP again, and the
+**Start URL** your members sign in at.
 
 ### Verify the domain
-Select **Show DNS record**, add that record to your domain's DNS, then select **Verify domain**.
-When it passes, the provider shows **Verified**, and SSO sign-in is on.
+Select **Verify domain** on the provider's row. Add the DNS record it shows to your domain's DNS,
+then select **Verify domain**. Opening it again shows the same record while that record is valid.
+When it passes, the provider shows **Connected**, and SSO sign-in is on.
 
 </Steps>
 
 ## Check that it worked
 
-Select **Test connection** on the provider. Then sign in at the **Start URL** with an account on the
+Open the provider's row menu and select **Test connection**. Then sign in at the **Start URL** with an account on the
 email domain.
 
 The first time someone signs in through SSO, Alethia adds them to the organization with the
@@ -89,7 +91,7 @@ sign anyone in.
 
 ## Edit or remove a provider
 
-**Edit provider** changes the details. Leave the client secret or certificate blank to keep the
+The row menu holds **Edit provider** and **Remove provider**. **Edit provider** changes the details. Leave the client secret or certificate blank to keep the
 stored one.
 
 A SAML provider registered before 4 December 2026 can have the same value as its SP entity ID and

@@ -189,7 +189,8 @@ describe("ProviderDialog — SAML (#8363)", () => {
 		expect(screen.getByRole("dialog", { name: "Identity provider" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 		expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-		expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+		// The footer's Close (the dialog's corner × carries the same accessible name).
+		expect(screen.getAllByRole("button", { name: "Close" }).filter((b) => b.dataset.slot === "button")).toHaveLength(1);
 		// Nothing to fill in, so no step has a Continue.
 		expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
 		// The legacy notice states the fact and offers no button the viewer could never press.

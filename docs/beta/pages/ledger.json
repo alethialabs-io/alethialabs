@@ -1792,7 +1792,7 @@
       "parity_gaps": [],
       "design": "Org settings design 2026-12-31 (SSO): providers as a bounded table with the stored details in a modal, Verify domain in its own modal, one notice naming who can change what, one upsell on a Pro organization, a skeleton under the real headings",
       "issues": [],
-      "prs": [],
+      "prs": [10788],
       "measurements": null,
       "tutorial": null,
       "log": [

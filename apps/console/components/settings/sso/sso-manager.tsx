@@ -23,7 +23,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { KeyRound, MoreHorizontal, Plus } from "lucide-react";
+import { ArrowUpRight, KeyRound, MoreHorizontal, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { deleteSsoProvider, type SsoBootstrap, type SsoProviderRow } from "@/app/server/actions/sso";
@@ -51,6 +51,9 @@ import { SsoNoAccess } from "./sso-no-access";
 import { TestConnectionDialog } from "./test-connection-dialog";
 import { useSsoVerifyTarget } from "./verify-target";
 import { VerifyDomainDialog } from "./verify-domain-dialog";
+
+/** The CLI reference for registering a provider from a terminal. */
+const SSO_CLI_DOCS = "/docs/reference/cli/access#alethia-sso-create";
 
 /** The `access.sso.manager` translator the column builder is handed. */
 type ManagerT = ReturnType<typeof useTranslations<"access.sso.manager">>;
@@ -271,11 +274,17 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 						connectButton ? (
 							<div className="grid justify-items-center gap-3">
 								{connectButton}
-								{/* The terminal form of the same registration (the CLI shares the write, #8317). */}
-								<p className="text-ui-xs text-text-tertiary">
-									{t("emptyCli")}{" "}
-									<code className="font-mono text-text-primary">{t("emptyCliCommand")}</code>
-								</p>
+								{/* The terminal form of the same registration (the CLI shares the write, #8317). The
+								    command itself lives in the docs: a console page does not quote one (#10094). */}
+								<Button
+									variant="link"
+									size="sm"
+									nativeButton={false}
+									render={<a href={SSO_CLI_DOCS} target="_blank" rel="noopener noreferrer" />}
+								>
+									{t("emptyCli")}
+									<ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+								</Button>
 							</div>
 						) : undefined
 					}

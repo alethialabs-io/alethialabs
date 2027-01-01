@@ -5,7 +5,7 @@
 // design 2026-12-31, Δ1): one bounded table — Provider, Protocol, Email domain, Status — with a row
 // menu for a viewer who manages providers, Verify domain on a pending row, the stored details in the
 // provider modal (read-only for anyone else), Connect provider in the section heading or, with no
-// provider, in the empty state with its CLI line. The remove confirmation names the provider, asks
+// provider, in the empty state with its link to the CLI docs. The remove confirmation names the provider, asks
 // for its name, and blocks removing the last verified provider while single sign-on is enforced.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -225,7 +225,11 @@ describe("empty and failed", () => {
 		renderPage(true);
 		expect(screen.getByText("No identity provider connected")).toBeInTheDocument();
 		expect(screen.getAllByRole("button", { name: /connect provider/i })).toHaveLength(1);
-		expect(screen.getByText(/alethia sso create okta --type saml/)).toBeInTheDocument();
+		// The terminal form is a docs link: a console page does not quote a command (#10094).
+		expect(screen.getByRole("link", { name: /register a provider from a terminal/i })).toHaveAttribute(
+			"href",
+			"/docs/reference/cli/access#alethia-sso-create",
+		);
 		expect(screen.queryByRole("table")).toBeNull();
 	});
 
@@ -234,7 +238,7 @@ describe("empty and failed", () => {
 		renderPage(false);
 		expect(screen.getByText("No identity provider connected")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: /connect provider/i })).toBeNull();
-		expect(screen.queryByText(/alethia sso create/)).toBeNull();
+		expect(screen.queryByRole("link", { name: /register a provider from a terminal/i })).toBeNull();
 	});
 
 	it("a failed read is its region error with a retry, never an empty list (B4)", () => {

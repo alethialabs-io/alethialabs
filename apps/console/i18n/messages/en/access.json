@@ -75,8 +75,7 @@
 			},
 			"rowMenuLabel": "Actions for {name}",
 			"verifyDomainFor": "Verify domain for {name}",
-			"emptyCli": "Or from a terminal:",
-			"emptyCliCommand": "alethia sso create okta --type saml --domain acme.example --idp-metadata-url https://…"
+			"emptyCli": "Register a provider from a terminal"
 		},
 		"sheet": {
 			"hintMetadataUrl": "Okta: Metadata URL · Entra: App Federation Metadata Url. Read once now; we store what it says, not the URL.",

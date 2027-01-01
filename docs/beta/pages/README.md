@@ -557,6 +557,7 @@ Log:
 - MCP (remote): `get_sso_policy`, `request_sso_policy_change`, `list_group_mappings`, `request_group_mapping_change`, `get_group_mapping_settings`, `list_scim_connections`, `get_scim_status`, `request_scim_change`, `get_sign_in_policy`, `request_sign_in_policy_change`
 - MCP (local): `sso_list`, `sso_get`, `sso_policy_get`, `sso_groups_list`, `scim_list`, `scim_status`, `sign-in-policy_get`, `sso_groups_mappings_list`, `sso_groups_seen`, `sso_groups_settings`, `sso_groups_scim-groups`
 - Design: Org settings design 2026-12-31 (SSO): providers as a bounded table with the stored details in a modal, Verify domain in its own modal, one notice naming who can change what, one upsell on a Pro organization, a skeleton under the real headings · Measurements: not measured · Tutorial: not written
+- Issues: none · PRs: #10788
 
 Log:
 
