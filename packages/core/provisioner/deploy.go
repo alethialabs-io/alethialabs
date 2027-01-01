@@ -28,6 +28,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/jobctl"
 	"github.com/alethialabs-io/alethialabs/packages/core/k8s"
 	"github.com/alethialabs-io/alethialabs/packages/core/manifests"
+	"github.com/alethialabs-io/alethialabs/packages/core/secretscan"
 	"github.com/alethialabs-io/alethialabs/packages/core/selfimage"
 	"github.com/alethialabs-io/alethialabs/packages/core/telemetry"
 	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
@@ -675,6 +676,11 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 		for _, w := range cloud.BindingPlanWarnings(vc, string(vc.Provider)) {
 			fmt.Fprintf(stdout, "Warning: %s\n", w)
 		}
+	}
+	// A plain environment variable that looks like a secret (#10684): named, never echoed — the warning
+	// says what matched, not the value.
+	for _, w := range secretscan.ServiceWarnings(vc.Services) {
+		fmt.Fprintf(stdout, "Warning: %s\n", w)
 	}
 
 	if !params.DryRun {

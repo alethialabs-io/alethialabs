@@ -1,0 +1,58 @@
+{
+  "$comment": "The ONE list of what a plain environment variable is flagged for (#10684). Read by packages/core/secretscan (Go: the plan, the CLI) and by the console (the editor, the server validator, the MCP design tools), so every surface flags the same values. A pattern is written in the common subset of RE2 and JavaScript (no look-around, no backreference); `flags` is \"i\" or \"\". `label` is what a warning says was matched — never the value. Cases are split into parts only so the repository holds no string a secret scanner would mistake for a live credential; a case is the parts joined.",
+  "value_patterns": [
+    { "id": "private-key", "label": "a private key", "pattern": "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----", "flags": "" },
+    { "id": "aws-access-key-id", "label": "an AWS access key id", "pattern": "\\b(AKIA|ASIA)[0-9A-Z]{16}\\b", "flags": "" },
+    { "id": "github-token", "label": "a GitHub token", "pattern": "\\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})", "flags": "" },
+    { "id": "gitlab-token", "label": "a GitLab token", "pattern": "\\bglpat-[A-Za-z0-9_-]{20,}", "flags": "" },
+    { "id": "slack-token", "label": "a Slack token", "pattern": "\\bxox[abposr]-[A-Za-z0-9-]{10,}", "flags": "" },
+    { "id": "stripe-key", "label": "a Stripe secret or restricted key", "pattern": "\\b[sr]k_(live|test)_[A-Za-z0-9]{16,}", "flags": "" },
+    { "id": "api-secret-key", "label": "an API secret key (sk-…)", "pattern": "\\bsk-[A-Za-z0-9_-]{20,}", "flags": "" },
+    { "id": "google-api-key", "label": "a Google API key", "pattern": "\\bAIza[0-9A-Za-z_-]{35}", "flags": "" },
+    { "id": "jwt", "label": "a signed token (JWT)", "pattern": "\\beyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}", "flags": "" },
+    { "id": "azure-storage-key", "label": "an Azure storage account key", "pattern": "AccountKey=[A-Za-z0-9+/=]{40,}", "flags": "" },
+    { "id": "url-password", "label": "a password inside a URL", "pattern": "[a-z][a-z0-9+.-]*://[^/\\s:@]+:[^/\\s@]+@", "flags": "i" }
+  ],
+  "name_rule": {
+    "$comment": "A variable whose NAME says it holds a secret is flagged when its value is long enough to be one and is not a number, a boolean or a reference to something else. This is what catches a random-looking value no shape above knows.",
+    "id": "secret-name",
+    "label": "a value in a variable named like a secret",
+    "name_pattern": "(^|_)(PASSWORD|PASSWD|PASS|SECRET|SECRETS|TOKEN|APIKEY|API_KEY|ACCESS_KEY|PRIVATE_KEY|CLIENT_SECRET|CREDENTIAL|CREDENTIALS|AUTH_KEY|SIGNING_KEY|ENCRYPTION_KEY|WEBHOOK_SECRET|DSN)($|_)",
+    "name_flags": "i",
+    "min_value_length": 8,
+    "ignore_value_pattern": "^([0-9]+|true|false|yes|no|on|off|null|none|changeme|\\$\\{[^}]*\\}|\\$\\([^)]*\\)|<[^>]*>)$",
+    "ignore_value_flags": "i"
+  },
+  "cases": [
+    { "name": "SIGNING", "parts": ["-----BEGIN RSA PRIV", "ATE KEY-----\nMIIE"], "match": "private-key" },
+    { "name": "AWS_ID", "parts": ["AKIA", "IOSFODNN7EXAMPLE"], "match": "aws-access-key-id" },
+    { "name": "GH", "parts": ["ghp", "_", "abcdefghijklmnopqrstuvwxyz0123456789AB"], "match": "github-token" },
+    { "name": "GL", "parts": ["glpat", "-", "abcdefghij0123456789xy"], "match": "gitlab-token" },
+    { "name": "SLACK", "parts": ["xox", "b-", "1234567890-abcdef"], "match": "slack-token" },
+    { "name": "PAYMENTS", "parts": ["sk", "_", "test", "_", "abcdefghijklmnop1234"], "match": "stripe-key" },
+    { "name": "LLM", "parts": ["sk", "-", "proj-abcdefghijklmnopqrstu"], "match": "api-secret-key" },
+    { "name": "MAPS", "parts": ["AIza", "SyA-abcdefghijklmnopqrstuvwxyz01234"], "match": "google-api-key" },
+    { "name": "SESSION", "parts": ["eyJ", "hbGciOiJIUzI1NiJ9.eyJ", "zdWIiOiIxMjM0NSJ9.abcdefghijklmnop"], "match": "jwt" },
+    { "name": "STORAGE", "parts": ["DefaultEndpointsProtocol=https;AccountName=x;Account", "Key=", "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOP=="], "match": "azure-storage-key" },
+    { "name": "DATABASE_URL", "parts": ["postgres://app:", "s3cr3t-pw@db.internal:5432/app"], "match": "url-password" },
+    { "name": "STRIPE_WEBHOOK_SECRET", "parts": ["whsec", "_", "q8Zr0x"], "match": "secret-name" },
+    { "name": "db_password", "parts": ["correct-horse"], "match": "secret-name" },
+    { "name": "SENTRY_DSN", "parts": ["https://abc123@o1.ingest.example.io/42"], "match": "secret-name" },
+
+    { "name": "DATABASE_URL", "parts": ["postgres://db.internal:5432/app"], "match": null },
+    { "name": "REDIS_URL", "parts": ["redis://cache:6379/0"], "match": null },
+    { "name": "TOKEN_TTL", "parts": ["3600"], "match": null },
+    { "name": "PASSWORD_MIN_LENGTH", "parts": ["12"], "match": null },
+    { "name": "SECRET_ROTATION", "parts": ["true"], "match": null },
+    { "name": "API_KEY", "parts": ["${API_KEY}"], "match": null },
+    { "name": "API_KEY", "parts": ["short"], "match": null },
+    { "name": "LOG_LEVEL", "parts": ["debug"], "match": null },
+    { "name": "NODE_ENV", "parts": ["production"], "match": null },
+    { "name": "PUBLIC_URL", "parts": ["https://app.example.com/callback?next=/home"], "match": null },
+    { "name": "TOKENIZER_MODEL", "parts": ["bert-base-uncased"], "match": null },
+    { "name": "PASSTHROUGH", "parts": ["enabled-for-all"], "match": null },
+    { "name": "SKU", "parts": ["sk-small"], "match": null },
+    { "name": "CALLBACK", "parts": ["mailto:ops@example.com"], "match": null },
+    { "name": "IMAGE", "parts": ["ghcr.io/acme/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"], "match": null }
+  ]
+}

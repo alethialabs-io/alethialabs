@@ -16,13 +16,13 @@
 			"dead": 1
 		},
 		"aws": {
-			"declared": 175,
+			"declared": 176,
 			"reachable": 137,
 			"settable": 66,
 			"dead": 0
 		},
 		"azure": {
-			"declared": 105,
+			"declared": 106,
 			"reachable": 77,
 			"settable": 36,
 			"dead": 1
@@ -1708,6 +1708,26 @@
 			"ownedByProvider": true,
 			"typed": true,
 			"default": false
+		},
+		{
+			"cloud": "aws",
+			"component": "bucket",
+			"name": "secret_env_bindings",
+			"kind": "map",
+			"typeExpr": "map(object({\n    service_account = string\n    secrets         = list(string)\n  }))",
+			"required": false,
+			"description": "",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/aws/variables.tf",
+			"readBy": [
+				"aws"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": false,
+			"ownedByProvider": false,
+			"typed": true,
+			"default": {}
 		},
 		{
 			"cloud": "aws",
@@ -5195,6 +5215,26 @@
 			"ownedByProvider": true,
 			"typed": true,
 			"itemScope": "storage_containers"
+		},
+		{
+			"cloud": "azure",
+			"component": "bucket",
+			"name": "secret_env_bindings",
+			"kind": "map",
+			"typeExpr": "map(object({\n    service_account = string\n    secrets         = list(string)\n  }))",
+			"required": false,
+			"description": "",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/azure/variables.tf",
+			"readBy": [
+				"azure"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": false,
+			"ownedByProvider": false,
+			"typed": true,
+			"default": {}
 		},
 		{
 			"cloud": "azure",

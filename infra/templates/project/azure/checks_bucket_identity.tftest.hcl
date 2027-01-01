@@ -243,3 +243,100 @@ run "a_binding_without_a_cluster_is_refused" {
 
   expect_failures = [terraform_data.bucket_identity_guard]
 }
+
+# ── Secret environment variables (#10684) ─────────────────────────────────────────────────────────
+#
+# 5. Bucket bindings and no secret variable plan exactly as before: same identity and credential
+#    names, no Key Vault assignment, no `vault_uri`/`secrets` in the record.
+# 6. A service with secret variables gets "Key Vault Secrets User" scoped to each of ITS secrets and
+#    no other, through its own identity; a secret-only service gets an identity federated only to its
+#    own ServiceAccount; a bucket-only service gains nothing.
+# 7. One service, one ServiceAccount.
+
+run "bucket_bindings_without_secret_variables_plan_as_before" {
+  command = plan
+
+  variables {
+    bucket_bindings = {
+      web = { service_account = "web-bucket", buckets = { assets = "read-write" } }
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_role_assignment.secret_env) == 0
+    error_message = "With no secret variable no Key Vault assignment may be planned."
+  }
+
+  assert {
+    condition     = azurerm_user_assigned_identity.bucket_identity["web"].name == "${local.aks_name}-bkt-web" && azurerm_federated_identity_credential.bucket_identity["web"].name == "bucket-web"
+    error_message = "A bucket-bound service must keep its identity and credential names."
+  }
+
+  assert {
+    condition     = keys(jsondecode(output.bucket_binding_identities)["web"]) == ["account", "buckets", "client_id"]
+    error_message = "A bucket-only record must carry exactly the keys it had before."
+  }
+}
+
+run "secret_variables_are_readable_only_by_their_own_service" {
+  command = plan
+
+  variables {
+    bucket_bindings = {
+      web    = { service_account = "web-bucket", buckets = { assets = "read-write" } }
+      report = { service_account = "report-bucket", buckets = { reports = "read" } }
+    }
+    secret_env_bindings = {
+      web = { service_account = "web-bucket", secrets = [
+        "alethia-11111111222233334444555555555555-0123456789abcdef0123456789abcdef-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "alethia-11111111222233334444555555555555-0123456789abcdef0123456789abcdef-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      ] }
+      worker = { service_account = "worker-bucket", secrets = [
+        "alethia-11111111222233334444555555555555-fedcba9876543210fedcba9876543210-cccccccccccccccccccccccccccccccc",
+      ] }
+    }
+  }
+
+  assert {
+    condition     = toset(keys(azurerm_user_assigned_identity.bucket_identity)) == toset(["web", "report", "worker"]) && length(azurerm_role_assignment.secret_env) == 3
+    error_message = "Three services get identities and the three secrets get one assignment each."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, a in azurerm_role_assignment.secret_env :
+      a.role_definition_name == "Key Vault Secrets User" && a.scope == "${module.key_vault.vault_id}/secrets/${split("/", k)[1]}"
+    ])
+    error_message = "Each assignment must be Key Vault Secrets User scoped to exactly one secret, never the vault."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.secret_env["worker/alethia-11111111222233334444555555555555-fedcba9876543210fedcba9876543210-cccccccccccccccccccccccccccccccc"].principal_id == azurerm_user_assigned_identity.bucket_identity["worker"].principal_id
+    error_message = "worker's secret must be granted to worker's own identity."
+  }
+
+  assert {
+    condition     = azurerm_user_assigned_identity.bucket_identity["worker"].name == "${local.aks_name}-sec-worker" && azurerm_federated_identity_credential.bucket_identity["worker"].subject == "system:serviceaccount:default:worker-bucket"
+    error_message = "A secret-only service's identity must be federated to exactly its own ServiceAccount."
+  }
+
+  assert {
+    condition     = !can(jsondecode(output.bucket_binding_identities)["report"].secrets) && length(jsondecode(output.bucket_binding_identities)["web"].secrets) == 2
+    error_message = "Only a service with secret variables carries `secrets` in the output."
+  }
+}
+
+run "one_service_one_service_account" {
+  command = plan
+
+  variables {
+    bucket_bindings = {
+      web = { service_account = "web-bucket", buckets = { assets = "read" } }
+    }
+    secret_env_bindings = {
+      web = { service_account = "web-other", secrets = ["alethia-11111111222233334444555555555555-0123456789abcdef0123456789abcdef-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] }
+    }
+  }
+
+  expect_failures = [terraform_data.bucket_identity_guard]
+}

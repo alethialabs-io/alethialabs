@@ -237,8 +237,9 @@
         }
       },
       "unavailable": {
-        "alibaba": "Secret environment variables need a secret store Alethia writes to. That is built for AWS Secrets Manager, Azure Key Vault and Vault on Hetzner, not for this cloud yet.",
-        "gcp": "Secret environment variables need a secret store Alethia writes to. That is built for AWS Secrets Manager, Azure Key Vault and Vault on Hetzner, not for this cloud yet."
+        "alibaba": "Secret environment variables need a secret store Alethia writes to, read by each service with its own identity. That is built for AWS Secrets Manager and Azure Key Vault, not for this cloud yet.",
+        "gcp": "Secret environment variables need a secret store Alethia writes to, read by each service with its own identity. That is built for AWS Secrets Manager and Azure Key Vault, not for this cloud yet.",
+        "hetzner": "Secret environment variables need a secret store each service reads with its own identity. On Hetzner the in-cluster Vault has no per-service access and no keyless way to write a value, so this is not built there yet."
       }
     },
     {

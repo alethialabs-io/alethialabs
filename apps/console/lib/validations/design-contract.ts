@@ -249,7 +249,9 @@ export const clusterContractSchema = z.object({
 
 const PUBLIC_HOSTNAME_UNBUILT = "Public hostnames are built for AWS, Azure and Hetzner. On this cloud a service stays private.";
 const SECRET_ENV_UNBUILT =
-	"Secret environment variables need a secret store Alethia writes to. That is built for AWS Secrets Manager, Azure Key Vault and Vault on Hetzner, not for this cloud yet.";
+	"Secret environment variables need a secret store Alethia writes to, read by each service with its own identity. That is built for AWS Secrets Manager and Azure Key Vault, not for this cloud yet.";
+const SECRET_ENV_HETZNER =
+	"Secret environment variables need a secret store each service reads with its own identity. On Hetzner the in-cluster Vault has no per-service access and no keyless way to write a value, so this is not built there yet.";
 
 /**
  * Every contract field, in the order Go's `DesignContractFields` lists it.
@@ -304,7 +306,7 @@ export const DESIGN_CONTRACT_FIELDS: readonly DesignContractField[] = [
 		default: [],
 		offered: false,
 		owner: 10684,
-		unavailable: { gcp: SECRET_ENV_UNBUILT, alibaba: SECRET_ENV_UNBUILT },
+		unavailable: { gcp: SECRET_ENV_UNBUILT, alibaba: SECRET_ENV_UNBUILT, hetzner: SECRET_ENV_HETZNER },
 	},
 	{
 		kind: "cluster",

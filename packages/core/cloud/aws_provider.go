@@ -240,6 +240,11 @@ func (p *awsProvider) ProviderTfvars(config *types.ProjectConfig) map[string]int
 	if bb := bucketBindingsTfvar(config); len(bb) > 0 {
 		tfvars["bucket_bindings"] = bb
 	}
+	// Secret environment variables (#10684): the read grant of each service's own identity, written
+	// ONLY when a service has a secret variable, so every other design's tfvars are unchanged.
+	if sb := secretEnvBindingsTfvar(config); len(sb) > 0 {
+		tfvars["secret_env_bindings"] = sb
+	}
 
 	if len(config.Databases) > 0 {
 		db := config.Databases[0]
@@ -487,7 +492,7 @@ var (
 		"rds_instance_type", "rds_logs_exports", "rds_scaling_config", "redis_allowed_cidr_blocks",
 		"redis_allowed_security_group_ids", "redis_cloudwatch_logs_enabled",
 		"redis_cluster_mode_enabled", "redis_cluster_size", "redis_engine_version", "redis_family",
-		"redis_instance_type", "redis_multi_az_enabled", "region", "s3_create", "sns_topics",
+		"redis_instance_type", "redis_multi_az_enabled", "region", "s3_create", "secret_env_bindings", "sns_topics",
 		"sqs_queues", "valkey_data_storage_max", "valkey_engine_version", "vpc_allowed_cidr_blocks",
 		"vpc_cidr", "vpc_single_nat_gateway", "waf_log_retention_days", "waf_logging_enabled",
 		"waf_sampled_requests_enabled", "waf_webacl_cloudwatch_enabled",

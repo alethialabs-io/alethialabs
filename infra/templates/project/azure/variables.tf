@@ -835,6 +835,42 @@ variable "storage_containers" {
   }
 }
 
+variable "secret_env_bindings" {
+  type = map(object({
+    service_account = string
+    secrets         = list(string)
+  }))
+  default     = {}
+  nullable    = false
+  description = <<-EOT
+    Services with secret environment variables, keyed by the service's Kubernetes name (#10684). Each
+    gets the service's own managed identity (bucket_identity.tf, shared with its container access)
+    federated only to `service_account` in the app namespace, and "Key Vault Secrets User" on exactly
+    the listed secrets of this environment's vault (secret_env_identity.tf). The names are the
+    database's references, `alethia-<environment id without hyphens>-<md5>-<md5>`; the values are
+    written by the console, never by tofu. Empty: nothing is built.
+  EOT
+
+  validation {
+    condition     = alltrue([for svc, _ in var.secret_env_bindings : can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", svc))])
+    error_message = "Each secret_env_bindings key must be a Kubernetes service name: lower-case letters, digits and hyphens, at most 63 characters."
+  }
+
+  validation {
+    condition     = alltrue([for _, s in var.secret_env_bindings : can(regex("^[a-z0-9]([-.a-z0-9]{0,251}[a-z0-9])?$", s.service_account))])
+    error_message = "secret_env_bindings[*].service_account must be one literal Kubernetes name, never a pattern: the federated credential trusts exactly that ServiceAccount."
+  }
+
+  validation {
+    condition = alltrue([
+      for _, s in var.secret_env_bindings : length(s.secrets) > 0 && alltrue([
+        for n in s.secrets : can(regex("^alethia-[0-9a-f]{32}-[0-9a-f]{32}-[0-9a-f]{32}$", n))
+      ])
+    ])
+    error_message = "Each secret_env_bindings entry needs at least one secret, and each name must be a secret-variable reference (alethia-<environment id>-<md5>-<md5>), never a pattern."
+  }
+}
+
 variable "bucket_bindings" {
   type = map(object({
     service_account = string

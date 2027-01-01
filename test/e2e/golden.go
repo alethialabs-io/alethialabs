@@ -464,6 +464,9 @@ type goldenExpectedDesign struct {
 		Label   string `json:"label"`
 		TLS     bool   `json:"tls"`
 	} `json:"hostname"`
+	// SecretEnv are the secret variables the run sets after the scan (golden_secret_env.go); G2 does
+	// not read them.
+	SecretEnv []goldenSecretEnvWant `json:"secret_env"`
 }
 
 // loadGoldenFixture reads the fixture's version and expected design from dir.
