@@ -113,6 +113,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/drift"
 	"github.com/alethialabs-io/alethialabs/packages/core/provisioner"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
+	"github.com/alethialabs-io/alethialabs/packages/core/upgrade/readback"
 	"github.com/alethialabs-io/alethialabs/packages/core/verify"
 )
 
@@ -234,6 +235,18 @@ func mirrorPairs() []mirrorPair {
 			New: func() any { return new(provisioner.ProbeResult) }},
 		{TSFile: tsMirrorFile, TSName: "ProbeDetail", GoName: "provisioner.ProbeDetail", Fixture: "probe_detail.json",
 			New: func() any { return new(provisioner.ProbeDetail) }},
+
+		// ── readback (the Kubernetes version a probe reads back from the cloud, #10669) ──
+		{TSFile: tsMirrorFile, TSName: "VersionReadbackResult", GoName: "readback.Result", Fixture: "version_readback_result.json",
+			New: func() any { return new(readback.Result) }},
+		{TSFile: tsMirrorFile, TSName: "VersionReadbackControlPlane", GoName: "readback.ControlPlane", Fixture: "version_readback_control_plane.json",
+			New: func() any { return new(readback.ControlPlane) }},
+		{TSFile: tsMirrorFile, TSName: "VersionReadbackNodePool", GoName: "readback.NodePool", Fixture: "version_readback_node_pool.json",
+			New: func() any { return new(readback.NodePool) }},
+		{TSFile: tsMirrorFile, TSName: "VersionReadbackDrift", GoName: "readback.Drift", Fixture: "version_readback_drift.json",
+			New: func() any { return new(readback.Drift) }},
+		{TSFile: tsMirrorFile, TSName: "VersionReadbackSupport", GoName: "readback.Support", Fixture: "version_readback_support.json",
+			New: func() any { return new(readback.Support) }},
 
 		// ── provisioner (a PLAN's cost estimate: priced, or why not) ──
 		{TSFile: tsMirrorFile, TSName: "PlanCostEstimate", GoName: "provisioner.CostEstimate", Fixture: "cost_estimate.json",
@@ -846,6 +859,27 @@ type valueVocabulary struct {
 
 func valueVocabularies() []valueVocabulary {
 	return []valueVocabulary{
+		{
+			Name:     "VersionReadbackState ↔ readback.State",
+			TS:       func(src string) ([]string, error) { return tsUnionLiterals(src, "VersionReadbackState") },
+			GoPath:   filepath.Join("..", "upgrade", "readback", "readback.go"),
+			GoAnchor: "StateRead",
+			GoType:   "readback.State",
+		},
+		{
+			Name:     "VersionReadbackDriftStatus ↔ readback.DriftStatus",
+			TS:       func(src string) ([]string, error) { return tsUnionLiterals(src, "VersionReadbackDriftStatus") },
+			GoPath:   filepath.Join("..", "upgrade", "readback", "readback.go"),
+			GoAnchor: "DriftNone",
+			GoType:   "readback.DriftStatus",
+		},
+		{
+			Name:     "VersionReadbackSupportSource ↔ readback.SupportSource",
+			TS:       func(src string) ([]string, error) { return tsUnionLiterals(src, "VersionReadbackSupportSource") },
+			GoPath:   filepath.Join("..", "upgrade", "readback", "readback.go"),
+			GoAnchor: "SupportFromProviderAPI",
+			GoType:   "readback.SupportSource",
+		},
 		{
 			Name:     "DriftNormalizedReason ↔ drift.NormalizedReason",
 			TS:       func(src string) ([]string, error) { return tsUnionLiterals(src, "DriftNormalizedReason") },

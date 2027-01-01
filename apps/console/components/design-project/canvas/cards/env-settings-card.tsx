@@ -29,6 +29,7 @@ import {
 } from "@/lib/canvas/environment-connector";
 import { useEnvironmentStatus } from "@/lib/canvas/environment-status-context";
 import { ConfigFields } from "../inspector/config-fields";
+import { getProvider } from "@/lib/cloud-providers";
 import { getKindConfig } from "../inspector/config-schema";
 import { ConnectorSelect } from "../inspector/connector-select";
 import { useNodeCapabilities } from "../inspector/use-node-capabilities";
@@ -94,6 +95,13 @@ function deployStateLine(status: string, deployState: DeployState): string {
  * subject now, drawn inside its frame. The host hands both in, so this file reads no server action
  * and a view the host cannot fill is not offered as an empty tab.
  */
+/** The cloud's own registry service by name (ECR on AWS), or nothing when the cloud has none or is not known yet. */
+function nativeRegistryName(provider: string | null): string | undefined {
+	if (!provider) return undefined;
+	const service = getProvider(provider).registryService;
+	return service === "—" ? undefined : service;
+}
+
 export function EnvSettingsCard({
 	destroyEnvironment,
 	sources,
@@ -138,8 +146,10 @@ export function EnvSettingsCard({
 
 	const cluster = nodes.find((n) => n.data.kind === "cluster");
 	const network = nodes.find((n) => n.data.kind === "network");
-	const clusterSchema = getKindConfig("cluster");
-	const networkSchema = getKindConfig("network");
+	// Asked with the stack's cloud (cluster and network are core, so they run on it) so the generated
+	// "<cloud> settings" section — the template variables they can still set there — is part of the card.
+	const clusterSchema = useMemo(() => getKindConfig("cluster", provider), [provider]);
+	const networkSchema = useMemo(() => getKindConfig("network", provider), [provider]);
 
 	// Cluster and network are env-level singletons, but each resolves through its OWN node so a
 	// per-resource placement override is honoured rather than silently reading the project's account.
@@ -301,12 +311,13 @@ export function EnvSettingsCard({
 								category="registry"
 								value={registryStore.provider}
 								providerConfig={registryStore.providerConfig}
-								// The cloud's own registry (ECR / Artifact Registry / ACR) is the default,
-								// and a credential-based connector REPLACES it — so going back must be
-								// possible.
+								// The cloud's own registry is the default, and a credential-based
+								// connector REPLACES it — so going back must be possible. It is named
+								// for THIS environment's cloud only (ECR on AWS), never a list of every
+								// cloud's, and not at all before the cloud is known.
 								nativeOption={{
 									label: NATIVE_LABELS.registry,
-									description: "ECR / Artifact Registry / ACR",
+									description: nativeRegistryName(provider),
 								}}
 								unavailable={(p) => registryUnavailable(p.slug)}
 								// WRITE-THROUGH: dominantProvider takes the first pluggable row's slug for

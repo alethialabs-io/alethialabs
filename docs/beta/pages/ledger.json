@@ -1611,7 +1611,7 @@
       "covers": [],
       "section": "settings",
       "plan": "free",
-      "stage": "audited",
+      "stage": "building",
       "web": {
         "list_standard": "n/a",
         "filter_stores": [],
@@ -1625,18 +1625,23 @@
           "The organization's agent policy."
         ]
       },
-      "cli": [],
+      "cli": [
+        "agent policy"
+      ],
       "mcp": {
         "remote": [],
-        "local": []
+        "local": [
+          "agent_policy"
+        ]
       },
       "parity_gaps": [
         {
           "gap": "No CLI and no MCP for the agent policy.",
-          "status": "open"
+          "status": "closed",
+          "note": "`alethia agent policy` reads the policy (GET /api/cli/agent-policy, the page's own read `readAgentPolicyFor`, `org:view`, a service token within its scopes): agent access, kept off production, request lifetime, the Enterprise controls flag, whether the caller can change it and, if not, who can. The local MCP serves it as agent_policy, read-only. Read-only by ruling (2026-12-31): changing the policy stays a person's job in the console; no CLI command, route or MCP tool writes it, so an agent cannot change its own limits. The remote MCP does not carry it."
         }
       ],
-      "design": null,
+      "design": "management/design/org-settings-2026-12-31/agents (Proposed: one sentence per row, Enterprise rows hidden until their write path, no off banner, shorter turn-off confirm, read-only names who can change it)",
       "issues": [],
       "prs": [],
       "measurements": null,
@@ -1647,6 +1652,18 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-31",
+          "event": "design-approved",
+          "stage": "design-approved",
+          "note": "Founder approved all three points: hide the two Enterprise rows until they can be changed (one line on Pro), drop the 'Agent access is off' banner, add a read-only `alethia agent policy`."
+        },
+        {
+          "date": "2026-12-31",
+          "event": "building",
+          "stage": "building",
+          "note": "Built to the Proposed design (Δ1–Δ5) with `alethia agent policy`; the org's name, the edition and who holds Manage agents now come from the server read, so the page hydrates without a mismatch."
         }
       ]
     },
@@ -1706,27 +1723,27 @@
       "covers": [],
       "section": "settings",
       "plan": "enterprise",
-      "stage": "audited",
+      "stage": "building",
       "web": {
         "list_standard": "bounded",
-        "filter_stores": [
-          "useSsoFilters"
-        ],
+        "filter_stores": [],
         "list_decisions": [
           "apps/console/list-standard/sso.json",
           "apps/console/list-standard/scim.json",
           "apps/console/list-standard/sso-group-mapping.json"
         ],
-        "url_state": "provider filters in the URL through createFilterStore",
+        "url_state": "none: the provider table is bounded (20) and has no filters",
         "loading": "ok",
         "empty": "unmeasured",
         "error": "ok",
         "overlays": [
-          "sheet",
-          "dialog"
+          "dialog",
+          "alert-dialog",
+          "sheet"
         ],
         "notes": [
-          "Carries the sign-in requirements (every plan), SSO providers, group mapping and SCIM."
+          "Carries the sign-in requirements (every plan), SSO providers, group mapping and SCIM.",
+          "The SCIM connection and set-up panels are still side sheets; the rest of the page uses modals."
         ]
       },
       "cli": [
@@ -1790,9 +1807,9 @@
         ]
       },
       "parity_gaps": [],
-      "design": null,
+      "design": "Org settings design 2026-12-31 (SSO): providers as a bounded table with the stored details in a modal, Verify domain in its own modal, one notice naming who can change what, one upsell on a Pro organization, a skeleton under the real headings",
       "issues": [],
-      "prs": [],
+      "prs": [10788],
       "measurements": null,
       "tutorial": null,
       "log": [
@@ -1801,6 +1818,18 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2027-01-01",
+          "event": "building",
+          "stage": "building",
+          "note": "Rebuilt to the signed-off 2026-12-31 design: the provider rail and filter bar became one bounded table with a row menu; the 680 provider modal holds every stored detail and opens read-only for viewers; enforcement no longer repeats the verified providers and domains; one page notice names the owners and the Manage members holders; a Pro organization sees one upsell."
+        },
+        {
+          "date": "2027-01-01",
+          "event": "building",
+          "stage": "building",
+          "note": "Real-data look round 4 sent back two findings, both fixed: Test connection now says only what was checked (a SAML test reads the stored details and says the provider was not contacted; reached is claimed only for a fetched OIDC discovery document), and the two sign-in switches that wait for a second factor say so in their row text."
         }
       ]
     },
@@ -1811,7 +1840,7 @@
       "covers": [],
       "section": "settings",
       "plan": "free",
-      "stage": "audited",
+      "stage": "building",
       "web": {
         "list_standard": "compliant",
         "filter_stores": [
@@ -1823,7 +1852,6 @@
         "empty": "unmeasured",
         "error": "ok",
         "overlays": [
-          "sheet",
           "dialog",
           "alert-dialog"
         ],
@@ -1846,9 +1874,13 @@
         {
           "gap": "No taxonomy authoring (dimensions and values) in the CLI.",
           "status": "open"
+        },
+        {
+          "gap": "The remote MCP carries no classification read.",
+          "status": "open"
         }
       ],
-      "design": null,
+      "design": "management/design/org-settings-2026-12-31/classification (Proposed: modals not side sheets, a plain rail with one unit per figure, counts in words instead of bars, row menus, a delete that states what it clears, read-only names who can change it)",
       "issues": [],
       "prs": [
         10053
@@ -1861,6 +1893,18 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-31",
+          "event": "design-approved",
+          "stage": "design-approved",
+          "note": "Maintainer approved the Proposed design (Δ1–Δ7) as drawn, under the shared rules S1–S8 (R-31)."
+        },
+        {
+          "date": "2027-01-01",
+          "event": "building",
+          "stage": "building",
+          "note": "Built to the Proposed design: 680 modals for the editors and the usage drill, a rail without marks or bars, row menus with Move up / Move down, a delete that states from the server's counts what it clears and which promotion gates stop applying, and a read-only notice naming the holders of org:edit. Every read the page draws from is awaited by the route, so it hydrates without a mismatch."
         }
       ]
     },

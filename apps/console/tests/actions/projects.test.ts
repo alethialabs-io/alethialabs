@@ -10,6 +10,7 @@
 // the persisted .values()/.set() payloads, derived return shapes, and the branch outcomes.
 
 import { listDeleteBlockers } from "@/lib/deletion/list";
+import { claimPlacementNamespace } from "@/lib/projects/placement-namespace-claim";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/authz/guard", () => {
@@ -35,6 +36,11 @@ vi.mock("@/lib/db", () => ({
 	getServiceDb: vi.fn(),
 }));
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
+// The namespace claim (#6551) is its own unit (lock + host/sibling namespace reads); a seam here,
+// answering "free" unless a test says otherwise.
+vi.mock("@/lib/projects/placement-namespace-claim", () => ({
+	claimPlacementNamespace: vi.fn(async () => null),
+}));
 // The environments domain's canonical list read (#7895): `getEnvConsistency` reads its environments
 // through it (lazily imported) instead of selecting them itself.
 vi.mock("@/lib/rpc/procedures/environments", () => ({ projectEnvironmentsFor: vi.fn(async () => []) }));
@@ -3888,6 +3894,8 @@ describe("getEnvConsistency", () => {
 		const at = new Date("2026-10-01T00:00:00Z");
 		return {
 			project_id: "p1",
+			fabric_id: null,
+			placement_mode: "dedicated",
 			status: "ACTIVE",
 			released_at: null,
 			byo_admission_enforce: false,
@@ -3946,6 +3954,7 @@ describe("addEnvironment", () => {
 			name: "My Staging!",
 			stage: "staging",
 			region: null,
+			placement: "dedicated",
 		});
 
 		expect(authorize).toHaveBeenCalledWith("edit", {
@@ -3964,6 +3973,9 @@ describe("addEnvironment", () => {
 			stage: "staging",
 			status: "DRAFT",
 			region: null,
+			// A cluster of its own: no Fabric yet — the provisioner creates it, as for the CLI.
+			fabric_id: null,
+			placement_mode: "dedicated",
 		});
 
 		// `is_default` IS NO LONGER A LITERAL `false`, and asserting the rendered predicate is the
@@ -3986,6 +3998,84 @@ describe("addEnvironment", () => {
 			ok: true,
 			environment: { id: "env-2", name: "my-staging" },
 		});
+	});
+
+	// SL ledger D17: the console used to take no placement, so every environment it added was
+	// `dedicated` — a whole new cluster. Now it is chosen, and saying nothing means the placement that
+	// WORKS for the project: a namespace on the cluster it already has, else a cluster of its own.
+	const PRODUCTION_ON_FABRIC = { name: "production", is_default: true, fabric_id: "fabric-1", placement_mode: "dedicated" };
+
+	it("places on the default environment's cluster in its own namespace when no placement is given", async () => {
+		let envReads = 0;
+		const { valuesSpy } = setupDb({
+			select: new Map<unknown, RowsResolver>([
+				[projects, [{ org_id: "org-1" }]],
+				// "is the name taken?" → no; then the project's environments, for the host cluster.
+				[projectEnvironments, () => (++envReads === 1 ? [] : [PRODUCTION_ON_FABRIC])],
+			]),
+			insert: new Map([[projectEnvironments, [{ id: "env-2", name: "qa" }]]]),
+		});
+		const r = await addEnvironment("p1", { name: "qa", stage: "development" });
+		expect(r).toMatchObject({ ok: true });
+		expect(vi.mocked(claimPlacementNamespace)).toHaveBeenCalledWith(expect.anything(), "p1", "fabric-1", "qa");
+		expect(valuesFor(valuesSpy, projectEnvironments)).toMatchObject({
+			fabric_id: "fabric-1",
+			placement_mode: "namespace",
+		});
+	});
+
+	// The real-data look (#10761): every seeded project's environments were `dedicated` with no
+	// Fabric, and the namespace default was refused on all of them.
+	it("gives a project with no cluster to share a cluster of its own when no placement is given", async () => {
+		let envReads = 0;
+		const { valuesSpy } = setupDb({
+			select: new Map<unknown, RowsResolver>([
+				[projects, [{ org_id: "org-1" }]],
+				[projectEnvironments, () => (++envReads === 1 ? [] : [{ ...PRODUCTION_ON_FABRIC, fabric_id: null }])],
+			]),
+			insert: new Map([[projectEnvironments, [{ id: "env-2", name: "qa" }]]]),
+		});
+		await expect(addEnvironment("p1", { name: "qa", stage: "development" })).resolves.toMatchObject({ ok: true });
+		expect(vi.mocked(claimPlacementNamespace)).not.toHaveBeenCalled();
+		expect(valuesFor(valuesSpy, projectEnvironments)).toMatchObject({
+			fabric_id: null,
+			placement_mode: "dedicated",
+		});
+	});
+
+	it("refuses an explicit namespace placement on a project with no cluster, about Runs on, and inserts nothing", async () => {
+		let envReads = 0;
+		const { insertSpy } = setupDb({
+			select: new Map<unknown, RowsResolver>([
+				[projects, [{ org_id: "org-1" }]],
+				[projectEnvironments, () => (++envReads === 1 ? [] : [{ ...PRODUCTION_ON_FABRIC, fabric_id: null }])],
+			]),
+		});
+		await expect(
+			addEnvironment("p1", { name: "qa", stage: "development", placement: "namespace" }),
+		).resolves.toEqual({
+			ok: false,
+			field: "placement",
+			error: "This project has no shared cluster yet, so a namespace has nowhere to run. Choose \u201cIts own cluster\u201d.",
+		});
+		expect(insertSpy).not.toHaveBeenCalled();
+	});
+
+	it("refuses a namespace the shared cluster already uses, with the claim's sentence, and inserts nothing", async () => {
+		vi.mocked(claimPlacementNamespace).mockResolvedValueOnce("Namespace “qa” is already used.");
+		let envReads = 0;
+		const { insertSpy } = setupDb({
+			select: new Map<unknown, RowsResolver>([
+				[projects, [{ org_id: "org-1" }]],
+				[projectEnvironments, () => (++envReads === 1 ? [] : [PRODUCTION_ON_FABRIC])],
+			]),
+		});
+		await expect(addEnvironment("p1", { name: "qa", stage: "development" })).resolves.toEqual({
+			ok: false,
+			field: "placement",
+			error: "Namespace “qa” is already used.",
+		});
+		expect(insertSpy).not.toHaveBeenCalled();
 	});
 
 	// #5445: every refusal below is RETURNED. They used to be thrown, and `"use server"` in a
@@ -4538,8 +4628,9 @@ describe("a credential in provider_config is refused at the write (#5565)", () =
 		const { valuesSpy } = setupDb({
 			select: new Map<unknown, RowsResolver>([
 				[projects, [{ id: "p1", org_id: "org-1", project_name: "Shop", region: "us-east-1", iac_version: "1.11.4", cloud_identity_id: null }]],
-				// getProject's env list, then the base env, then "is the new name taken?" → no.
-				[projectEnvironments, () => (++envCall >= 3 ? [] : [envRow])],
+				// getProject's env list, then the base env, then "is the new name taken?" → no; every other
+				// read (the host cluster for the placement) sees the base, on its own cluster's Fabric.
+				[projectEnvironments, () => (++envCall === 3 ? [] : [{ ...envRow, fabric_id: "fabric-1", placement_mode: "dedicated" }])],
 				[
 					projectSecrets,
 					[
@@ -4556,6 +4647,10 @@ describe("a credential in provider_config is refused at the write (#5565)", () =
 			insert: new Map<unknown, RowsResolver>([[projectEnvironments, [{ id: "env-2" }]]]),
 		});
 		await expect(duplicateEnvironment("p1", "env-1", "staging")).resolves.toMatchObject({ ok: true });
+		expect(valuesFor(valuesSpy, projectEnvironments)).toMatchObject({
+			fabric_id: "fabric-1",
+			placement_mode: "namespace",
+		});
 		const copied = valueRowsFor(valuesSpy, projectSecrets);
 		expect(copied[0]).toMatchObject({ name: "api-key", environment_id: "env-2", provider_config: { keepers: { rotate: "1" } } });
 		expect(JSON.stringify(copied)).not.toContain("legacy-s3cr3t");

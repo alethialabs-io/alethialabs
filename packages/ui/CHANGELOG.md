@@ -1,5 +1,17 @@
 # @repo/ui
 
+## 0.13.3
+
+### Patch Changes
+
+- 6e780d1: `Button` `variant="destructive"`: the label and the border are the critical signal (`--destructive`) at rest, with a transparent fill and the critical surface on hover, so an armed destructive action no longer computes to the same ink, fill and border as the outline Cancel beside it. Destructive `DropdownMenuItem` and `ContextMenuItem` highlight with the same critical surface instead of a `--destructive` alpha.
+
+## 0.13.2
+
+### Patch Changes
+
+- 7b123b6: Notice: the support reference line wraps evenly, so a narrow notice no longer leaves one word alone on its last line.
+
 ## 0.13.1
 
 ### Patch Changes

@@ -312,6 +312,7 @@
                           ]
                         },
                         "version": {
+                          "description": "The version the design asks for. The version the cluster runs is version_running.",
                           "type": [
                             "string",
                             "null"
@@ -416,6 +417,170 @@
                       "type": "null"
                     }
                   ]
+                },
+                "version_state": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "not_read"
+                  ],
+                  "description": "read: the version below was read from the cloud. not_read: it was not, and version_running is null."
+                },
+                "version_running": {
+                  "description": "The Kubernetes version the cloud reports the control plane runs. Null unless version_state is read.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version_designed": {
+                  "description": "The version the design asks for. Never the running version.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version_read_at": {
+                  "description": "When the latest read was attempted (RFC 3339).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version_last_read_at": {
+                  "description": "When the version was last read successfully, or null when it never was.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version_drift": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "ahead",
+                    "behind",
+                    "unpinned",
+                    "unknown"
+                  ],
+                  "description": "The running version against the applied one: none, ahead (the cloud moved it), behind, unpinned or unknown."
+                },
+                "version_drift_level": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "minor",
+                        "patch"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "node_pools_differing": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "version"
+                    ]
+                  },
+                  "description": "Only the node pools whose version differs from the control plane."
+                },
+                "support_end": {
+                  "description": "The end of support for the running minor on the cluster's plan (YYYY-MM-DD).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "support_plan": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "standard",
+                        "extended",
+                        "upstream"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "support_days_left": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "support_warning": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "within_60_days",
+                        "within_30_days",
+                        "ended"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "support_source": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "provider_api",
+                        "dated_table"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "support_source_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "support_as_of": {
+                  "description": "For a dated table: the date it was copied.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version_note": {
+                  "description": "Why the version or the support end is not known, when it is not.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -429,7 +594,23 @@
                 "cluster",
                 "databases",
                 "caches",
-                "dns"
+                "dns",
+                "version_state",
+                "version_running",
+                "version_designed",
+                "version_read_at",
+                "version_last_read_at",
+                "version_drift",
+                "version_drift_level",
+                "node_pools_differing",
+                "support_end",
+                "support_plan",
+                "support_days_left",
+                "support_warning",
+                "support_source",
+                "support_source_url",
+                "support_as_of",
+                "version_note"
               ]
             },
             {

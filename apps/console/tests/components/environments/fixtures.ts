@@ -26,6 +26,8 @@ export function envRow(over: Partial<EnvRow> & Pick<EnvRow, "id" | "name">): Env
 		byo_admission_enforce: false,
 		byo_admission_has_charts: false,
 		byo_admission_pending: false,
+		placement_mode: "dedicated",
+		placement_host: null,
 		...over,
 	};
 }
@@ -86,7 +88,15 @@ export const CANONICAL_KEY = [["workspace", "environments"], { input: { project:
 export function canonicalOf(envs: EnvRow[]): SwitcherEnv[] {
 	return [...envs]
 		.sort((a, b) => a.updated_at.localeCompare(b.updated_at))
-		.map((env) => ({ id: env.id, project_id: PROJECT_ID, name: env.name, stage: env.stage, is_default: env.is_default }));
+		.map((env) => ({
+			id: env.id,
+			project_id: PROJECT_ID,
+			name: env.name,
+			stage: env.stage,
+			is_default: env.is_default,
+			fabric_id: null,
+			placement_mode: env.placement_mode,
+		}));
 }
 
 /**

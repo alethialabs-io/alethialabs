@@ -10,6 +10,8 @@ import { cliMayActOnProject } from "@/lib/cli/project-access";
 import { cliJson } from "@/lib/cli/respond";
 import { type KubeconfigAccess, readKubeconfigAccess } from "@/lib/clusters/kubeconfig-access";
 import { readClusterEvidence } from "@/lib/clusters/observed-evidence";
+import { clusterVersionFields, clusterVersionView } from "@/lib/clusters/version-readback";
+import { displayedK8sVersion } from "@/lib/cloud-providers/hetzner-k8s-pin";
 import {
 	KUBECONFIG_MISSING_CLUSTER_NOTE,
 	type ObservationWire,
@@ -96,10 +98,9 @@ export async function GET(
 		}
 
 		const { project_id, environment_id, provider, ...clusterRow } = row;
-		const cluster = {
-			...clusterRow,
-			environment: clusterRow.environment ?? "development",
-		};
+		// The version it runs, filled below from the probes' read-backs when the cluster has an
+		// environment to probe (#10669); null otherwise.
+		let version: z.infer<typeof cliClusterDetailResponse>["cluster"]["version"] = null;
 
 		// Best-effort GitOps posture — never fail the request on a read error.
 		let gitops: z.infer<typeof clusterGitops> | null = null;
@@ -127,12 +128,12 @@ export async function GET(
 		// Not best-effort, unlike gitops: it is one indexed read in the same database as the row
 		// above, and a silently-absent command would read as "this cloud has none".
 		const access = await readKubeconfigAccess(getServiceDb(), {
-			clusterId: cluster.id,
+			clusterId: clusterRow.id,
 			projectId: project_id,
 			environmentId: environment_id,
-			clusterName: cluster.cluster_name,
+			clusterName: clusterRow.cluster_name,
 			provider,
-			region: cluster.region,
+			region: clusterRow.region,
 		});
 
 		// What has been observed of it since its deploy — the cluster card's own answer (#6736). A
@@ -145,7 +146,7 @@ export async function GET(
 				.from(projectEnvironments)
 				.where(eq(projectEnvironments.id, environment_id))
 				.limit(1);
-			const evidence = await readClusterEvidence(actor.orgId, [environment_id]);
+			const evidence = await readClusterEvidence(actor.orgId, [environment_id], { versions: true });
 			const observed = observeControlPlane({
 				lastDeployedAt: env?.last_deployed_at?.toISOString() ?? null,
 				stage: env?.stage ?? null,
@@ -154,11 +155,20 @@ export async function GET(
 				now: new Date(),
 			});
 			observation = observationWire(observed);
+			// The version the cloud reports it runs — the same fields `list_resources kind=cluster` carries.
+			version = clusterVersionFields(
+				clusterVersionView({
+					designedVersion: displayedK8sVersion(provider, clusterRow.cluster_version),
+					readbacks: evidence.versions.get(environment_id) ?? { latest: null, lastRead: null },
+					now: new Date(),
+				}),
+			);
 			if (observed.kind === "missing") {
 				kubeconfig = { command: null, alternative: null, note: KUBECONFIG_MISSING_CLUSTER_NOTE };
 			}
 		}
 
+		const cluster = { ...clusterRow, environment: clusterRow.environment ?? "development", version };
 		return cliJson(cliClusterDetailResponse, { cluster, gitops, kubeconfig, observation });
 	} catch (err: unknown) {
 		const message =

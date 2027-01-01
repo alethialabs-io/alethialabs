@@ -7,6 +7,7 @@
 // money as minor units with a currency, timestamps as ISO strings, the list filters and limit, and
 // an unknown id as a refusal rather than an `{ error }` result.
 
+import { clusterVersionFields, clusterVersionView } from "@/lib/clusters/version-readback";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -97,6 +98,12 @@ const PROJECT = {
 	region: "eu-west-1",
 	environment: "production",
 };
+
+
+/** The version fields of a cluster no probe has read yet (#10669): a cluster row always carries them. */
+const NOT_READ_VERSION = clusterVersionFields(
+	clusterVersionView({ designedVersion: null, readbacks: { latest: null, lastRead: null }, now: new Date("2027-01-01T00:00:00Z") }),
+);
 
 describe("list_resources", () => {
 	it("lists projects, narrowed to one project, a page at a time", async () => {
@@ -238,6 +245,7 @@ describe("list_resources", () => {
 			databases: [],
 			caches: [],
 			dns: null,
+			...NOT_READ_VERSION,
 		};
 		const d = deps({
 			listRunners: vi.fn(async () => ({ runners: [runner] })),
@@ -304,6 +312,7 @@ describe("list_resources", () => {
 			databases: [],
 			caches: [],
 			dns: null,
+			...NOT_READ_VERSION,
 		};
 		const connector = { slug: "github", name: "GitHub", category: "git" as const, status: "active" as const, connected: true, token_health: null, accounts: [] };
 		const d = deps({

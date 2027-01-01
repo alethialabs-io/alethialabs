@@ -4,6 +4,7 @@
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { notFound } from "next/navigation";
 import { PreviewSettingsPage } from "@/components/settings/preview/preview-settings";
+import { previewsOffered } from "@/components/settings/preview/previews-offered";
 import { getGitlabBaseUrl } from "@/lib/config/auth";
 import { computePlatformConfigured } from "@/lib/connectors/cloud-connect-setup";
 import { gitProviderAvailability } from "@/lib/connectors/git-providers";
@@ -28,12 +29,16 @@ export async function generateMetadata() {
  * caller may not see is not dehydrated, and the client renders the refusal. The git-provider
  * availability and the GitLab base URL are this deployment's configuration, not data, so they stay
  * props.
+ *
+ * Hidden — a 404, and absent from the Settings nav — while `previewsOffered()` is false: no deploy
+ * renders a preview yet, so a saved policy here would do nothing.
  */
 export default async function ProjectPreviewSettingsPage({
 	params,
 }: {
 	params: Promise<{ project: string }>;
 }) {
+	if (!previewsOffered()) notFound();
 	const { project } = await params;
 	const queryClient = getQueryClient();
 	const options = serverOrpc().settings.preview.queryOptions({ input: { project } });

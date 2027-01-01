@@ -148,8 +148,45 @@
 			"classificationLabel": "Classify {environment} in {project}",
 			"notFoundTitle": "Nothing here.",
 			"notFoundDescription": "This cluster does not exist, or you cannot see it.",
-			"notFoundBack": "Back to clusters"
-		}
+			"notFoundBack": "Back to clusters",
+			"version": {
+				"notRead": "Not read yet",
+				"lastRead": "Last read <when></when>",
+				"neverRead": "Never read from the cloud",
+				"designedOnly": "Designed: {designed}",
+				"readAt": "Read from the cloud <when></when>",
+				"designedSame": "The design says {designed} too.",
+				"designedNone": "The design pins no version.",
+				"driftAhead": "Ahead of the designed {designed}: the cloud upgraded it.",
+				"driftAheadNoDesign": "Ahead of the design: the cloud upgraded it.",
+				"driftBehind": "Behind the designed {designed}.",
+				"driftBehindNoDesign": "Behind the design.",
+				"driftUnpinned": "The design pins no version, so there is nothing to compare.",
+				"driftUnknown": "Designed: {designed}. The two could not be compared.",
+				"nodePoolDiffers": "Node pool <pool></pool> runs <version></version>",
+				"nodePoolsUnread": "Node pools not read: {reason}",
+				"supportEnds": {
+					"standard": "Standard support ends {date}",
+					"extended": "Extended support ends {date}",
+					"upstream": "Upstream patches end {date}"
+				},
+				"supportFromApi": "From the cloud's API, at the read.",
+				"supportFromTable": "From the <source>published schedule</source>, as of {asOf}.",
+				"supportUnknown": "End of support unknown",
+				"daysLeft": "{days, plural, one {# day left} other {# days left}}",
+				"noticeSoon": "Support for Kubernetes {version} on this cluster ends on {date}, in {days, plural, one {# day} other {# days}}.",
+				"noticeEnded": "Support for Kubernetes {version} on this cluster ended on {date}.",
+				"noticeNext": "Upgrade it to a supported version.",
+				"unsupported": "Unsupported",
+				"supportEnded": {
+					"standard": "Standard support ended {date}",
+					"extended": "Extended support ended {date}",
+					"upstream": "Upstream patches ended {date}"
+				}
+			}
+		},
+		"kubernetesRunning": "Kubernetes {version}",
+		"kubernetesDesigned": "Designed: Kubernetes {version} · not read yet"
 	},
 	"missingCluster": {
 		"marked": "Marked {name} as destroyed",
@@ -290,7 +327,12 @@
 		"undeployed": "Undeployed changes",
 		"clusterMissing": "Cluster missing",
 		"drifted": "Drifted",
-		"stageUpdated": "{stage} · Updated <when></when>",
+		"stageUpdated": "{stage} · {runsOn} · Updated <when></when>",
+		"runsOwnCluster": "Its own cluster",
+		"runsNamespaceOn": "Namespace on {environment}'s cluster",
+		"runsNamespace": "Namespace on the project's cluster",
+		"runsVclusterOn": "Virtual cluster on {environment}'s cluster",
+		"runsVcluster": "Virtual cluster on the project's cluster",
 		"admissionRefuse": "BYO admission: Refuse",
 		"admissionReport": "BYO admission: Report",
 		"redeployToApply": " · Redeploy to apply",
@@ -399,6 +441,13 @@
 		"emptyDescription": "An empty environment with no services or variables included.",
 		"stage": "Stage",
 		"stagePlaceholder": "Select a stage",
+		"placement": "Runs on",
+		"placementNamespace": "A namespace on the project's cluster",
+		"placementDedicated": "Its own cluster",
+		"placementNamespaceDescription": "Shares the cluster the {environment} environment runs on. No new cluster is created.",
+		"placementNamespaceDescriptionShared": "Shares the cluster the project already has. No new cluster is created.",
+		"placementNamespaceUnavailable": "This project has no shared cluster yet, so a namespace has nowhere to run.",
+		"placementDedicatedDescription": "Deploying it creates a new cluster for this environment alone, billed by its cloud.",
 		"cancel": "Cancel",
 		"creating": "Creating…",
 		"submit": "Create environment"

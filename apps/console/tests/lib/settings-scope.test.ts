@@ -62,7 +62,8 @@ describe("settingsNavItemsForScope", () => {
 
 	it("shows the project-scopable sections inside a project", () => {
 		const subs = settingsNavItemsForScope("project", "license").map((i) => i.sub);
-		expect(subs).toEqual(["general", "preview", "access", "activity"]);
+		// Preview environments is hidden while no deploy renders previews (previews-offered.ts).
+		expect(subs).toEqual(["general", "access", "activity"]);
 		// Org-only surfaces never leak into project scope.
 		expect(subs).not.toContain("billing");
 		expect(subs).not.toContain("sso");

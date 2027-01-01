@@ -25,7 +25,7 @@ vi.mock("@/lib/gitops/deploy-status", () => ({
 }));
 // The drift/probe evidence read (#6736) — its own scoping is lib/clusters/observed-evidence.ts's.
 vi.mock("@/lib/clusters/observed-evidence", () => ({
-	readClusterEvidence: vi.fn(async () => ({ drift: evidenceDrift, probes: new Map() })),
+	readClusterEvidence: vi.fn(async () => ({ drift: evidenceDrift, probes: new Map(), versions: evidenceVersions })),
 }));
 
 import { GET } from "@/app/api/cli/clusters/[id]/route";
@@ -33,6 +33,7 @@ import { authorizeCli } from "@/lib/authz/guard";
 import { getServiceDb } from "@/lib/db";
 import { readGitopsDeployStatus } from "@/lib/gitops/deploy-status";
 import { cliClusterDetailResponse } from "@/lib/validations/cli-contract";
+import type { ReadbackPair } from "@/lib/clusters/version-readback";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const USER = "33333333-3333-4333-8333-333333333333";
@@ -74,6 +75,8 @@ let clusterRows: unknown[];
 let envRows: unknown[];
 /** The latest drift scan per environment the evidence read answers. */
 let evidenceDrift: Map<string, { scannedAt: string; details: { address: string; type: string; kind: "deleted" }[] }>;
+/** The version read-backs per environment the evidence read answers (#10669). */
+let evidenceVersions: Map<string, ReadbackPair>;
 /** Every `.where` the route issued, in order. */
 let wheres: unknown[];
 
@@ -119,6 +122,7 @@ describe("GET /api/cli/clusters/:id — kubeconfig (#5250)", () => {
 		deployRows = [];
 		envRows = [{ last_deployed_at: new Date("2026-07-16T00:00:00Z"), stage: "production" }];
 		evidenceDrift = new Map();
+		evidenceVersions = new Map();
 		vi.mocked(authorizeCli).mockResolvedValue({
 			actor: { credential: "session", userId: USER, orgId: ORG },
 			credential: "session",
@@ -233,6 +237,56 @@ describe("GET /api/cli/clusters/:id — kubeconfig (#5250)", () => {
 		expect(parsed.kubeconfig.command).toBeNull();
 		expect(parsed.kubeconfig.alternative).toBeNull();
 		expect(parsed.kubeconfig.note).toMatch(/deleted outside Alethia/);
+	});
+
+	it("carries the version the cloud reported, with its support end (#10669)", async () => {
+		evidenceVersions = new Map([
+			[
+				ENV_ID,
+				{
+					latest: {
+						state: "read",
+						provider: "azure",
+						readAt: "2027-01-01T08:00:00Z",
+						method: "aks-arm",
+						controlPlane: { version: "1.30.9" },
+						nodePools: [{ name: "user", version: "1.29.11" }],
+						nodePoolsRead: 2,
+						drift: { status: "ahead", level: "patch" },
+						support: {
+							plan: "standard",
+							end: "2027-02-28",
+							source: "dated_table",
+							sourceUrl: "https://learn.microsoft.com/en-us/azure/aks/supported-kubernetes-versions",
+							asOf: "2026-12-31",
+						},
+					},
+					lastRead: null,
+				},
+			],
+		]);
+		const { status, body } = await drive();
+		expect(status).toBe(200);
+		const parsed = cliClusterDetailResponse.parse(body);
+		expect(parsed.cluster.version).toMatchObject({
+			version_state: "read",
+			version_running: "1.30.9",
+			version_designed: "1.30",
+			version_drift: "ahead",
+			version_drift_level: "patch",
+			node_pools_differing: [{ name: "user", version: "1.29.11" }],
+			support_end: "2027-02-28",
+			support_source: "dated_table",
+			support_as_of: "2026-12-31",
+		});
+	});
+
+	it("says not_read, never the designed version as running, when nothing read it", async () => {
+		const { body } = await drive();
+		const parsed = cliClusterDetailResponse.parse(body);
+		expect(parsed.cluster.version?.version_state).toBe("not_read");
+		expect(parsed.cluster.version?.version_running).toBeNull();
+		expect(parsed.cluster.version?.version_designed).toBe("1.30");
 	});
 
 	it("404s for a cluster outside the org before reading any deploy", async () => {

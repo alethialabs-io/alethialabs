@@ -184,7 +184,7 @@ func TestKeyless_IamAuthFalse_KeepsPasswordPath(t *testing.T) {
 	apps, _, _ := FromServices([]types.ProjectServiceConfig{keylessService()}, Options{
 		Provider:  "gcp",
 		Databases: []types.ProjectDatabaseConfig{{Name: "orders-db", IamAuth: boolPtr(false)}},
-		Outputs:   map[string]string{"cloud_sql_ip": "10.0.0.5"},
+		Outputs:   map[string]string{"cloud_sql_ip": "10.0.0.5", "cloud_sql_credentials_secret": "orders-db-credentials"},
 	})
 	a := apps[0]
 	if len(a.Sidecars) != 0 || len(a.SecretEnv) != 2 {

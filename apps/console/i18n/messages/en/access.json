@@ -17,13 +17,19 @@
 		"toolbar": "Let your members sign in through your identity provider, and decide whether they must.",
 		"identityProviders": "Identity providers",
 		"enforcement": "Enforcement",
-		"groupMapping": "Group mapping"
+		"groupMapping": "Group mapping",
+		"upsellTitle": "Single sign-on comes with Enterprise",
+		"upsellBlurb": "Members sign in through Okta, Entra ID or any SAML or OIDC provider, and you can require it. Session limits come with it.",
+		"notice": {
+			"readOnly": "You can see these settings but not change them.",
+			"ownerOnly": "{scope, select, both {Sign-in requirements and enforcement are owner-only.} requirements {Sign-in requirements are owner-only.} other {Enforcement is owner-only.}}",
+			"ownersCan": "{names}{more, plural, =0 {} one { and # other owner} other { and # other owners}} {total, plural, other {can change}} {scope, select, both {them.} requirements {them.} other {it.}}",
+			"ownersTail": "{scope, select, both {Sign-in requirements and enforcement are owner-only:} requirements {Sign-in requirements are owner-only:} other {Enforcement is owner-only:}} {names}{more, plural, =0 {} one { and # other owner} other { and # other owners}}.",
+			"manageNamed": "{scope, select, scim {SCIM needs} other {Identity providers, group mapping and SCIM need}} the Manage members permission, which {names}{more, plural, =0 {} one { and # other person} other { and # other people}} {total, plural, one {has.} other {have.}}",
+			"manageUnnamed": "{scope, select, scim {SCIM needs} other {Identity providers, group mapping and SCIM need}} the Manage members permission. Ask an owner or admin."
+		}
 	},
 	"sso": {
-		"noAccess": {
-			"title": "No access to SSO settings",
-			"description": "You don't have permission to view single sign-on for this organization. Ask an owner or admin for access."
-		},
 		"readFailed": {
 			"title": "Couldn't load SSO settings",
 			"description": "Couldn't read this organization's single sign-on settings. Check your connection and try again."
@@ -37,37 +43,15 @@
 			"acsUrl": "ACS URL",
 			"spEntityId": "SP entity ID",
 			"spMetadataUrl": "SP metadata URL",
-			"redirectUri": "Redirect URI"
-		},
-		"filters": {
-			"type": {
-				"oidc": "OIDC",
-				"saml": "SAML",
-				"unknown": "Misconfigured"
-			},
-			"status": {
-				"verified": "Verified",
-				"pending": "Pending"
-			}
+			"redirectUri": "Redirect URI",
+			"spEntityIdIsMetadataHint": "Okta: Audience URI (SP Entity ID) · Entra: Identifier (Entity ID). It is also our metadata URL, for an IdP that reads metadata instead."
 		},
 		"manager": {
-			"removed": "Provider removed",
-			"searchPlaceholder": "Search providers…",
-			"protocol": "Protocol",
-			"filterProtocol": "Filter protocol…",
-			"noProtocols": "No protocols.",
-			"status": "Status",
-			"filterStatus": "Filter status…",
-			"noStatuses": "No statuses.",
 			"connect": "Connect provider",
 			"loadFailedTitle": "Couldn't load identity providers",
 			"loadFailedDescription": "Couldn't read this organization's SSO providers.",
-			"filterEmpty": "No identity providers match these filters.",
-			"clearFilters": "Clear filters",
 			"emptyTitle": "No identity provider connected",
 			"emptyDescription": "Connect your IdP (Okta, Entra ID, OneLogin…) so your team signs in with SSO.",
-			"verified": "Verified",
-			"pending": "Pending",
 			"removeTitle": "Remove identity provider “{name}”?",
 			"removeDescription": "Members who sign in through it will no longer be able to. Their accounts and memberships are kept. This can't be undone.",
 			"removeConfirm": "Remove provider",
@@ -75,30 +59,23 @@
 			"cantRemoveYet": "Can't remove it yet",
 			"lastVerified": "This organization requires single sign-on, and this is its last verified identity provider. Turn off enforced single sign-on before removing it.",
 			"goToEnforcement": "Go to Enforcement",
-			"domainVerifiedToast": "Domain verified. SSO sign-in is now on",
 			"connected": "Connected",
 			"pendingDomain": "Pending domain",
 			"misconfigured": "misconfigured",
-			"testing": "Testing…",
 			"testConnection": "Test connection",
 			"editProvider": "Edit provider",
 			"removeProvider": "Remove provider",
-			"verifyTitle": "Verify {domain}",
-			"verifyDescription": "Sign-in through this provider stays disabled until you prove you control the domain. Publish this DNS TXT record, then verify. Showing it again returns the same record while it is valid.",
-			"record": "Record",
-			"value": "Value",
-			"loading": "Loading…",
-			"showDns": "Show DNS record",
-			"verifying": "Verifying…",
 			"verifyDomain": "Verify domain",
-			"ourDetails": "Alethia's details for your IdP",
-			"startUrl": "Start URL",
-			"yourDetails": "Your IdP's details, as stored",
-			"idpEntityId": "IdP entity ID",
-			"idpSsoUrl": "IdP single sign-on URL",
-			"idpCert": "IdP signing certificate",
-			"certExpired": "{subject} · expired {date}",
-			"certExpires": "{subject} · expires {date}"
+			"columns": {
+				"provider": "Provider",
+				"protocol": "Protocol",
+				"domain": "Email domain",
+				"status": "Status",
+				"actions": "Actions"
+			},
+			"rowMenuLabel": "Actions for {name}",
+			"verifyDomainFor": "Verify domain for {name}",
+			"emptyCli": "Register a provider from a terminal"
 		},
 		"sheet": {
 			"hintMetadataUrl": "Okta: Metadata URL · Entra: App Federation Metadata Url. Read once now; we store what it says, not the URL.",
@@ -132,7 +109,6 @@
 			"valuesToCopy": "{count, plural, one {# value to copy} other {# values to copy}}",
 			"legacyTitle": "This provider's SP entity ID is the same as your IdP's entity ID.",
 			"legacyBody": "It was registered before the form told the two apart. Your IdP has to send assertions for this exact value, so it is kept as it is. To move to the standard value, change it here and the Audience URI in your IdP at the same time.",
-			"onlyOwnerAdmin": "Only an active organization owner or admin can manage identity providers.",
 			"linkedLockout": "{count, plural, one {# person signs} other {# people sign}} in through {provider}. Changing the SP entity ID would lock them out.",
 			"useStandard": "Use the standard SP entity ID",
 			"badgeNew": "new",
@@ -192,7 +168,70 @@
 			"idpCert": "IdP signing certificate (X.509)",
 			"manyCerts": "Your IdP lists {count} signing certificates. The one valid longest is selected.",
 			"certUnchanged": "•••••• (unchanged — paste a new certificate to rotate)",
-			"storedCert": "Stored: {subject} · {line}. The stored certificate is kept unless you replace it. Rotating in your IdP? Read its metadata again, or paste the new certificate here."
+			"storedCert": "Stored: {subject} · {line}. The stored certificate is kept unless you replace it. Rotating in your IdP? Read its metadata again, or paste the new certificate here.",
+			"readTitle": "Identity provider",
+			"startUrl": "Start URL",
+			"startUrlHint": "Okta: Initiate login URI · Entra: Sign on URL. Sends your members to this provider's sign-in.",
+			"secretStored": "Stored. It is never shown again."
+		},
+		"verify": {
+			"title": "Verify {domain}",
+			"description": "Sign-in through {provider} stays off until you prove you control the domain. Publish this DNS TXT record, then verify.",
+			"record": "Record",
+			"value": "Value",
+			"copyRecord": "Copy the record name",
+			"copyValue": "Copy the record value",
+			"sameRecord": "Opening this again shows the same record while it is valid.",
+			"loadingRecord": "Reading the DNS record",
+			"cancel": "Cancel",
+			"verify": "Verify domain",
+			"verifying": "Verifying…"
+		},
+		"test": {
+			"title": "Test connection to {provider}",
+			"intro": {
+				"saml": "Alethia checks the stored details. It does not contact the provider.",
+				"oidc": "Alethia fetches the provider's discovery document from the stored issuer and compares it with the stored details."
+			},
+			"running": "Checking…",
+			"verdict": {
+				"samlWellFormed": "The stored details are well-formed.",
+				"samlProblem": "A stored detail has a problem.",
+				"oidcReached": "Alethia reached the provider's discovery document, and it matches the stored details.",
+				"oidcReachedProblem": "Alethia reached the provider, but its discovery document does not match the stored details.",
+				"oidcNotReached": "Alethia could not reach the provider's discovery document.",
+				"incomplete": "The provider's stored details are incomplete. Register it again."
+			},
+			"badge": {
+				"wellFormed": "Well-formed",
+				"problem": "Problem found",
+				"reached": "Reached",
+				"notReached": "Not reached"
+			},
+			"proof": {
+				"saml": "Alethia did not contact the provider. Sign in once at the Start URL to prove the connection.",
+				"oidc": "Sign-in itself was not tested. Sign in once at the Start URL to prove it."
+			},
+			"checks": {
+				"cert": "Signing certificate",
+				"entrypoint": "IdP sign-on URL",
+				"discovery": "Discovery document",
+				"authorization_endpoint": "Authorization endpoint",
+				"token_endpoint": "Token endpoint",
+				"jwks_uri": "JWKS URI",
+				"issuer": "Issuer matches",
+				"config": "Provider details"
+			},
+			"detail": {
+				"certValidUntil": "valid until {date}",
+				"certExpired": "expired on {date}",
+				"certUnreadable": "could not be read as a certificate",
+				"notHttps": "not an https:// URL",
+				"missingFromDocument": "missing from the discovery document"
+			},
+			"checkOk": "Fine:",
+			"checkFailed": "Problem:",
+			"close": "Close"
 		}
 	},
 	"ssoPolicy": {
@@ -201,8 +240,6 @@
 			"loadFailedDescription": "Couldn't read whether {org} enforces single sign-on.",
 			"enforcedToast": "Single sign-on enforced. Members must now sign in through {provider}.",
 			"relaxedToast": "Single sign-on no longer enforced. Members can again enter {org} however they signed in.",
-			"reasonUpsell": "Enforced single sign-on requires an Enterprise plan. Without it this setting is read-only.",
-			"reasonOwnersOnly": "Only an owner of this organization can change enforced single sign-on.",
 			"reasonNeedsVerified": "Connect an identity provider and verify its domain before enforcing single sign-on.",
 			"talkToSales": "Talk to sales",
 			"turnOff": "Turn off…",
@@ -210,10 +247,7 @@
 			"require": "Require single sign-on",
 			"enforced": "Enforced",
 			"notEnforced": "Not enforced",
-			"verifiedProviders": "Verified providers",
 			"none": "None",
-			"verifiedDomains": "Verified domains",
-			"inviteOnlyDomains": "Only addresses in these domains can be invited while single sign-on is enforced.",
 			"wouldLockOut": "Would lock out",
 			"ownerEntry": "Owners' email-code entry",
 			"ownerEntryOwner": "Always kept. If the identity provider breaks, an owner can still enter with a code sent by email. Each entry is recorded in <link>Activity</link> and emailed to every owner.",
@@ -227,17 +261,18 @@
 			"confirmOffLabel": "Stop requiring it",
 			"turningOff": "Turning off…",
 			"summaryUpsell": "Make every member sign in through your identity provider. Part of the Enterprise plan.",
-			"summaryMemberEnforced": "You sign in to {org} through {provider}. Owners decide this setting.",
-			"summaryMemberFree": "Members can enter {org} however they signed in. Owners decide this setting.",
+			"summaryMemberEnforced": "You sign in to {org} through {provider}.",
+			"summaryMemberFree": "Members can enter {org} however they signed in.",
 			"summaryNeedsProvider": "Needs a connected identity provider with a verified domain.",
 			"summaryVerifyFirst": "Verify <code>{domain}</code> on <code>{provider}</code> first. <verify>Verify the domain</verify>",
-			"summaryLead": "Members must sign in through a verified identity provider to enter {org}.",
+			"summaryLead": "Members must sign in through a connected identity provider to enter {org}.",
 			"summaryOwner": "Members who signed in another way are asked to sign in again through it on their next request, and their CLI logins stop working here until they do.",
 			"lockoutLead": "{members} {count, plural, one {has not signed in} other {have not signed in}} through {provider} yet",
 			"lockoutOwner": "{lead}. You'll see who before you confirm.",
 			"lockoutNamed": "{lead}: {names}.",
 			"lockoutPlain": "{lead}.",
-			"members": "Members"
+			"members": "Members",
+			"inviteOnlyIn": "Only addresses in {domains} can be invited while it is on."
 		},
 		"lockout": {
 			"noneTitle": "No current member would be locked out.",
@@ -278,7 +313,6 @@
 			"loadFailedDescription": "Couldn't read what {org} requires to sign in.",
 			"on": "On",
 			"off": "Off",
-			"ownersOnly": "Only an owner of this organization can change its sign-in policy.",
 			"sessionLifetime": "Session lifetime",
 			"idleTimeout": "Idle timeout",
 			"customInvalid": "{what} is a whole number of minutes from {min} to {max}.",
@@ -313,10 +347,8 @@
 				}
 			},
 			"upgrade": "Upgrade",
-			"now": "{hint} Now: {value}.",
 			"notInPlanLifetime": "Not in your plan. You can set it back to the instance default. Now: {value}.",
 			"notInPlanIdle": "Not in your plan. You can remove it. Now: {value}.",
-			"limitsEnterprise": "Session limits are part of Enterprise. <sales>Talk to sales</sales>",
 			"setBack": "Set back to the defaults",
 			"discard": "Discard",
 			"saving": "Saving…",
@@ -447,7 +479,7 @@
 			"contactSales": "Contact sales",
 			"applied": "Group mappings applied. {summary}",
 			"title": "Group mapping",
-			"leadReadOnly": "Your identity provider's groups decide who is on a team and who is an admin. Only owners and admins change this.",
+			"leadReadOnly": "Your identity provider's groups decide who is on a team and who is an admin.",
 			"applying": "Applying…",
 			"applyNow": "Apply now",
 			"lapsed": "Group mapping is paused: {org}'s Enterprise licence has lapsed. Your mappings are kept, but nothing is applied: nobody is put on or taken off a team, and no role changes. Linked teams stay locked to their groups as they are now; remove a link to edit its team by hand. <renew>Renew Enterprise</renew>",

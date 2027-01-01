@@ -83,12 +83,15 @@ locals {
   ])
 
   # Secrets the external-secrets role may read: this project's custom secrets (the awssm-passgen
-  # prefix in custom_secrets.tf followed by a wildcard) and the database's two credential secrets.
-  # Scoped to the project, never the whole account.
+  # prefix in custom_secrets.tf followed by a wildcard), the database's two credential secrets, and
+  # the Redis password user's secret (a service bound to the cache reads it, #10683 — its KMS key was
+  # already in secrets_kms_key_arns, but the secret itself was not readable). Each is an exact ARN
+  # or the project prefix. Scoped to the project, never the whole account.
   eso_secret_arns = compact([
     "arn:aws:secretsmanager:${var.region}:${var.aws_account_id}:secret:${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}-*",
     try(module.rds_maindb[0].rds_master_credentials_secret_arn, null) != null ? module.rds_maindb[0].rds_master_credentials_secret_arn : null,
     try(module.rds_maindb[0].rds_extra_credentials_secret_arn, null) != null ? module.rds_maindb[0].rds_extra_credentials_secret_arn : null,
+    try(module.elasticache[0].redis_secret_arn, null) != null ? module.elasticache[0].redis_secret_arn : null,
   ])
 
   # Karpenter's interruption queue. It uses the full region name, not the short code, and irsa.tf

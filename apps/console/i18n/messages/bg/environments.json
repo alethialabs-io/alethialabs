@@ -148,8 +148,45 @@
 			"classificationLabel": "Класифицирайте {environment} в {project}",
 			"notFoundTitle": "Тук няма нищо.",
 			"notFoundDescription": "Този клъстер не съществува или нямате достъп до него.",
-			"notFoundBack": "Обратно към клъстерите"
-		}
+			"notFoundBack": "Обратно към клъстерите",
+			"version": {
+				"notRead": "Още не е прочетена",
+				"lastRead": "Последно прочетена <when></when>",
+				"neverRead": "Никога не е прочетена от облака",
+				"designedOnly": "По дизайн: {designed}",
+				"readAt": "Прочетена от облака <when></when>",
+				"designedSame": "Дизайнът също посочва {designed}.",
+				"designedNone": "Дизайнът не фиксира версия.",
+				"driftAhead": "По-нова от проектираната {designed}: облакът я е обновил.",
+				"driftAheadNoDesign": "По-нова от дизайна: облакът я е обновил.",
+				"driftBehind": "По-стара от проектираната {designed}.",
+				"driftBehindNoDesign": "По-стара от дизайна.",
+				"driftUnpinned": "Дизайнът не фиксира версия, затова няма с какво да се сравни.",
+				"driftUnknown": "По дизайн: {designed}. Двете не могат да бъдат сравнени.",
+				"nodePoolDiffers": "Групата възли <pool></pool> работи с <version></version>",
+				"nodePoolsUnread": "Групите възли не са прочетени: {reason}",
+				"supportEnds": {
+					"standard": "Стандартната поддръжка приключва на {date}",
+					"extended": "Разширената поддръжка приключва на {date}",
+					"upstream": "Корекциите от проекта приключват на {date}"
+				},
+				"supportFromApi": "От API на облака, при прочитането.",
+				"supportFromTable": "От <source>публикувания график</source>, към {asOf}.",
+				"supportUnknown": "Краят на поддръжката е неизвестен",
+				"daysLeft": "{days, plural, one {остава # ден} other {остават # дни}}",
+				"noticeSoon": "Поддръжката на Kubernetes {version} за този клъстер приключва на {date}, след {days, plural, one {# ден} other {# дни}}.",
+				"noticeEnded": "Поддръжката на Kubernetes {version} за този клъстер е приключила на {date}.",
+				"noticeNext": "Обновете го до поддържана версия.",
+				"unsupported": "Без поддръжка",
+				"supportEnded": {
+					"standard": "Стандартната поддръжка приключи на {date}",
+					"extended": "Разширената поддръжка приключи на {date}",
+					"upstream": "Корекциите от проекта приключиха на {date}"
+				}
+			}
+		},
+		"kubernetesRunning": "Kubernetes {version}",
+		"kubernetesDesigned": "По дизайн: Kubernetes {version} · още не е прочетена"
 	},
 	"missingCluster": {
 		"marked": "{name} е маркирана като унищожена",
@@ -290,7 +327,12 @@
 		"undeployed": "Недеплойнати промени",
 		"clusterMissing": "Липсва cluster",
 		"drifted": "Има drift",
-		"stageUpdated": "{stage} · Обновена <when></when>",
+		"stageUpdated": "{stage} · {runsOn} · Обновена <when></when>",
+		"runsOwnCluster": "Собствен клъстер",
+		"runsNamespaceOn": "Пространство от имена в клъстера на {environment}",
+		"runsNamespace": "Пространство от имена в клъстера на проекта",
+		"runsVclusterOn": "Виртуален клъстер в клъстера на {environment}",
+		"runsVcluster": "Виртуален клъстер в клъстера на проекта",
 		"admissionRefuse": "BYO admission: Отказване",
 		"admissionReport": "BYO admission: Докладване",
 		"redeployToApply": " · Деплойнете наново, за да влезе в сила",
@@ -399,6 +441,13 @@
 		"emptyDescription": "Празна среда без услуги и променливи.",
 		"stage": "Етап",
 		"stagePlaceholder": "Изберете етап",
+		"placement": "Работи на",
+		"placementNamespace": "Пространство от имена в клъстера на проекта",
+		"placementDedicated": "Собствен клъстер",
+		"placementNamespaceDescription": "Споделя клъстера, на който работи средата {environment}. Не се създава нов клъстер.",
+		"placementNamespaceDescriptionShared": "Споделя клъстера, който проектът вече има. Не се създава нов клъстер.",
+		"placementNamespaceUnavailable": "Проектът още няма споделен клъстер, така че пространството от имена няма къде да работи.",
+		"placementDedicatedDescription": "Внедряването ѝ създава нов клъстер само за тази среда, таксуван от облака му.",
 		"cancel": "Отказ",
 		"creating": "Създаваме…",
 		"submit": "Създайте средата"

@@ -52,7 +52,7 @@ import { AppSidebar } from "@/components/shell/app-sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 import { orpc } from "@/lib/rpc/client";
-import { useNotificationsStore } from "@/lib/stores/use-notifications-store";
+import { markOpenedThisVisit, resetOpenedThisVisit } from "@/hooks/use-notifications-mark";
 
 const NOW = new Date("2026-10-20T12:00:00.000Z");
 
@@ -105,6 +105,8 @@ function seeded(): QueryClient {
 			is_mine: true,
 		},
 	]);
+	// First visit: no read mark, so the seeded failure is unread on the server render.
+	c.setQueryData(orpc.notifications.mark.queryKey(), { seenAt: null });
 	c.setQueryData(orpc.workspace.setupGuide.queryKey(), {
 		hasCloud: false,
 		cloud: "none",
@@ -150,20 +152,18 @@ afterEach(() => {
 });
 
 describe("the seeded shell hydrates (#6114)", () => {
-	it("reports no mismatch when this browser holds read marks the server cannot see", async () => {
-		// The server has no localStorage, so no read marks…
-		useNotificationsStore.setState({ readJobIds: [], supportAcks: [] });
+	it("reports no mismatch when this tab holds read marks the server cannot see", async () => {
+		// The server has no record of what this tab opened…
+		resetOpenedThisVisit();
 		const serverHtml = renderToString(<Chrome />);
 		// The fixture does its job only if the server render carries the seeded chrome: the org and
 		// the setup ring (which a client fetch used to fill after hydration).
 		expect(serverHtml).toContain("Acme");
 		expect(serverHtml).toContain("steps done");
-		// …and the browser marked both notifications read in an earlier session (the persisted store
-		// loads them from localStorage before anything renders).
-		useNotificationsStore.setState({
-			readJobIds: ["job-1"],
-			supportAcks: [{ caseId: "case-1", lastMessageAt: "2099-01-01T00:00:00.000Z" }],
-		});
+		// …and this tab opened both notifications before the chrome hydrated (the in-memory overlay of
+		// hooks/use-notifications-mark.ts, which the server snapshot never carries).
+		markOpenedThisVisit("job:job-1");
+		markOpenedThisVisit("case:case-1:2099-01-01T00:00:00.000Z");
 		container = document.createElement("div");
 		container.innerHTML = serverHtml;
 		document.body.appendChild(container);

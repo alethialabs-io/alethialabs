@@ -15,18 +15,25 @@ export async function generateMetadata() {
 }
 
 /**
- * `/{org}/~/settings/general` (#6128, ADR 0005 D1.5). Prefetches EXACTLY the key the form reads —
- * `settings.org` — in-process through the read router and hands the dehydrated cache to the client,
- * so the first paint is the filled form. Before this the page had no server fetch at all: the form
- * read `getOrgSettings` in a `useEffect` after hydration, behind a skeleton that never ended when
- * the answer was `null` (F050). `loading.tsx` covers the prefetch window.
+ * `/{org}/~/settings/general` (#6128, ADR 0005 D1.5). Prefetches EXACTLY the keys the page reads —
+ * `settings.org`, the exception limit (whose answer decides whether that section is a form or a
+ * value, and the sentence at the top), and the member list (whether Leave is open to an owner) — in
+ * process through the read router, and hands the dehydrated cache to the client, so the first paint
+ * is the loaded page and the server render and the first client render agree (settings General
+ * freeze, 2026-12-31). The caller's role comes from the workspace context the org layout hydrates.
+ * `loading.tsx` covers the prefetch window.
  *
  * A refused or failed prefetch is not dehydrated; the client asks once and renders the refusal or
  * the error (never the skeleton) — `OrgGeneral`'s four renders.
  */
 export default async function GeneralPage() {
 	const queryClient = getQueryClient();
-	await queryClient.prefetchQuery(serverOrpc().settings.org.queryOptions());
+	const rpc = serverOrpc();
+	await Promise.all([
+		queryClient.prefetchQuery(rpc.settings.org.queryOptions()),
+		queryClient.prefetchQuery(rpc.evidence.exceptionPolicy.queryOptions()),
+		queryClient.prefetchQuery(rpc.members.list.queryOptions({ input: undefined })),
+	]);
 	return (
 		<HydrationBoundary state={dehydrate(queryClient)}>
 			<OrgGeneral />

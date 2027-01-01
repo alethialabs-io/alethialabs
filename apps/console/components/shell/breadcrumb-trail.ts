@@ -31,7 +31,10 @@
 //
 // Deliberately free of React and of every `@/` import: `jobLabel` is injected rather than reaching
 // for `JOB_TYPES` and `useRecentJobsQuery`, so the module a guard imports is the module the console
-// renders, with nothing mocked in between.
+// renders, with nothing mocked in between. The one import is another pure, import-free module: the
+// switch that says whether Preview environments is offered.
+
+import { isUnofferedPreviewPath } from "../settings/preview/previews-offered";
 
 /** One entry in the header trail. `href` absent means it is not a link. */
 export interface Crumb {
@@ -250,7 +253,10 @@ export function buildCrumbs(
 		// already shown in the Project switcher). Deeper `/{org}/{project}/{sub}...` pages
 		// show only the sub-page labels — the project name is not repeated here. (Env now
 		// lives in `?environment_id=`, not a path segment, so there's no env crumb.)
-		const [, projectSlug, ...rest] = segs;
+		const [, projectSlug, ...all] = segs;
+		// A page the console does not offer names no crumb: "Settings › Preview" over a not-found
+		// named a page that is not there. The trail stops at the last page that is.
+		const rest = isUnofferedPreviewPath(pathname) ? all.slice(0, all.indexOf("preview")) : all;
 		if (rest.length === 0) return [{ label: "Overview" }];
 		const base = `/${orgSeg}/${projectSlug}/`;
 		const out: Crumb[] = [];

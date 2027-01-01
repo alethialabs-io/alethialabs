@@ -38,6 +38,16 @@ import { RelativeStamp } from "./env-ui";
 import { type EnvironmentsT, envStageLabel, envStatusLabel } from "./environments-facets";
 import { envLifecycleBadge } from "./environment-status";
 
+/** Where an environment runs, in a few words: its own cluster, or a namespace on whose cluster. */
+function runsOnLabel(t: EnvironmentsT, env: Pick<EnvRow, "placement_mode" | "placement_host">): string {
+	if (env.placement_mode === "dedicated") return t("columns.runsOwnCluster");
+	const host = env.placement_host;
+	if (env.placement_mode === "vcluster") {
+		return host ? t("columns.runsVclusterOn", { environment: host }) : t("columns.runsVcluster");
+	}
+	return host ? t("columns.runsNamespaceOn", { environment: host }) : t("columns.runsNamespace");
+}
+
 /** One table row: the environment and everything the page read about it. */
 export interface EnvironmentRow {
 	id: string;
@@ -232,6 +242,7 @@ function EnvironmentNameCell({ row, ...options }: { row: EnvironmentRow } & Envi
 			<span className="text-ui-xs text-text-tertiary">
 				{t.rich("columns.stageUpdated", {
 					stage: envStageLabel(t, env.stage),
+					runsOn: runsOnLabel(t, env),
 					when: () => <RelativeStamp at={env.updated_at} />,
 				})}
 			</span>

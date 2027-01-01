@@ -520,19 +520,18 @@ test.describe("RBAC — Single Sign-On", () => {
 	test("Hobby: SSO surface shows the Enterprise upsell", async ({ owner }) => {
 		await owner.page.goto(ssoUrl(owner.orgSlug));
 		await expect(owner.page).not.toHaveURL(/\/login/);
-		// `exact`: the upsell's own title. Where Sign-in requirements is drawn above it (#8656), the
-		// upsell sits under a "Single sign-on" section heading, which a substring match also resolves.
-		await expect(owner.page.getByRole("heading", { name: "Single Sign-On", exact: true })).toBeVisible({
+		// The page's one upsell, in its own words (org settings design 2026-12-31, Δ4), under the
+		// "Single sign-on" section heading that Sign-in requirements sits above (#8656).
+		await expect(owner.page.getByRole("heading", { name: "Single sign-on comes with Enterprise", exact: true })).toBeVisible({
 			timeout: 30_000,
 		});
-		await expect(owner.page.getByText("Available on the Enterprise plan.")).toBeVisible();
 		// Provider registration only exists once entitled — Hobby cannot register an IdP.
 		await expect(owner.page.getByRole("button", { name: /register provider/i })).toHaveCount(0);
 	});
 
 	test("Pro: SSO stays Enterprise-gated (no provider registration)", async ({ team }) => {
 		await team.page.goto(ssoUrl(team.orgSlug));
-		await expect(team.page.getByRole("heading", { name: "Single Sign-On", exact: true })).toBeVisible({
+		await expect(team.page.getByRole("heading", { name: "Single sign-on comes with Enterprise", exact: true })).toBeVisible({
 			timeout: 30_000,
 		});
 	});
@@ -581,7 +580,8 @@ test.describe("RBAC — General settings", () => {
 		});
 		await owner.page.getByRole("button", { name: /^Delete organization$/ }).click();
 		const dialog = owner.page.getByRole("alertdialog");
-		await expect(dialog.getByText("Delete this organization?")).toBeVisible();
+		// Titled with the organization's name (settings General freeze, Δ10).
+		await expect(dialog.getByText(/^Delete .+\?$/).first()).toBeVisible();
 		// Abort — never confirm; deleting the persona org would break every sibling spec.
 		await dialog.getByRole("button", { name: /cancel/i }).click();
 		await expect(dialog).toBeHidden();
@@ -590,15 +590,18 @@ test.describe("RBAC — General settings", () => {
 
 	// #4996 (R8): Transfer was a live button whose only effect was a "coming soon" toast. It is now
 	// disabled, and DisabledReason gives the reason to pointer, keyboard and screen reader alike.
-	test("Transfer ownership is a stub → disabled, and says ownership transfer is coming soon", async ({
+	test("Transfer ownership is a stub → disabled, and its row says in visible text that it is not available yet", async ({
 		owner,
 	}) => {
 		await owner.page.goto(generalUrl(owner.orgSlug));
 		await expect(owner.page.getByRole("heading", { name: "Danger zone" })).toBeVisible({
 			timeout: 30_000,
 		});
+		const why = "Making another member the owner is not available yet.";
 		const transfer = owner.page.getByRole("button", { name: /^Transfer$/ });
 		await expect(transfer).toBeDisabled();
-		await expect(transfer).toHaveAccessibleDescription(/ownership transfer is coming soon/i);
+		// The reason is the row's own sentence (page look 2026-12-31), which the button points at.
+		await expect(transfer).toHaveAccessibleDescription(why);
+		await expect(owner.page.getByRole("group", { name: "Transfer ownership" }).getByText(why)).toBeVisible();
 	});
 });

@@ -42,6 +42,14 @@ var metaAgent = []cmdmeta.Meta{
 			{Cmd: "alethia agent connections revoke 6b21d8f4-0c5e-4a93-9f27-3d81b6e5c704 --yes", Note: "Disconnect one by its id, from a script"},
 		},
 	},
+	// Read-only on purpose: the policy is changed by a person in the console, never from the CLI.
+	{
+		Path: "alethia agent policy", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia agent policy", Note: "What agents may do in this organization, and who can change it"},
+			{Cmd: "alethia agent policy -o json", Note: "The same, for a pipeline to check"},
+		},
+	},
 	{
 		Path: "alethia agent setup", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{

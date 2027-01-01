@@ -121,7 +121,7 @@ describe("console *-foreground colour utilities", () => {
 		const textColours = classes
 			.split(/\s+/)
 			.filter((c) => /^text-/.test(c) && known.has(c.slice("text-".length)));
-		expect(textColours).toEqual(["text-foreground"]);
+		expect(textColours).toEqual(["text-destructive"]);
 	});
 
 	it("names a token for every *-foreground utility under apps/console", () => {

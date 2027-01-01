@@ -46,7 +46,11 @@ const h = vi.hoisted(() => ({
 	drift: new Map<string, { scannedAt: string; details: { address: string; type: string; kind: "modified" | "deleted" | "other" }[] }>(),
 	/** The environment ids and org the evidence was asked for. */
 	evidenceAsked: [] as { orgId: string; ids: readonly string[] }[],
+	/** The version read-backs per environment id (#10669). */
+	versions: new Map<string, ReadbackPair>(),
 }));
+
+import type { ReadbackPair } from "@/lib/clusters/version-readback";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/authz", () => ({
@@ -88,7 +92,7 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/clusters/observed-evidence", () => ({
 	readClusterEvidence: async (orgId: string, ids: readonly string[]) => {
 		h.evidenceAsked.push({ orgId, ids });
-		return { drift: h.drift, probes: new Map() };
+		return { drift: h.drift, probes: new Map(), versions: h.versions };
 	},
 }));
 vi.mock("@/lib/queries/classification", () => ({
@@ -207,6 +211,7 @@ beforeEach(() => {
 	h.wheres = [];
 	h.drift = new Map();
 	h.evidenceAsked = [];
+	h.versions = new Map();
 });
 
 describe("readClusters", () => {
@@ -394,6 +399,36 @@ describe("readClusterList", () => {
 		expect(c.status_since).toBe("2026-11-01T00:00:00.000Z");
 		// Scoped to the address's org and the environments this list holds.
 		expect(h.evidenceAsked).toEqual([{ orgId: "o1", ids: ["e1"] }]);
+	});
+
+	it("carries the version the cloud reported, and not_read — never the designed version as running — without one (#10669)", async () => {
+		h.results = [[baseRow({})], [], [], [GCP_DEPLOY]];
+		const [unread] = await readClusterList(ACTOR);
+		expect(unread.project_cluster.version).toMatchObject({ state: "not_read", designed: "1.30", lastReadAt: null });
+		expect(unread.project_cluster.version).not.toHaveProperty("running");
+
+		h.results = [[baseRow({})], [], [], [GCP_DEPLOY]];
+		h.selects = 0;
+		h.versions.set("e1", {
+			latest: {
+				state: "read",
+				provider: "gcp",
+				readAt: "2027-01-01T08:00:00Z",
+				method: "gke-api",
+				controlPlane: { version: "1.31.4-gke.100" },
+				nodePools: [],
+				nodePoolsRead: 2,
+				drift: { status: "ahead", level: "minor" },
+			},
+			lastRead: null,
+		});
+		const [read] = await readClusterList(ACTOR);
+		expect(read.project_cluster.version).toMatchObject({
+			state: "read",
+			running: "1.31.4-gke.100",
+			designed: "1.30",
+			drift: { status: "ahead", level: "minor" },
+		});
 	});
 
 	it("states what the cluster is: node pool, nodes, disk, estimate, account, last deploy, latest drift scan", async () => {

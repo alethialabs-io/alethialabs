@@ -2,34 +2,39 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Settings · Classification in its loading form (#6320, RUBRIC B2), box for box against what the
-// manager renders: the toolbar, then ONE of the manager's two bodies — the blank slate (a taxonomy
-// with no dimensions: the heading, the explainer and the starter-template cards) or the master/detail
-// (the dimension rail and the selected dimension's detail pane).
+// Settings · Classification in its loading form (#6320, RUBRIC B2; org settings design 2026-12-31,
+// rule S8), box for box against what the manager renders: the toolbar, then ONE of the manager's two
+// bodies — the blank slate (no dimensions: the heading, the explainer and the starter-template cards)
+// or the master/detail (the dimension rail and the selected dimension's detail pane). The words that do
+// not depend on the data — "Several values per resource", "Values", "In use", "Read the guide" — are
+// drawn as text; bars stand only where values go, so nothing moves when the data lands.
 //
 // WHICH BODY. A route skeleton is drawn before the taxonomy is read, and the two bodies share no
-// geometry: the blank slate spans the content width, the detail pane starts 312px to its right. So
-// the skeleton reads what the browser ALREADY holds — the unsearched rail's first page, when this
-// page was visited this session, else the unsearched taxonomy every classification picker shares
-// (`dimensionsInput()`), so a viewer who has met a picker this session has it — and draws that body
-// with its real counts. With nothing cached it draws the blank slate:
-// the state every org starts in, and the one this page is visited to leave. The skeleton used to
-// draw the master/detail unconditionally, a 291px detail pane over a 532px blank slate (score 0.107
-// against a 0.02 budget).
+// geometry. So the skeleton reads what the browser ALREADY holds — the unsearched rail's first page,
+// when this page was visited this session, else the unsearched taxonomy every classification picker
+// shares (`dimensionsInput()`) — and draws that body with its real counts. With nothing cached it draws
+// the blank slate: the state every org starts in.
 //
-// Each line of text is a line BOX at its rung (`h-[1lh]` under the same `text-ui-*` and leading the
-// real copy uses) with a bar inside it, so a line is exactly as tall as the line it stands for.
+// Each line of text is a line BOX at its rung (`h-[1lh]` under the same `text-ui-*` the real copy uses)
+// with a bar inside it, so a line is exactly as tall as the line it stands for.
 
 import { Skeleton } from "@repo/ui/skeleton";
+import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
 import { useQueryClient } from "@tanstack/react-query";
-import { useHydrated } from "@repo/ui/use-hydrated";
+import { useTranslations } from "next-intl";
 import { classificationPageKey, dimensionsInput } from "@/lib/query/use-classification-query";
 import { orpc } from "@/lib/rpc/client";
 import { CLASSIFICATION_TEMPLATES } from "./classification-templates";
 
 /** The most rail rows / value rows drawn: past this the real list runs below the fold anyway. */
 const MAX_ROWS = 8;
+
+/** The blank slate's frame: shared with the manager's, so the two cannot drift apart. */
+export const BLANK_FRAME = "rounded-md border border-dashed border-border-strong bg-surface p-7";
+
+/** A starter-template card: shared with the manager's. */
+export const TEMPLATE_CARD = "flex flex-col gap-2 rounded-lg border bg-surface-sunken px-4 py-3.5";
 
 /** The parts of a cached dimension the detail pane's shape depends on. */
 interface DimShape {
@@ -45,10 +50,10 @@ interface Known {
 }
 
 /**
- * The cached unsearched taxonomy and edit decision. Read only once hydrated: on the server and in
- * the render that hydrates its HTML the cache cannot be assumed to agree (`useHydrated`, #5786), so
- * both draw the default; a soft navigation — the case a route skeleton is for — is past hydration
- * from its first render.
+ * The cached unsearched taxonomy and edit decision. Read only once hydrated: on the server and in the
+ * render that hydrates its HTML the cache cannot be assumed to agree (`useHydrated`, #5786), so both
+ * draw the default; a soft navigation — the case a route skeleton is for — is past hydration from its
+ * first render.
  */
 function useKnown(): Known {
 	const hydrated = useHydrated();
@@ -81,19 +86,27 @@ function isDimShape(row: unknown): row is DimShape {
 	);
 }
 
+/** One line box at a text rung, with a bar of `width` inside it. */
+function Line({ rung, width, className }: { rung: string; width: string; className?: string }) {
+	return (
+		<div className={cn("flex h-[1lh] items-center", rung, className)}>
+			<Skeleton className={cn("h-3", width)} />
+		</div>
+	);
+}
+
 /** The route skeleton: the toolbar, then the body (see the file header for which body). */
 export function ClassificationSkeleton() {
+	const t = useTranslations("classification.toolbar");
+	const { canEdit } = useKnown();
 	return (
 		<div aria-busy>
-			{/* `ListToolbar`'s row (@repo/ui/list-toolbar): the search, then the docs link and the
-			    create button pushed right. */}
+			{/* `ListToolbar`'s row: the search, then "Read the guide" and, for an editor, New dimension. */}
 			<div aria-hidden className="mb-4 flex flex-wrap items-center gap-2.5">
 				<Skeleton className="h-9 w-full rounded-sm sm:w-65" />
 				<div className="ml-auto flex items-center gap-2.5">
-					<Skeleton className="size-9 rounded-sm" />
-					{/* "New dimension" is on screen for every viewer (disabled with its reason for one
-					    who cannot edit), so its place is drawn for every viewer. */}
-					<Skeleton className="h-8 w-32" />
+					<span className="px-3 text-ui-md font-medium text-text-primary">{t("guide")}</span>
+					{canEdit && <Skeleton className="h-8 w-36" />}
 				</div>
 			</div>
 			<ClassificationBodySkeleton />
@@ -107,176 +120,110 @@ export function ClassificationBodySkeleton() {
 	const first = dims?.[0];
 	if (!dims || !first) return <BlankSlateSkeleton canEdit={canEdit} />;
 	return (
-		<div aria-hidden className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[296px_1fr]">
+		<div
+			aria-hidden
+			data-testid="classification-skeleton-master-detail"
+			className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[296px_1fr]"
+		>
 			<RailSkeleton rows={dims.length} />
 			<DetailSkeleton dim={first} canEdit={canEdit} />
 		</div>
 	);
 }
 
-/** `TaxonomyBlankSlate`: the dashed frame, heading, three-line explainer, template cards, Create. */
+/** `TaxonomyBlankSlate`: the dashed frame, heading, explainer, template cards and Create. */
 function BlankSlateSkeleton({ canEdit }: { canEdit: boolean }) {
 	return (
-		<div
-			aria-hidden
-			data-testid="classification-skeleton-blank"
-			className="rounded-md border border-dashed border-border-strong bg-surface px-[30px] py-[34px]"
-		>
-			<div className="max-w-[60ch]">
-				<div className="mb-[7px] flex h-[1lh] items-center text-ui-lg">
-					<Skeleton className="h-4 w-44" />
-				</div>
-				<div className="mb-[22px] text-ui-md leading-relaxed">
+		<div aria-hidden data-testid="classification-skeleton-blank" className={BLANK_FRAME}>
+			<div className="max-w-[62ch]">
+				<Line rung="text-ui-lg mb-1.5" width="h-4 w-44" />
+				<div className="text-ui-md leading-relaxed">
 					{["w-full", "w-full", "w-2/3"].map((w, i) => (
-						<div key={i} className="flex h-[1lh] items-center">
-							<Skeleton className={cn("h-3", w)} />
-						</div>
+						<Line key={i} rung="" width={w} />
 					))}
 				</div>
 			</div>
 			{canEdit && (
 				<>
-					<div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-						{CLASSIFICATION_TEMPLATES.map((t) => (
-							<div
-								key={t.key}
-								className="flex flex-col gap-2.5 rounded-[4px] border bg-surface-sunken px-4 py-[15px]"
-							>
-								<div className="flex h-[1lh] items-center justify-between text-ui-md">
-									<Skeleton className="h-3 w-28" />
-									<Skeleton className="h-3 w-12 rounded-full" />
-								</div>
-								<div className="min-h-[34px] text-ui-xs leading-relaxed">
-									<div className="flex h-[1lh] items-center">
-										<Skeleton className="h-2.5 w-4/5" />
-									</div>
-								</div>
-								<div className="flex items-center justify-between gap-2.5">
+					<ul className="m-0 my-5 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2">
+						{CLASSIFICATION_TEMPLATES.map((tpl) => (
+							<li key={tpl.key} data-skeleton-card="" className={TEMPLATE_CARD}>
+								<Line rung="text-ui-md" width="w-28" />
+								<Line rung="text-ui-xs" width="h-2.5 w-4/5" />
+								<span className="flex items-center justify-between gap-2.5">
 									<Skeleton className="h-2.5 w-40" />
 									<Skeleton className="h-8 w-28" />
-								</div>
-							</div>
+								</span>
+							</li>
 						))}
-					</div>
-					<Skeleton className="h-9 w-44" />
+					</ul>
+					<Skeleton className="h-8 w-44" />
 				</>
 			)}
 		</div>
 	);
 }
 
-/** `DimensionRail`: the header line, then one two-line row per dimension. */
+/** `DimensionRail`: one two-line row per dimension, the label and key left, the two counts right. */
 function RailSkeleton({ rows }: { rows: number }) {
 	return (
-		<div className="rounded-lg border bg-surface p-1.5 shadow-sm">
-			<div className="flex items-center justify-between px-2 pb-[7px] pt-2 text-ui-2xs">
-				<div className="flex h-[1lh] items-center">
-					<Skeleton className="h-2 w-20" />
-				</div>
-			</div>
+		<ul data-testid="classification-skeleton-rail" className="m-0 list-none overflow-hidden rounded-lg border bg-surface p-0">
 			{Array.from({ length: Math.min(rows, MAX_ROWS) }, (_, i) => (
-				<div key={i} className="flex items-center gap-2 px-2 py-2">
+				<li key={i} className="flex items-center gap-3 border-t px-3.5 py-2.5 first:border-t-0">
 					<div className="min-w-0 flex-1">
-						<div className="flex h-[1lh] items-center text-ui-md">
-							<Skeleton className="h-3 w-28" />
-						</div>
-						<div className="flex h-[1lh] items-center text-ui-2xs">
-							<Skeleton className="h-2 w-20" />
-						</div>
+						<Line rung="text-ui-md" width="w-28" />
+						<Line rung="text-ui-2xs" width="h-2 w-20" />
 					</div>
-					<Skeleton className="h-6 w-8" />
-				</div>
+					<div className="grid justify-items-end">
+						<Line rung="text-ui-xs" width="h-2.5 w-14" />
+						<Line rung="text-ui-2xs" width="h-2 w-16" />
+					</div>
+				</li>
 			))}
-		</div>
+		</ul>
 	);
 }
 
 /**
- * `DimensionDetail` for the dimension the page opens on: the header (title, key line, the
- * description when it has one, the single/multi block), the values list with its real count, the
- * add-value row for an editor, and the coverage panel — its one-liner when nothing carries the
- * dimension, its chart otherwise.
+ * `DimensionDetail` for the dimension the page opens on: the header, the switch row, "Values" and one
+ * row per value, the add box for an editor, and "In use".
  */
 function DetailSkeleton({ dim, canEdit }: { dim: DimShape; canEdit: boolean }) {
+	const t = useTranslations("classification");
 	const values = Math.min(dim.values.length, MAX_ROWS);
 	return (
-		<div className="overflow-hidden rounded-lg border bg-surface shadow-sm">
-			<div className="border-b px-5 pb-4 pt-[17px]">
-				<div className="flex h-[1lh] items-center text-ui-lg">
-					<Skeleton className="h-4 w-40" />
-				</div>
-				<div className="mt-1 flex h-[1lh] items-center text-ui-xs">
-					<Skeleton className="h-2.5 w-56" />
-				</div>
-				{dim.description && (
-					<div className="mt-2 flex h-[1lh] items-center text-ui-sm leading-relaxed">
-						<Skeleton className="h-3 w-80 max-w-full" />
-					</div>
-				)}
-				<div className="mt-3.5 border-t border-border-faint pt-3.5">
-					<div className="flex h-[1lh] items-center text-ui-sm">
-						<Skeleton className="h-3 w-48" />
-					</div>
-					<div className="mt-px flex h-[1lh] items-center text-ui-xs">
-						<Skeleton className="h-2.5 w-64" />
-					</div>
-				</div>
+		<div data-testid="classification-skeleton-detail" className="overflow-hidden rounded-lg border bg-surface">
+			<div className="border-b px-5 py-4">
+				<Line rung="text-ui-lg" width="h-4 w-40" />
+				<Line rung="text-ui-xs mt-1" width="h-2.5 w-56" />
+				{dim.description && <Line rung="text-ui-sm mt-2 leading-relaxed" width="w-80 max-w-full" />}
 			</div>
-			<div className="px-2 py-1.5">
-				<div className="flex items-center px-3 pb-2 pt-2.5 text-ui-xs">
-					<div className="flex h-[1lh] items-center">
-						<Skeleton className="h-2 w-16" />
-					</div>
+			<div className="flex items-start justify-between gap-4 border-b px-5 py-3">
+				<div>
+					<div className="text-ui-sm font-medium text-text-primary">{t("multi.title")}</div>
+					<Line rung="text-ui-xs" width="h-2.5 w-64" />
 				</div>
-				{values === 0 ? (
-					<div className="px-3 py-2">
-						<div className="flex h-[1lh] items-center text-ui-sm">
-							<Skeleton className="h-3 w-48" />
-						</div>
-					</div>
-				) : (
-					Array.from({ length: values }, (_, i) => (
-						<div key={i} className="flex items-center gap-2.5 px-3 py-2">
-							<div className="w-[190px]">
-								<div className="flex h-[1lh] items-center text-ui-md">
-									<Skeleton className="h-3 w-28" />
-								</div>
-								<div className="flex h-[1lh] items-center text-ui-2xs">
-									<Skeleton className="h-2 w-20" />
-								</div>
-							</div>
-							<Skeleton className="h-[5px] max-w-[180px] flex-1 rounded-full" />
-							<Skeleton className="h-6 w-24" />
-						</div>
-					))
-				)}
-				{canEdit && (
-					<div className="px-3 pb-3 pt-2">
-						<Skeleton className="h-8 w-full" />
-					</div>
-				)}
+				{canEdit ? <Skeleton className="h-5 w-9 rounded-full" /> : <Skeleton className="h-3 w-8" />}
 			</div>
-			{dim.resourceCount === 0 ? (
-				<div className="border-t bg-surface-sunken px-5 py-3.5">
-					<div className="flex h-[1lh] items-center text-ui-xs">
-						<Skeleton className="h-2.5 w-48" />
-					</div>
-				</div>
-			) : (
-				<div className="border-t bg-surface-sunken px-5 pb-[18px] pt-[15px]">
-					<div className="mb-3 flex h-[1lh] items-center text-ui-2xs">
-						<Skeleton className="h-2 w-40" />
-					</div>
-					<div className="grid grid-cols-1 gap-x-[26px] gap-y-2.5 sm:grid-cols-2">
-						<div className="flex h-[1lh] items-center text-ui-sm">
-							<Skeleton className="h-3 w-full" />
-						</div>
-						<div className="flex h-[1lh] items-center text-ui-sm">
-							<Skeleton className="h-3 w-full" />
-						</div>
-					</div>
+			<div className="px-5 pb-1.5 pt-2.5 text-ui-lg font-medium text-text-primary">{t("detail.values")}</div>
+			<ul className="m-0 list-none p-0">
+				{Array.from({ length: values }, (_, i) => (
+					<li key={i} data-skeleton-value="" className="flex min-h-11 items-center gap-3 border-t px-5 py-1.5">
+						<Line rung="text-ui-md flex-1" width="w-32" />
+						<Skeleton className="h-3 w-20" />
+						{canEdit && <Skeleton className="size-8" />}
+					</li>
+				))}
+			</ul>
+			{canEdit && (
+				<div className="border-t px-5 py-3">
+					<Skeleton className="h-[38px] w-full" />
 				</div>
 			)}
+			<div className="border-t bg-surface-sunken px-5 pb-[18px] pt-3.5 text-ui-sm">
+				<div className="text-ui-md font-medium text-text-primary">{t("inUse.label")}</div>
+				<Line rung="mt-0.5" width="w-64 max-w-full" />
+			</div>
 		</div>
 	);
 }

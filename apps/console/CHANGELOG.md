@@ -1,5 +1,21 @@
 # console
 
+## 0.2.56
+
+### Patch Changes
+
+- Updated dependencies [6e780d1]
+  - @repo/ui@0.13.3
+  - @repo/brand@0.8.6
+
+## 0.2.55
+
+### Patch Changes
+
+- Updated dependencies [7b123b6]
+  - @repo/ui@0.13.2
+  - @repo/brand@0.8.5
+
 ## 0.2.54
 
 ### Patch Changes

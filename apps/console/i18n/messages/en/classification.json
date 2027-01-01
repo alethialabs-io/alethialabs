@@ -1,0 +1,193 @@
+{
+	"toolbar": {
+		"search": "Search dimensions & values",
+		"guide": "Read the guide",
+		"newDimension": "New dimension"
+	},
+	"readOnly": {
+		"lead": "You can see the classification but not change it.",
+		"named": "{names}{more, plural, =0 {} one { and # other person} other { and # other people}} {total, plural, one {can change it.} other {can change it.}}",
+		"unnamed": "Changing it needs edit access to this organization, which your role doesn't include."
+	},
+	"load": {
+		"errorTitle": "Couldn't load the classification taxonomy",
+		"errorDescription": "Couldn't read this organization's dimensions and values. Nothing was changed."
+	},
+	"filtered": {
+		"noun": "dimensions",
+		"title": "No dimensions or values match “{search}”."
+	},
+	"blank": {
+		"titleEdit": "Start your taxonomy",
+		"titleView": "No classification yet",
+		"bodyEdit": "A classification is a set of named axes (dimensions) and their allowed values. Begin from a common template — you can adjust everything before creating — or author one from scratch.",
+		"bodyView": "A classification is a set of named axes (dimensions) and their allowed values. Once someone who can change it sets them up, they appear here with how each is used.",
+		"useTemplate": "Use template",
+		"useTemplateLabel": "Use the {template} template",
+		"create": "Create a dimension"
+	},
+	"count": {
+		"values": "{count, plural, one {# value} other {# values}}",
+		"resources": "{count, plural, one {# resource} other {# resources}}"
+	},
+	"detail": {
+		"appliesToAll": "Applies to all resources",
+		"appliesToKinds": "Applies to {kinds}",
+		"edit": "Edit",
+		"moreFor": "More for {label}",
+		"moveUp": "Move up",
+		"moveDown": "Move down",
+		"deleteDimension": "Delete dimension…",
+		"values": "Values",
+		"noValuesEdit": "No values yet. Add one below.",
+		"noValuesView": "No values yet."
+	},
+	"multi": {
+		"title": "Several values per resource",
+		"off": "A resource holds one value; assigning another replaces it.",
+		"on": "A resource can carry more than one of these values.",
+		"stateOn": "On",
+		"stateOff": "Off"
+	},
+	"value": {
+		"notUsed": "Not used",
+		"openUsage": "{label}: {count, plural, one {# resource carries it} other {# resources carry it}}. Show them by kind",
+		"actionsFor": "Actions for {label}",
+		"edit": "Edit value",
+		"moveUp": "Move up",
+		"moveDown": "Move down",
+		"delete": "Delete value…"
+	},
+	"add": {
+		"label": "New value label",
+		"placeholder": "Add a value — type a label, press Enter",
+		"submit": "Add",
+		"pending": "Adding value…"
+	},
+	"inUse": {
+		"label": "In use",
+		"summary": "{resources}: {kinds}",
+		"none": "No resource carries a value of this dimension yet.",
+		"error": "Couldn't load where this dimension is used.",
+		"retry": "Try again"
+	},
+	"kindCount": {
+		"cloud_identity": "{count, plural, one {# cloud account} other {# cloud accounts}}",
+		"connector_credential": "{count, plural, one {# connector} other {# connectors}}",
+		"alert_rule": "{count, plural, one {# alert rule} other {# alert rules}}",
+		"alert_channel": "{count, plural, one {# alert channel} other {# alert channels}}",
+		"alert_delivery": "{count, plural, one {# alert delivery} other {# alert deliveries}}",
+		"member": "{count, plural, one {# member} other {# members}}",
+		"project": "{count, plural, one {# project} other {# projects}}",
+		"project_environment": "{count, plural, one {# environment} other {# environments}}",
+		"project_cluster": "{count, plural, one {# project cluster} other {# project clusters}}",
+		"cloud_kubernetes_cluster": "{count, plural, one {# Kubernetes cluster} other {# Kubernetes clusters}}",
+		"role": "{count, plural, one {# role} other {# roles}}",
+		"runner": "{count, plural, one {# runner} other {# runners}}",
+		"runner_usage_session": "{count, plural, one {# runner session} other {# runner sessions}}",
+		"support_case": "{count, plural, one {# support case} other {# support cases}}",
+		"other": "{count, plural, one {# other resource} other {# other resources}}"
+	},
+	"kindName": {
+		"cloud_identity": "Cloud account",
+		"connector_credential": "Connector",
+		"alert_rule": "Alert rule",
+		"alert_channel": "Alert channel",
+		"alert_delivery": "Alert delivery",
+		"member": "Member",
+		"project": "Project",
+		"project_environment": "Environment",
+		"project_cluster": "Project cluster",
+		"cloud_kubernetes_cluster": "Kubernetes cluster",
+		"role": "Role",
+		"runner": "Runner",
+		"runner_usage_session": "Runner session",
+		"support_case": "Support case",
+		"other": "Other resource"
+	},
+	"drill": {
+		"description": "{dimension} · {resources}",
+		"none": "No resource carries this value.",
+		"error": "Couldn't load which resources carry this value.",
+		"retry": "Try again",
+		"close": "Close",
+		"kindsLabel": "Resources carrying {label}, by kind"
+	},
+	"delete": {
+		"dimensionTitle": "Delete “{label}”?",
+		"dimensionConfirm": "Delete dimension",
+		"dimensionPending": "Deleting dimension…",
+		"dimensionUnused": "This removes the dimension and its {values, plural, =0 {values} one {# value} other {# values}}. No resource carries it.",
+		"dimensionUsed": "This removes the dimension and its {values, plural, =0 {values} one {# value} other {# values}}, and clears it from the {resources, plural, one {# resource that carries} other {# resources that carry}} it.",
+		"valueTitle": "Delete “{label}”?",
+		"valueConfirm": "Delete value",
+		"valuePending": "Deleting value…",
+		"valueUnused": "This removes the value. No resource carries it.",
+		"valueUsed": "This removes the value and clears it from the {count, plural, one {# resource that carries} other {# resources that carry}} it.",
+		"gates": "Promotions into an environment classified {labels} stop requiring {gate, select, approval {manual approval} verify {a verify pass} other {manual approval and a verify pass}} because of it.",
+		"final": "This can't be undone."
+	},
+	"editor": {
+		"titleNew": "New dimension",
+		"titleEdit": "Edit dimension",
+		"description": "A label you sort resources by, such as Environment or Team, and the values it can take.",
+		"templates": "Start from a template",
+		"label": "Label",
+		"labelPlaceholder": "Environment",
+		"key": "Key",
+		"keyPlaceholder": "environment",
+		"keyHint": "Fixed once created, so existing assignments keep working.",
+		"descriptionField": "Description",
+		"descriptionPlaceholder": "What this axis means.",
+		"appliesTo": "Applies to",
+		"appliesAll": "All resources",
+		"appliesSome": "Only the kinds chosen below",
+		"appliesPick": "Choose at least one kind, or apply it to all resources.",
+		"kindsLabel": "Kinds of resource it applies to",
+		"values": "Values",
+		"valuesAdd": "Add a value — press Enter",
+		"valuesAddLabel": "New value label",
+		"valuesAddButton": "Add",
+		"removeValue": "Remove {label}",
+		"noSlug": "A value needs at least one letter or number.",
+		"valuesLater": "You can add, edit and reorder values after creating.",
+		"cancel": "Cancel",
+		"create": "Create dimension",
+		"save": "Save changes",
+		"creating": "Creating dimension…",
+		"creatingWithValues": "Creating dimension and values…",
+		"updating": "Updating dimension…",
+		"stagedValue": "“{label}”: {message}",
+		"discardTitle": "Discard your changes?",
+		"discardNew": "This dimension is not created yet. Closing the editor drops what you entered.",
+		"discardEdit": "The changes to this dimension are not saved. Closing the editor drops them.",
+		"discardConfirm": "Discard changes"
+	},
+	"valueEditor": {
+		"titleNew": "New value",
+		"titleEdit": "Edit value",
+		"description": "A value of {dimension}.",
+		"label": "Label",
+		"labelPlaceholder": "Production",
+		"slug": "Slug",
+		"slugPlaceholder": "prod",
+		"labelRequired": "Enter a label.",
+		"labelTooLong": "Keep the label to 80 characters.",
+		"slugRequired": "Enter a slug, or type a label to derive one.",
+		"minApprovalsInvalid": "Enter a whole number from 1 to 10.",
+		"enforce": "Enforce promotion gates",
+		"enforceHint": "Promotions into an environment carrying this value need these gates, on top of the environment's own protection rules.",
+		"requireApproval": "Require manual approval",
+		"requireVerify": "Require a verify pass",
+		"requireVerifyHint": "The Elench verify gate must pass on the promotion's plan, with no unwaived hard-control failures.",
+		"minApprovals": "Minimum approvals",
+		"cancel": "Cancel",
+		"save": "Save value",
+		"updating": "Updating value…",
+		"adding": "Adding value…",
+		"discardTitleEdit": "Discard changes to this value?",
+		"discardTitleNew": "Discard this value?",
+		"discardBody": "Your edits have not been saved. Closing drops them.",
+		"discardConfirm": "Discard changes"
+	}
+}

@@ -509,21 +509,23 @@ Log:
 ### Settings › Agents
 
 - Route: `/[org]/~/settings/agents`
-- Section: settings · Plan: free · Stage: `audited`
+- Section: settings · Plan: free · Stage: `building`
 - Web: list standard n/a; URL state: none; loading ok, empty n/a, error ok
 - Note: The organization's agent policy.
-- CLI: none
+- CLI: `agent policy`
 - MCP (remote): none
-- MCP (local): none
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- MCP (local): `agent_policy`
+- Design: management/design/org-settings-2026-12-31/agents (Proposed: one sentence per row, Enterprise rows hidden until their write path, no off banner, shorter turn-off confirm, read-only names who can change it) · Measurements: not measured · Tutorial: not written
 
 Parity gaps:
 
-- [ ] No CLI and no MCP for the agent policy.
+- [x] No CLI and no MCP for the agent policy. (closed)
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-31 · design-approved — Founder approved all three points: hide the two Enterprise rows until they can be changed (one line on Pro), drop the 'Agent access is off' banner, add a read-only `alethia agent policy`.
+- 2026-12-31 · building — Built to the Proposed design (Δ1–Δ5) with `alethia agent policy`; the org's name, the edition and who holds Manage agents now come from the server read, so the page hydrates without a mismatch.
 
 <a id="settings-tokens"></a>
 
@@ -547,41 +549,48 @@ Log:
 ### Settings › Single Sign-On
 
 - Route: `/[org]/~/settings/sso`
-- Section: settings · Plan: enterprise · Stage: `audited`
-- Web: list standard bounded (`useSsoFilters`); URL state: provider filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
+- Section: settings · Plan: enterprise · Stage: `building`
+- Web: list standard bounded; URL state: none: the provider table is bounded (20) and has no filters; loading ok, empty unmeasured, error ok
 - List-standard decisions: `apps/console/list-standard/sso.json`, `apps/console/list-standard/scim.json`, `apps/console/list-standard/sso-group-mapping.json`
-- Overlays: sheet, dialog
+- Overlays: dialog, alert-dialog, sheet
 - Note: Carries the sign-in requirements (every plan), SSO providers, group mapping and SCIM.
+- Note: The SCIM connection and set-up panels are still side sheets; the rest of the page uses modals.
 - CLI: `sso list`, `sso get`, `sso create`, `sso update`, `sso delete`, `sso policy get`, `sso policy on`, `sso policy off`, `sso groups list`, `sso groups mappings list`, `scim list`, `scim show`, `scim connect`, `scim disconnect`, `scim rotate`, `scim revoke`, `scim events`, `scim status`, `sign-in-policy get`, `sign-in-policy set`, `sso groups create`, `sso groups delete`, `sso groups rename`, `sso groups reconcile`, `sso groups seen`, `sso groups settings`, `sso groups set-source`, `sso groups scim-groups`, `sso groups mappings add-role`, `sso groups mappings link-team`, `sso groups mappings delete`
 - MCP (remote): `get_sso_policy`, `request_sso_policy_change`, `list_group_mappings`, `request_group_mapping_change`, `get_group_mapping_settings`, `list_scim_connections`, `get_scim_status`, `request_scim_change`, `get_sign_in_policy`, `request_sign_in_policy_change`
 - MCP (local): `sso_list`, `sso_get`, `sso_policy_get`, `sso_groups_list`, `scim_list`, `scim_status`, `sign-in-policy_get`, `sso_groups_mappings_list`, `sso_groups_seen`, `sso_groups_settings`, `sso_groups_scim-groups`
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- Design: Org settings design 2026-12-31 (SSO): providers as a bounded table with the stored details in a modal, Verify domain in its own modal, one notice naming who can change what, one upsell on a Pro organization, a skeleton under the real headings · Measurements: not measured · Tutorial: not written
+- Issues: none · PRs: #10788
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2027-01-01 · building — Rebuilt to the signed-off 2026-12-31 design: the provider rail and filter bar became one bounded table with a row menu; the 680 provider modal holds every stored detail and opens read-only for viewers; enforcement no longer repeats the verified providers and domains; one page notice names the owners and the Manage members holders; a Pro organization sees one upsell.
+- 2027-01-01 · building — Real-data look round 4 sent back two findings, both fixed: Test connection now says only what was checked (a SAML test reads the stored details and says the provider was not contacted; reached is claimed only for a fetched OIDC discovery document), and the two sign-in switches that wait for a second factor say so in their row text.
 
 <a id="settings-classification"></a>
 
 ### Settings › Classification
 
 - Route: `/[org]/~/settings/classification`
-- Section: settings · Plan: free · Stage: `audited`
+- Section: settings · Plan: free · Stage: `building`
 - Web: list standard compliant (`useClassificationFilters`); URL state: search and the selected dimension in the URL through createFilterStore; loading ok, empty unmeasured, error ok
-- Overlays: sheet, dialog, alert-dialog
+- Overlays: dialog, alert-dialog
 - CLI: `classification show`, `classification dimensions`, `classification assign`, `classification unassign`
 - MCP (remote): none
 - MCP (local): `classification_show`, `classification_dimensions`
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- Design: management/design/org-settings-2026-12-31/classification (Proposed: modals not side sheets, a plain rail with one unit per figure, counts in words instead of bars, row menus, a delete that states what it clears, read-only names who can change it) · Measurements: not measured · Tutorial: not written
 - Issues: none · PRs: #10053
 
 Parity gaps:
 
 - [ ] No taxonomy authoring (dimensions and values) in the CLI.
+- [ ] The remote MCP carries no classification read.
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-31 · design-approved — Maintainer approved the Proposed design (Δ1–Δ7) as drawn, under the shared rules S1–S8 (R-31).
+- 2027-01-01 · building — Built to the Proposed design: 680 modals for the editors and the usage drill, a rail without marks or bars, row menus with Move up / Move down, a delete that states from the server's counts what it clears and which promotion gates stop applying, and a read-only notice naming the holders of org:edit. Every read the page draws from is awaited by the route, so it hydrates without a mismatch.
 
 <a id="settings-activity"></a>
 

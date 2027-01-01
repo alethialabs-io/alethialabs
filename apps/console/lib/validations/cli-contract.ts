@@ -4,6 +4,7 @@
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 import { pageInfoSchema } from "@/lib/cli/paging";
+import { clusterVersionFieldsSchema } from "@/lib/clusters/version-readback";
 import {
 	cloudIdentities,
 	jobLogs,
@@ -33,6 +34,7 @@ import { signInPolicyCliContract, signInPolicyCliFixtures } from "@/lib/validati
 import { ssoPolicyCliContract, ssoPolicyCliFixtures } from "@/lib/validations/cli-sso-policy";
 import { licenseCliContract, licenseCliFixtures } from "@/lib/validations/cli-license";
 import { connectionsCliContract, connectionsCliFixtures } from "@/lib/validations/cli-connections";
+import { agentPolicyCliContract, agentPolicyCliFixtures } from "@/lib/validations/cli-agent-policy";
 import { proposalsCliContract } from "@/lib/validations/cli-proposals";
 
 // The identity-governance features (EDN-P0, #8649) keep their wire schemas in their own modules, one
@@ -47,6 +49,8 @@ export * from "@/lib/validations/cli-sso-policy";
 export * from "@/lib/validations/cli-proposals";
 // The instance license (#8937) the same way.
 export * from "@/lib/validations/cli-license";
+// The organization's agent policy (`alethia agent policy`), read-only, the same way.
+export * from "@/lib/validations/cli-agent-policy";
 // An organization's connections (`alethia connector list` / `show`).
 export * from "@/lib/validations/cli-connections";
 
@@ -116,6 +120,10 @@ export const clusterWire = createSelectSchema(projectCluster, {
 		resource_name: z.string().nullable(),
 		environment: z.string(),
 		region: z.string(),
+		// The Kubernetes version the cloud reports the cluster RUNS, its support end and drift
+		// (lib/clusters/version-readback.ts, #10669) — the fields `list_resources kind=cluster` carries.
+		// `cluster_version` above is the design's. Null for a cluster with no environment to probe.
+		version: clusterVersionFieldsSchema.nullable(),
 	});
 
 /** Compact ArgoCD / GitOps posture for a cluster's default environment, derived from the
@@ -1711,6 +1719,8 @@ export const cliContract = {
 	...licenseCliContract,
 	// An organization's connections, read from the Connectors page's own read.
 	...connectionsCliContract,
+	// The organization's agent policy, read from the Settings › Agents page's own read.
+	...agentPolicyCliContract,
 } as const;
 
 export type CliContract = typeof cliContract;
@@ -1730,4 +1740,6 @@ export const identityCliFixtures = {
 	...licenseCliFixtures,
 	// Connections are not an identity feature either; same convention.
 	...connectionsCliFixtures,
+	// Nor is the agent policy; same convention.
+	...agentPolicyCliFixtures,
 };

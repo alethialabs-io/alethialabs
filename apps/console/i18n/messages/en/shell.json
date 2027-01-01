@@ -132,28 +132,29 @@
 	"notifications": {
 		"title": "Notifications",
 		"bellUnread": "Notifications, {count} unread",
-		"unread": "{count} unread",
-		"loading": "Loading…",
 		"loadingLabel": "Loading notifications",
-		"someFailed": "Some notifications didn't load",
-		"allCaughtUp": "All caught up",
 		"markAllRead": "Mark all read",
+		"unreadMark": "Unread",
+		"groupAlerts": "Open alerts",
+		"groupRecent": "Recent",
+		"footerLabel": "Your jobs and cases",
+		"yourJobs": "Your jobs",
+		"yourCases": "Your cases",
+		"alertInfo": "Info",
 		"jobsRefused": "Job activity isn't shown: your role can't view jobs in this organization.",
 		"supportRefused": "Support replies aren't shown: you can't view support cases here.",
 		"failedTitle": "Couldn't load notifications",
 		"failedJobs": "Your job activity didn't load.",
 		"failedSupport": "Your support replies didn't load.",
-		"emptyTitle": "You're all caught up",
-		"emptyDescription": "Open alerts, job outcomes, approvals waiting on you, decisions on your requests and support replies show up here.",
+		"emptyTitle": "Nothing new",
+		"emptyDescription": "Open alerts, approvals waiting on you, and your own jobs and support cases show up here.",
 		"jobOutcome": {
 			"SUCCESS": "{job} complete",
 			"FAILED": "{job} failed",
 			"CANCELLED": "{job} cancelled"
 		},
 		"bellAlerts": "Notifications, {count, plural, one {# open alert} other {# open alerts}}",
-		"alertsOpen": "{count, plural, one {# open alert} other {# open alerts}}",
 		"alertsMore": "{count, plural, one {# more open alert} other {# more open alerts}} on the Alerts page",
-		"alertEvents": "{count} times",
 		"alertCritical": "Critical",
 		"alertWarning": "Warning",
 		"failedAlerts": "Your open alerts didn't load.",
@@ -170,12 +171,18 @@
 				"release": "release",
 				"delete_project": "delete project"
 			},
-			"waitingTitle": "Approval waiting: {what}",
 			"approvedTitle": "Approved: {what}",
 			"deniedTitle": "Denied: {what}",
 			"waitingSub": "Requested by {name} · expires {when}",
-			"decidedSub": "By {name} · {when}",
-			"someone": "someone"
+			"decidedSub": "By {name}",
+			"someone": "someone",
+			"waitingWhat": "{operation} {target}",
+			"operationTitle": {
+				"deploy": "Deploy",
+				"destroy": "Destroy",
+				"release": "Release",
+				"delete_project": "Delete project"
+			}
 		}
 	},
 	"feedback": {

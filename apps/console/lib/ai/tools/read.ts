@@ -12,6 +12,7 @@ import {
 import { getCloudIdentityInventory } from "@/app/server/actions/cloud-resources";
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { getClusters } from "@/app/server/actions/clusters";
+import { clusterVersionFields, clusterVersionView } from "@/lib/clusters/version-readback";
 import { readConnectorsWithStatus } from "@/lib/rpc/procedures/connectors";
 import { getLatestDriftPosture } from "@/app/server/actions/drift";
 import { getJobs } from "@/app/server/actions/jobs";
@@ -254,7 +255,7 @@ export function readTools(opts?: { environmentId?: string | null }) {
 
 		list_clusters: tool({
 			description:
-				"List provisioned/live clusters with endpoints, databases, and caches (no secrets). PDP-gated read.",
+				"List provisioned/live clusters with endpoints, databases, and caches (no secrets), and the Kubernetes version each runs as read back from the cloud, with its end of support and drift. PDP-gated read.",
 			inputSchema: z.object({}),
 			execute: async () => {
 				const clusters = await getClusters();
@@ -290,6 +291,13 @@ export function readTools(opts?: { environmentId?: string | null }) {
 						dns: c.project_dns
 							? { domain: c.project_dns.domain_name, enabled: c.project_dns.enabled }
 							: null,
+						// The version the cloud reports the cluster RUNS (#10669); `cluster.version` above is the
+						// design's. version_running is null unless version_state is read.
+						...clusterVersionFields(
+							c.project_cluster
+								? c.project_cluster.version
+								: clusterVersionView({ designedVersion: null, readbacks: { latest: null, lastRead: null }, now: new Date() }),
+						),
 					})),
 				};
 			},

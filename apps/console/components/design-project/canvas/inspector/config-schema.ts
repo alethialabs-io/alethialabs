@@ -9,7 +9,7 @@
 
 import { z } from "zod";
 import { serviceBindingSchema } from "@/lib/validations/project-form.schema";
-import { serviceWorkloadTypeUnavailableReason } from "@/lib/validations/service-workload-types";
+import { serviceWorkloadTypeBoardReason } from "@/lib/validations/service-workload-types";
 import {
 	designFieldOffered,
 	designFieldUnavailableReason,
@@ -569,8 +569,9 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						type: "radio-card",
 						label: "Type",
 						// Every type stays listed so a design holding one shows it. Deployment and Job can be
-						// chosen; CronJob (no stored schedule yet) and StatefulSet (no template) cannot, and
-						// say why (lib/validations/service-workload-types.ts). The validator refuses them too.
+						// chosen. CronJob cannot be chosen HERE because the board has no schedule control yet,
+						// though the CLI and agents may create one; StatefulSet has no template. Each says why
+						// (lib/validations/service-workload-types.ts); the validator refuses only StatefulSet.
 						options: [
 							{
 								value: "deployment",
@@ -581,19 +582,19 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 								value: "job",
 								label: "Job",
 								description: "Runs once to completion.",
-								unavailable: serviceWorkloadTypeUnavailableReason("job") ?? undefined,
+								unavailable: serviceWorkloadTypeBoardReason("job") ?? undefined,
 							},
 							{
 								value: "cronjob",
 								label: "CronJob",
 								description: "Runs on a schedule.",
-								unavailable: serviceWorkloadTypeUnavailableReason("cronjob") ?? undefined,
+								unavailable: serviceWorkloadTypeBoardReason("cronjob") ?? undefined,
 							},
 							{
 								value: "statefulset",
 								label: "StatefulSet",
 								description: "Stable identity and storage.",
-								unavailable: serviceWorkloadTypeUnavailableReason("statefulset") ?? undefined,
+								unavailable: serviceWorkloadTypeBoardReason("statefulset") ?? undefined,
 							},
 						],
 					},
@@ -1363,6 +1364,11 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						requiresProvider: true,
 						capabilityAxis: "database",
 						options: dbVersionOptions,
+						// Not rendered when there is nothing to pick and nothing pinned: a select that
+						// opens on no options is a defect, not an answer (#10761 look).
+						visibleWhen: (c, ctx) =>
+							Boolean(c.engine_version) || dbVersionOptions(ctx).length > 0,
+						placeholder: "Template default",
 						description: "Pin an exact engine version. Empty tracks the template's default.",
 					},
 					{
@@ -1370,7 +1376,8 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						type: "combobox",
 						label: "Instance class",
 						mono: true,
-						placeholder: "resolver default",
+						// Said in words: "resolver default" was the code's name for it (#10761 look).
+						placeholder: "From the capacity above",
 						// Capability-backed: the lanes enumerate the SKUs this account can actually order
 						// for the selected engine, which is knowledge no user reliably has — and a typo
 						// here is not a validation error, it is a failed apply.
@@ -1385,7 +1392,9 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						capabilityAxis: "db_instance_class",
 						options: dbInstanceClassOptions,
 						description:
-							"A concrete provider SKU (db.r6g.large · db-custom-2-7680 · GP_Gen5_2). Overrides the portable capacity above — and gives up portability.",
+							// No example SKUs: one cloud's names under another cloud's node is a field
+							// that is not for that cloud (#10761 look); the list is this account's own.
+							"An exact instance size from this cloud's list. Overrides the portable capacity above — and gives up portability.",
 						// Serverless capacity is the portable path; this is the escape hatch. Meaningless
 						// for the in-cluster CloudNativePG path.
 						visibleWhen: (_c, { provider }) => provider !== "hetzner",
@@ -1447,7 +1456,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						max: 512,
 						float: true,
 						optional: true,
-						placeholder: "resolver default",
+						placeholder: "Cloud default",
 						description: "Portable sizing — mapped to the nearest cache tier on any cloud.",
 						visibleWhen: (_c, { provider }) => provider !== "hetzner",
 					},
@@ -1535,11 +1544,15 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						// Capability-backed where the cloud will say: AWS and Alibaba report the offered
 						// cache engine versions; GCP/Azure/Hetzner document an exclusion (no account-scoped
 						// API states which versions a subscription may launch, and on Hetzner the value is
-						// a container image tag). A combobox, not a select, so the three excluded clouds —
-						// and any unsynced account — keep a field that still works.
+						// a container image tag). A combobox, not a select, so a version the cloud does not
+						// list back stays typeable once pinned.
 						requiresProvider: true,
 						capabilityAxis: "cache_version",
 						options: cacheVersionOptions,
+						// Where the cloud lists nothing and nothing is pinned, the field is not rendered
+						// rather than opening on an empty list (#10761 look). A pinned version keeps it.
+						visibleWhen: (c, ctx) =>
+							Boolean(c.engine_version) || cacheVersionOptions(ctx).length > 0,
 						description: "Pin an exact engine version. Empty tracks the template's default.",
 					},
 				],
@@ -2122,7 +2135,8 @@ function baseKindConfig(kind: NodeKind): KindConfig | undefined {
 
 /**
  * Look up a kind's config schema, plus — when the node's cloud is known — the GENERATED section
- * carrying every template variable that component can still set on that cloud.
+ * ("AWS settings") carrying the template variables that component can still set on that cloud and
+ * that can be shown truthfully (`template-knobs-section.ts` says which are hidden and why).
  *
  * The two halves are deliberately additive rather than merged. The hand-written Advanced fields stay
  * exactly as they are: they are the knobs the console models as real columns with real option lists,
@@ -2132,11 +2146,12 @@ function baseKindConfig(kind: NodeKind): KindConfig | undefined {
  * `azure_db_engine_version`, `azure_db_sku_name`, `cloud_sql_engine_version`, `cloud_sql_tier`,
  * `rds_engine_version`, is `typed: true` in the manifest.)
  *
- * `provider` is OPTIONAL and defaults to nothing, and with nothing passed this returns the
- * hand-written object ITSELF, unchanged and identical. That is what keeps every existing caller
- * working: the inspector, the quick-config popover and the environment settings sheet all ask by
- * kind alone today and get exactly what they got before. A caller that knows the node's cloud passes
- * it and gets the generated section too.
+ * `provider` is OPTIONAL: with nothing passed this returns the hand-written object ITSELF, unchanged
+ * and identical, and the generated section is absent. The inspector (`node-subject.tsx`) and the
+ * environment settings card (`env-settings-card.tsx`) both pass the node's cloud, so the section
+ * renders there (until they did, no caller passed one and 142 settable knobs on the four beta
+ * clouds were unreachable). A caller that asks by kind alone gets no generated section, so a new
+ * Settings surface must pass the cloud too.
  */
 export function getKindConfig(
 	kind: NodeKind,
@@ -2154,7 +2169,12 @@ export function getKindConfig(
 			...base.sections,
 			{
 				id: "template-knobs",
-				title: "Advanced",
+				// Not "Advanced": the database and cache cards already have a hand-written section of
+				// that name, and two sections with one title read as one section shown twice. These are
+				// the settings THIS cloud's template exposes, so the title says whose they are. Merged
+				// into the hand-written one instead, the scope below would have to cover fields that
+				// apply on every cloud.
+				title: `${getProvider(provider).shortName} settings`,
 				tier: "advanced",
 				// Scoped to the cloud it was generated for, so a node that changes provider cannot keep
 				// showing the previous cloud's variables while the section is still mounted.
