@@ -20,6 +20,7 @@ import { evidenceRouter } from "@/lib/rpc/procedures/evidence";
 import { giftsRouter } from "@/lib/rpc/procedures/gifts";
 import { jobsRouter } from "@/lib/rpc/procedures/jobs";
 import { membersRouter } from "@/lib/rpc/procedures/members";
+import { notificationsRouter } from "@/lib/rpc/procedures/notifications";
 import { overviewRouter } from "@/lib/rpc/procedures/overview";
 import { projectsRouter } from "@/lib/rpc/procedures/projects";
 import { proposalsRouter } from "@/lib/rpc/procedures/proposals";
@@ -56,6 +57,7 @@ export const router = {
 	gifts: giftsRouter,
 	jobs: jobsRouter,
 	members: membersRouter,
+	notifications: notificationsRouter,
 	overview: overviewRouter,
 	projects: projectsRouter,
 	proposals: proposalsRouter,

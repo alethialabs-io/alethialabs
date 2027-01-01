@@ -39,7 +39,11 @@ import { type GiftNotice, readGiftNotice } from "@/lib/gifts/banner";
  */
 function isShellRead(query: Query): boolean {
 	const [path] = query.queryKey;
-	return query.state.status === "success" && Array.isArray(path) && path[0] === "workspace";
+	return (
+		query.state.status === "success" &&
+		Array.isArray(path) &&
+		(path[0] === "workspace" || (path[0] === "notifications" && path[1] === "mark"))
+	);
 }
 
 /**
@@ -197,6 +201,9 @@ export default async function OrgLayout({
 		queryClient.prefetchQuery(rpc.workspace.recentJobs.queryOptions()),
 		queryClient.prefetchQuery(rpc.workspace.supportCases.queryOptions()),
 		queryClient.prefetchQuery(rpc.workspace.setupGuide.queryOptions()),
+		// The person's bell read mark: one primary-key row, so the bell's unread state is right on
+		// the server render instead of flipping when a client fetch lands.
+		queryClient.prefetchQuery(rpc.notifications.mark.queryOptions()),
 	]);
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isShellRead })}>

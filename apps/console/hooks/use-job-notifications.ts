@@ -2,11 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { useRecentJobsQuery } from "@/lib/query/use-jobs-query";
 import { readStatusOf, type ReadStatus, type StatusQuery } from "@/lib/query/read-status";
-import { useNotificationsStore } from "@/lib/stores/use-notifications-store";
 import { NOTIFY_JOB_TYPES } from "@/lib/jobs/toast-copy";
 import type {
 	ProvisionJobStatus as PublicProvisionJobStatus,
@@ -22,6 +21,8 @@ export interface JobNotification {
 	environmentName: string | null;
 	/** ISO timestamp of completion (or of creation, when the store kept no completion time). */
 	createdAt: string;
+	/** What opening this row records as read in this visit (hooks/use-notifications-mark.ts). */
+	readKey: string;
 	read: boolean;
 }
 
@@ -64,26 +65,23 @@ export function notificationFeed(
 	};
 }
 
+/** Whether a bell entry is unread: its overlay key and when it happened (hooks/use-notifications-mark.ts). */
+export type IsUnread = (readKey: string, at: string) => boolean;
+
 /**
- * Derives the notifications-bell feed live from the shared jobs query plus the persisted
- * read-state store. Pure (no toasts — those live in `use-job-toasts.ts`) and stateless, so
- * the feed is always correct and survives navigation/reloads (the old hook kept an ephemeral
- * list that emptied on every remount). It lists only FINISHED jobs (SPEC §5.5 item 1: "once they
- * finish"); a running job is on its own page and row, not in the bell. The unread count is
- * {@link jobWantsAttention}: failed and cancelled jobs not yet read, never a success.
+ * Derives the notifications-bell feed live from the shared jobs query. Pure (no toasts — those live
+ * in `use-job-toasts.ts`) and stateless. It lists only FINISHED jobs (SPEC §5.5 item 1: "once they
+ * finish"); a running job is on its own page and row, not in the bell. A job is read unless it
+ * finished after the person's server read mark and was not opened in this visit (`isUnread`); the
+ * unread count is {@link jobWantsAttention}: failed and cancelled jobs not yet read, never a success.
  *
  * Only the viewer's own jobs (SPEC §5.5: the bell does not carry teammates' jobs, #10094); until the
  * viewer is known, none.
  */
-export function useJobNotifications() {
+export function useJobNotifications(isUnread: IsUnread) {
 	const jobsQuery = useRecentJobsQuery();
 	const jobs = jobsQuery.data;
 	const viewerId = useViewer().viewer?.id ?? null;
-	const readJobIds = useNotificationsStore((s) => s.readJobIds);
-	const markRead = useNotificationsStore((s) => s.markRead);
-	const markAllReadStore = useNotificationsStore((s) => s.markAllRead);
-
-	const readSet = useMemo(() => new Set(readJobIds), [readJobIds]);
 
 	const notifications = useMemo<JobNotification[]>(() => {
 		// getJobs() already returns newest-first; take the most recent notifiable ones.
@@ -97,39 +95,29 @@ export function useJobNotifications() {
 			)
 			.slice(0, MAX_NOTIFICATIONS)
 			.map((j) => {
-				const ts = j.completed_at ?? j.created_at;
+				const createdAt = new Date(j.completed_at ?? j.created_at).toISOString();
+				const readKey = `job:${j.id}`;
 				return {
 					jobId: j.id,
 					jobType: j.job_type,
 					status: j.status,
 					projectName: j.project_name,
 					environmentName: j.environment_name,
-					createdAt: new Date(ts).toISOString(),
-					read: readSet.has(j.id),
+					createdAt,
+					readKey,
+					read: !isUnread(readKey, createdAt),
 				};
 			});
-	}, [jobs, readSet, viewerId]);
+	}, [jobs, isUnread, viewerId]);
 
 	const unreadCount = useMemo(
 		() => notifications.filter(jobWantsAttention).length,
 		[notifications],
 	);
 
-	const markAsRead = useCallback(
-		(jobId: string) => markRead(jobId),
-		[markRead],
-	);
-
-	const markAllRead = useCallback(
-		() => markAllReadStore(notifications.map((n) => n.jobId)),
-		[markAllReadStore, notifications],
-	);
-
 	return {
 		notifications,
 		unreadCount,
-		markAsRead,
-		markAllRead,
 		feed: notificationFeed(jobsQuery),
 	};
 }

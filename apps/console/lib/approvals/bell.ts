@@ -62,6 +62,12 @@ export interface BellApprovalEntry {
 	credential_name: string | null;
 	/** ISO time. Waiting: when the request expires. Decided: when it was decided. */
 	at: string;
+	/**
+	 * ISO time the bell measures "new" by against the person's read mark: when the request was made
+	 * (waiting) or decided (decided). Waiting's `at` is its expiry, which says nothing about whether
+	 * the person has seen it.
+	 */
+	news_at: string;
 }
 
 /** The bell's approvals read. */
@@ -129,6 +135,7 @@ export async function readApprovalBell(
 						person_name: row.requester_name,
 						credential_name: row.requester_credential_name,
 						at: row.expires_at,
+						news_at: row.created_at,
 					}
 				: {
 						key: `waiting:${row.id}`,
@@ -143,6 +150,7 @@ export async function readApprovalBell(
 						person_name: row.requester_name,
 						credential_name: row.requester_credential_name,
 						at: row.expires_at,
+						news_at: row.created_at,
 					},
 	);
 
@@ -164,6 +172,7 @@ export async function readApprovalBell(
 							person_name: a.approver_name,
 							credential_name: null,
 							at: a.decided_at,
+							news_at: a.decided_at,
 						},
 					]
 				: [],
@@ -184,6 +193,7 @@ export async function readApprovalBell(
 							person_name: c.approver_name,
 							credential_name: null,
 							at: c.decided_at,
+							news_at: c.decided_at,
 						},
 					]
 				: [],
