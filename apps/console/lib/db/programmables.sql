@@ -36,7 +36,7 @@ BEGIN
     'project_nosql_tables', 'project_container_registries', 'project_helm_registries', 'project_secrets',
     'project_storage_buckets', 'project_chart_workloads', 'jobs',
     'environment_protection_rules', 'environment_promotions',
-    'support_cases', 'deployments'
+    'support_cases', 'deployments', 'cluster_upgrade_runs'
   ]) LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %1$s_updated_at ON public.%1$I', tbl);
     EXECUTE format(
@@ -4590,6 +4590,264 @@ DO $$ BEGIN
     EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.deployments FROM alethia_app';
     EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.deployment_revisions FROM alethia_app';
     EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.deployment_events FROM alethia_app';
+  END IF;
+END $$;
+
+-- ── The cluster upgrade tables (GP-D7-06, #10691; lib/db/schema/upgrades.ts) ─────────────────────────
+--
+-- THE ORG IS THE DATABASE'S COPY, as for deployments: runs take org_id from their project
+-- (derive_component_org_id), stages from their run (derive_org_id_from_parent). A project that changes
+-- org takes its runs along, and a run that changes org takes its stages. Not named `_set_org_id`: see
+-- the deployments block above.
+DROP TRIGGER IF EXISTS cluster_upgrade_runs_derive_org_id ON public.cluster_upgrade_runs;
+CREATE TRIGGER cluster_upgrade_runs_derive_org_id
+  BEFORE INSERT OR UPDATE OF project_id, org_id ON public.cluster_upgrade_runs
+  FOR EACH ROW EXECUTE FUNCTION public.derive_component_org_id();
+
+DROP TRIGGER IF EXISTS cluster_upgrade_stages_derive_org_id ON public.cluster_upgrade_stages;
+CREATE TRIGGER cluster_upgrade_stages_derive_org_id
+  BEFORE INSERT OR UPDATE OF run_id, org_id ON public.cluster_upgrade_stages
+  FOR EACH ROW EXECUTE FUNCTION public.derive_org_id_from_parent('cluster_upgrade_runs', 'run_id');
+
+CREATE OR REPLACE FUNCTION public.propagate_project_org_id_to_cluster_upgrade_runs()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  UPDATE public.cluster_upgrade_runs SET org_id = NEW.org_id
+   WHERE project_id = NEW.id AND org_id IS DISTINCT FROM NEW.org_id;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS projects_propagate_org_id_to_cluster_upgrade_runs ON public.projects;
+CREATE TRIGGER projects_propagate_org_id_to_cluster_upgrade_runs
+  AFTER UPDATE OF org_id ON public.projects
+  FOR EACH ROW WHEN (OLD.org_id IS DISTINCT FROM NEW.org_id)
+  EXECUTE FUNCTION public.propagate_project_org_id_to_cluster_upgrade_runs();
+
+CREATE OR REPLACE FUNCTION public.propagate_cluster_upgrade_run_org_id()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  UPDATE public.cluster_upgrade_stages SET org_id = NEW.org_id
+   WHERE run_id = NEW.id AND org_id IS DISTINCT FROM NEW.org_id;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS cluster_upgrade_runs_propagate_org_id ON public.cluster_upgrade_runs;
+CREATE TRIGGER cluster_upgrade_runs_propagate_org_id
+  AFTER UPDATE OF org_id ON public.cluster_upgrade_runs
+  FOR EACH ROW WHEN (OLD.org_id IS DISTINCT FROM NEW.org_id)
+  EXECUTE FUNCTION public.propagate_cluster_upgrade_run_org_id();
+
+-- A run's environment must be one of its project's, and its cluster that environment's cluster. RLS
+-- checks org_id only; nothing there ties the ids to each other. A run is created against a cluster
+-- that exists (cluster_id NULL only ever arrives later, by the cluster's deletion), and a rollback
+-- must undo a SUCCEEDED run of the same cluster. INSERT only: cluster_upgrade_runs_keep_history
+-- refuses any later change of these columns. Invoker rights, as deployments_bind_target.
+CREATE OR REPLACE FUNCTION public.cluster_upgrade_runs_bind()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.cluster_id IS NULL THEN
+    RAISE EXCEPTION 'cluster_upgrade_runs: a run must name the cluster it upgrades'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.project_environments e
+                  WHERE e.id = NEW.environment_id AND e.project_id = NEW.project_id) THEN
+    RAISE EXCEPTION 'cluster_upgrade_runs: environment % is not an environment of project %', NEW.environment_id, NEW.project_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.project_cluster c
+                  WHERE c.id = NEW.cluster_id AND c.project_id = NEW.project_id
+                    AND c.environment_id = NEW.environment_id) THEN
+    RAISE EXCEPTION 'cluster_upgrade_runs: cluster % is not the cluster of environment %', NEW.cluster_id, NEW.environment_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.rollback_of_run_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.cluster_upgrade_runs r
+                  WHERE r.id = NEW.rollback_of_run_id AND r.cluster_id = NEW.cluster_id
+                    AND r.state = 'succeeded') THEN
+    RAISE EXCEPTION 'cluster_upgrade_runs: run % is not a succeeded run of cluster %', NEW.rollback_of_run_id, NEW.cluster_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS cluster_upgrade_runs_bind ON public.cluster_upgrade_runs;
+CREATE TRIGGER cluster_upgrade_runs_bind
+  BEFORE INSERT ON public.cluster_upgrade_runs
+  FOR EACH ROW EXECUTE FUNCTION public.cluster_upgrade_runs_bind();
+
+-- HISTORY IS KEPT (the schema file's header). On every UPDATE of a run:
+--   * The columns that say WHAT was asked, by whom, are immutable: everything except the mutable list
+--     below. A column added later is immutable until it is added to that list on purpose.
+--   * cluster_id may only become NULL, which is the cluster's deletion (ON DELETE SET NULL). A live run
+--     whose cluster is deleted is ended here as `abandoned`, with the reason, so it never stays live
+--     against nothing.
+--   * Once approved, the approval and everything it binds (plan digest, pre-flight receipt, digest and
+--     findings) are immutable; the plan job may only be pruned (NULL).
+--   * A final run is frozen: only org_id (propagation), the plan job's pruning and the one transition
+--     succeeded → rolled_back may touch it.
+CREATE OR REPLACE FUNCTION public.cluster_upgrade_runs_keep_history()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+  mutable CONSTANT text[] := ARRAY['org_id', 'cluster_id', 'state', 'preflight_receipt_ref', 'preflight_digest',
+    'preflight_findings', 'preflight_finished_at', 'plan_job_id', 'plan_digest', 'approval_id', 'approved_at',
+    'started_at', 'finished_at', 'rollback_until', 'receipt_ref', 'receipt_digest', 'outcome_reason', 'updated_at'];
+  live CONSTANT text[] := ARRAY['preflight', 'awaiting_approval', 'approved', 'running', 'paused', 'stopped'];
+BEGIN
+  IF (to_jsonb(NEW) - mutable) IS DISTINCT FROM (to_jsonb(OLD) - mutable) THEN
+    RAISE EXCEPTION 'cluster_upgrade_runs: run % keeps what was asked; start a new run instead', OLD.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.cluster_id IS DISTINCT FROM OLD.cluster_id THEN
+    IF NEW.cluster_id IS NOT NULL
+       OR (to_jsonb(NEW) - ARRAY['cluster_id', 'org_id', 'updated_at']) IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['cluster_id', 'org_id', 'updated_at']) THEN
+      RAISE EXCEPTION 'cluster_upgrade_runs: run % cannot move to another cluster', OLD.id
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.state = ANY (live) THEN
+      NEW.state := 'abandoned';
+      NEW.finished_at := greatest(now(), OLD.started_at);
+      NEW.outcome_reason := 'The cluster was deleted before the upgrade finished.';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.plan_job_id IS DISTINCT FROM OLD.plan_job_id AND NEW.plan_job_id IS NOT NULL AND OLD.approved_at IS NOT NULL THEN
+    RAISE EXCEPTION 'cluster_upgrade_runs: run % was approved for its plan; start a new run for another', OLD.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.approved_at IS NOT NULL AND (
+       NEW.approval_id IS DISTINCT FROM OLD.approval_id OR NEW.approved_at IS DISTINCT FROM OLD.approved_at
+       OR NEW.plan_digest IS DISTINCT FROM OLD.plan_digest OR NEW.preflight_digest IS DISTINCT FROM OLD.preflight_digest
+       OR NEW.preflight_receipt_ref IS DISTINCT FROM OLD.preflight_receipt_ref
+       OR NEW.preflight_findings IS DISTINCT FROM OLD.preflight_findings) THEN
+    RAISE EXCEPTION 'cluster_upgrade_runs: run % keeps the approval and what it binds; start a new run instead', OLD.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NOT (OLD.state = ANY (live)) THEN
+    IF (to_jsonb(NEW) - ARRAY['org_id', 'plan_job_id', 'state', 'updated_at'])
+         IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['org_id', 'plan_job_id', 'state', 'updated_at'])
+       OR (NEW.state IS DISTINCT FROM OLD.state AND NOT (OLD.state = 'succeeded' AND NEW.state = 'rolled_back')) THEN
+      RAISE EXCEPTION 'cluster_upgrade_runs: run % is finished (%) and is kept as it ended', OLD.id, OLD.state
+        USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS cluster_upgrade_runs_keep_history ON public.cluster_upgrade_runs;
+CREATE TRIGGER cluster_upgrade_runs_keep_history
+  BEFORE UPDATE ON public.cluster_upgrade_runs
+  FOR EACH ROW EXECUTE FUNCTION public.cluster_upgrade_runs_keep_history();
+
+-- A stage is added only to a LIVE run, and a retry (attempt n > 1) only after attempt n-1 of the same
+-- stage (same kind and name) failed or was refused. A stage's identity and requester are immutable, and a final
+-- stage is frozen except for org_id (propagation) and its job's pruning (job_id → NULL).
+CREATE OR REPLACE FUNCTION public.cluster_upgrade_stages_keep_history()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+  final CONSTANT text[] := ARRAY['succeeded', 'failed', 'skipped', 'refused', 'cancelled'];
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NOT EXISTS (SELECT 1 FROM public.cluster_upgrade_runs r
+                    WHERE r.id = NEW.run_id
+                      AND r.state IN ('preflight', 'awaiting_approval', 'approved', 'running', 'paused', 'stopped')) THEN
+      RAISE EXCEPTION 'cluster_upgrade_stages: run % is not live; a finished run gets no new stage', NEW.run_id
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.attempt > 1 AND NOT EXISTS (SELECT 1 FROM public.cluster_upgrade_stages s
+                    WHERE s.run_id = NEW.run_id AND s.ordinal = NEW.ordinal AND s.attempt = NEW.attempt - 1
+                      AND s.kind = NEW.kind AND s.name = NEW.name AND s.state IN ('failed', 'refused')) THEN
+      RAISE EXCEPTION 'cluster_upgrade_stages: attempt % of stage % follows no failed attempt', NEW.attempt, NEW.ordinal
+        USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id OR NEW.run_id IS DISTINCT FROM OLD.run_id
+     OR NEW.ordinal IS DISTINCT FROM OLD.ordinal OR NEW.attempt IS DISTINCT FROM OLD.attempt
+     OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.name IS DISTINCT FROM OLD.name
+     OR NEW.target_version IS DISTINCT FROM OLD.target_version OR NEW.created_at IS DISTINCT FROM OLD.created_at
+     OR NEW.actor_kind IS DISTINCT FROM OLD.actor_kind OR NEW.actor_id IS DISTINCT FROM OLD.actor_id
+     OR NEW.via IS DISTINCT FROM OLD.via OR NEW.client IS DISTINCT FROM OLD.client
+     OR NEW.credential_ref IS DISTINCT FROM OLD.credential_ref OR NEW.command_id IS DISTINCT FROM OLD.command_id THEN
+    RAISE EXCEPTION 'cluster_upgrade_stages: stage % keeps its place and target; a retry is a new attempt', OLD.id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.state = ANY (final) AND (
+       (to_jsonb(NEW) - ARRAY['org_id', 'job_id']) IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['org_id', 'job_id'])
+       OR (NEW.job_id IS DISTINCT FROM OLD.job_id AND NEW.job_id IS NOT NULL)) THEN
+    RAISE EXCEPTION 'cluster_upgrade_stages: stage % is finished (%) and is kept as it ended', OLD.id, OLD.state
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS cluster_upgrade_stages_keep_history ON public.cluster_upgrade_stages;
+CREATE TRIGGER cluster_upgrade_stages_keep_history
+  BEFORE INSERT OR UPDATE ON public.cluster_upgrade_stages
+  FOR EACH ROW EXECUTE FUNCTION public.cluster_upgrade_stages_keep_history();
+
+-- NOT DELETED DIRECTLY. A run or stage goes only with its environment or project (a cascade, which
+-- fires this at trigger depth 2 or more, from the foreign key's own trigger). A DELETE statement
+-- naming these tables fires it at depth 1 and is refused, on every role: there is no retention pass
+-- to make room for (the schema file's RETENTION).
+CREATE OR REPLACE FUNCTION public.cluster_upgrade_keep_history_on_delete()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF pg_trigger_depth() < 2 THEN
+    RAISE EXCEPTION '%: upgrade history is kept; it goes only with its environment', TG_TABLE_NAME
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN OLD;
+END;
+$$;
+
+DO $$
+DECLARE tbl TEXT;
+BEGIN
+  FOR tbl IN SELECT unnest(ARRAY['cluster_upgrade_runs', 'cluster_upgrade_stages']) LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS %1$s_keep_history_on_delete ON public.%1$I', tbl);
+    EXECUTE format(
+      'CREATE TRIGGER %1$s_keep_history_on_delete BEFORE DELETE ON public.%1$I
+         FOR EACH ROW EXECUTE FUNCTION public.cluster_upgrade_keep_history_on_delete()', tbl);
+  END LOOP;
+END $$;
+
+-- ROW SECURITY. Org-bounded reads, the projects/jobs arm (NULL GUCs deny). The app role writes
+-- nothing: runs and stages are written by the upgrade executor on the service role, and a request
+-- reaches it through the approval path, never as a row the caller inserts. The write grants are
+-- revoked so an attempt fails loudly. ENABLE first; not FORCEd, as no table here is.
+DO $$
+DECLARE tbl TEXT;
+BEGIN
+  FOR tbl IN SELECT unnest(ARRAY['cluster_upgrade_runs', 'cluster_upgrade_stages']) LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS owner_all ON public.%I', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS org_read ON public.%I', tbl);
+    EXECUTE format(
+      'CREATE POLICY org_read ON public.%I FOR SELECT
+         USING (org_id = current_setting(''app.current_org'', true)::uuid
+                OR org_id = current_setting(''app.current_owner'', true)::uuid)', tbl);
+  END LOOP;
+END $$;
+
+-- The top-of-file GRANT re-runs on every migrate, so these REVOKEs must stay below it.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.cluster_upgrade_runs FROM alethia_app';
+    EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.cluster_upgrade_stages FROM alethia_app';
   END IF;
 END $$;
 
