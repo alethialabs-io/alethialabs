@@ -189,12 +189,48 @@
 		},
 		"test": {
 			"title": "Test connection to {provider}",
-			"description": "Alethia reached the provider with the stored details. Nothing was changed.",
-			"running": "Testing the connection…",
-			"passed": "Passed",
-			"failed": "Failed",
-			"checkOk": "Passed:",
-			"checkFailed": "Failed:",
+			"intro": {
+				"saml": "Alethia checks the stored details. It does not contact the provider.",
+				"oidc": "Alethia fetches the provider's discovery document from the stored issuer and compares it with the stored details."
+			},
+			"running": "Checking…",
+			"verdict": {
+				"samlWellFormed": "The stored details are well-formed.",
+				"samlProblem": "A stored detail has a problem.",
+				"oidcReached": "Alethia reached the provider's discovery document, and it matches the stored details.",
+				"oidcReachedProblem": "Alethia reached the provider, but its discovery document does not match the stored details.",
+				"oidcNotReached": "Alethia could not reach the provider's discovery document.",
+				"incomplete": "The provider's stored details are incomplete. Register it again."
+			},
+			"badge": {
+				"wellFormed": "Well-formed",
+				"problem": "Problem found",
+				"reached": "Reached",
+				"notReached": "Not reached"
+			},
+			"proof": {
+				"saml": "Alethia did not contact the provider. Sign in once at the Start URL to prove the connection.",
+				"oidc": "Sign-in itself was not tested. Sign in once at the Start URL to prove it."
+			},
+			"checks": {
+				"cert": "Signing certificate",
+				"entrypoint": "IdP sign-on URL",
+				"discovery": "Discovery document",
+				"authorization_endpoint": "Authorization endpoint",
+				"token_endpoint": "Token endpoint",
+				"jwks_uri": "JWKS URI",
+				"issuer": "Issuer matches",
+				"config": "Provider details"
+			},
+			"detail": {
+				"certValidUntil": "valid until {date}",
+				"certExpired": "expired on {date}",
+				"certUnreadable": "could not be read as a certificate",
+				"notHttps": "not an https:// URL",
+				"missingFromDocument": "missing from the discovery document"
+			},
+			"checkOk": "Fine:",
+			"checkFailed": "Problem:",
 			"close": "Close"
 		}
 	},

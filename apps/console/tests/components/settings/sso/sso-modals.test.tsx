@@ -7,7 +7,8 @@
 // Verify domain: the DNS TXT record (Record, Value, each with Copy) and "Opening this again shows the
 // same record while it is valid."; the commonest answer — the record is not visible yet — in the
 // problem tone directly above the button it answers; a verified domain closes the modal.
-// Test connection: each check with its detail, passed or failed, in the modal where the admin is.
+// Test connection: each check with its detail, and a verdict that says only what was checked —
+// "reached" for a fetched OIDC discovery document, the stored details for SAML (no network call).
 // The notice: nothing for an owner, the owner-only settings and their owners for an admin, and for a
 // viewer without Manage members who holds it and who the owners are.
 
@@ -118,25 +119,100 @@ describe("Verify domain", () => {
 	});
 });
 
-describe("Test connection", () => {
-	it("lists each check with its detail, and says which failed", async () => {
+const OKTA_SAML: SsoProviderRow = { ...ENTRA, id: "row-okta", providerId: "okta", type: "saml", domain: "acme.example" };
+
+describe("Test connection says only what was checked", () => {
+	it("SAML: the stored details are well-formed, and Alethia says it did not contact the provider", async () => {
+		h.testSsoProvider.mockResolvedValue({
+			ok: true,
+			data: {
+				ok: true,
+				checks: [
+					{ id: "cert", label: "Signing certificate", ok: true, detail: "valid until 2027-01-31" },
+					{ id: "entrypoint", label: "IdP sign-on URL", ok: true, detail: "https://idp.example.com/saml/sso" },
+				],
+			},
+		});
+		render(<TestConnectionDialog provider={OKTA_SAML} onClose={vi.fn()} />);
+		const dialog = await screen.findByRole("dialog", { name: "Test connection to okta" });
+		expect(await within(dialog).findByText("The stored details are well-formed.")).toBeInTheDocument();
+		expect(within(dialog).getByText("Well-formed")).toBeInTheDocument();
+		expect(within(dialog).getByText("valid until 2027-01-31")).toBeInTheDocument();
+		expect(within(dialog).getByText("https://idp.example.com/saml/sso")).toBeInTheDocument();
+		expect(within(dialog).getByText(/Alethia did not contact the provider\. Sign in once at the Start URL/)).toBeInTheDocument();
+		expect(dialog.textContent ?? "").not.toMatch(/reached|Passed\b/);
+	});
+
+	it("SAML: an expired certificate is a problem, in the reader's words", async () => {
 		h.testSsoProvider.mockResolvedValue({
 			ok: true,
 			data: {
 				ok: false,
 				checks: [
-					{ id: "discovery", label: "Discovery document", ok: true, detail: "https://login.example/.well-known/openid-configuration" },
-					{ id: "jwks", label: "Signing keys", ok: false, detail: "The JWKS URL answered 404." },
+					{ id: "cert", label: "Signing certificate", ok: false, detail: "EXPIRED on 2026-05-01" },
+					{ id: "entrypoint", label: "IdP sign-on URL", ok: false, detail: "must be an https:// URL" },
+				],
+			},
+		});
+		render(<TestConnectionDialog provider={OKTA_SAML} onClose={vi.fn()} />);
+		const dialog = await screen.findByRole("dialog");
+		expect(await within(dialog).findByText("A stored detail has a problem.")).toBeInTheDocument();
+		expect(within(dialog).getByText("Problem found")).toBeInTheDocument();
+		expect(within(dialog).getByText("expired on 2026-05-01")).toBeInTheDocument();
+		expect(within(dialog).getByText("not an https:// URL")).toBeInTheDocument();
+		expect(within(dialog).getAllByText("Problem:")).toHaveLength(2);
+	});
+
+	it("OIDC: reached, when the discovery document was fetched and matches", async () => {
+		h.testSsoProvider.mockResolvedValue({
+			ok: true,
+			data: {
+				ok: true,
+				checks: [
+					{ id: "discovery", label: "Discovery document", ok: true, detail: "HTTP 200" },
+					{ id: "issuer", label: "Issuer matches", ok: true, detail: "https://login.example/t/v2.0" },
 				],
 			},
 		});
 		render(<TestConnectionDialog provider={ENTRA} onClose={vi.fn()} />);
 		const dialog = await screen.findByRole("dialog", { name: "Test connection to entra" });
-		expect(await within(dialog).findByText("Failed")).toBeInTheDocument();
-		expect(within(dialog).getByText("Discovery document")).toBeInTheDocument();
-		expect(within(dialog).getByText("The JWKS URL answered 404.")).toBeInTheDocument();
-		expect(within(dialog).getByText("Failed:")).toBeInTheDocument();
+		expect(await within(dialog).findByText("Reached")).toBeInTheDocument();
+		expect(within(dialog).getByText(/Alethia reached the provider's discovery document, and it matches/)).toBeInTheDocument();
+		expect(within(dialog).getByText(/Sign-in itself was not tested/)).toBeInTheDocument();
 		expect(h.testSsoProvider).toHaveBeenCalledWith({ id: "row-entra" });
+	});
+
+	it("OIDC: not reached, when the discovery fetch failed; never a bare Failed", async () => {
+		h.testSsoProvider.mockResolvedValue({
+			ok: true,
+			data: {
+				ok: false,
+				checks: [{ id: "discovery", label: "Discovery document", ok: false, detail: "This destination isn't publicly reachable over HTTPS." }],
+			},
+		});
+		render(<TestConnectionDialog provider={ENTRA} onClose={vi.fn()} />);
+		const dialog = await screen.findByRole("dialog");
+		expect(await within(dialog).findByText("Not reached")).toBeInTheDocument();
+		expect(within(dialog).getByText("Alethia could not reach the provider's discovery document.")).toBeInTheDocument();
+		expect(within(dialog).getByText("This destination isn't publicly reachable over HTTPS.")).toBeInTheDocument();
+		expect(within(dialog).queryByText("Failed")).toBeNull();
+	});
+
+	it("OIDC: reached but mismatched says both halves", async () => {
+		h.testSsoProvider.mockResolvedValue({
+			ok: true,
+			data: {
+				ok: false,
+				checks: [
+					{ id: "discovery", label: "Discovery document", ok: true, detail: "HTTP 200" },
+					{ id: "jwks_uri", label: "JWKS URI", ok: false, detail: "missing from the discovery document" },
+				],
+			},
+		});
+		render(<TestConnectionDialog provider={ENTRA} onClose={vi.fn()} />);
+		const dialog = await screen.findByRole("dialog");
+		expect(await within(dialog).findByText(/Alethia reached the provider, but its discovery document does not match/)).toBeInTheDocument();
+		expect(within(dialog).getByText("missing from the discovery document")).toBeInTheDocument();
 	});
 });
 

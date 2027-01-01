@@ -365,6 +365,9 @@ export function SignInRequirementsEditor({
 			);
 		}
 		const lapsed = !entitlements.requireSecondFactor && on;
+		// What must be true before this switch can turn on, said in the row's own text: a disabled button
+		// carries no meaning a reader can see, so the reason is never left to its tooltip alone.
+		const blockedBy = !on && sub ? secondFactorReason : null;
 		return (
 			<PolicyRow
 				key={key}
@@ -376,7 +379,7 @@ export function SignInRequirementsEditor({
 						: copy.description
 				}
 				control={
-					<DisabledReason reason={!on && sub ? secondFactorReason : null}>
+					<DisabledReason reason={blockedBy}>
 						{/* The visible label stays "Turn on…"; the ACCESSIBLE name carries the row's title. This
 						    section shares a page with SSO enforcement's own "Turn on…" and holds three of
 						    its own, so without it a screen reader hears four identical buttons — and the
@@ -392,7 +395,13 @@ export function SignInRequirementsEditor({
 						</Button>
 					</DisabledReason>
 				}
-			/>
+			>
+				{blockedBy ? (
+					<p className="text-ui-sm font-medium text-text-primary" data-slot="policy-row-blocked-by">
+						{blockedBy}
+					</p>
+				) : null}
+			</PolicyRow>
 		);
 	};
 

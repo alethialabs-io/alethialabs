@@ -3,9 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // TEST CONNECTION's answer (org settings design 2026-12-31, Δ1: Test connection moved into the
-// provider row's menu). The test is a real preflight run by the enterprise port — OIDC: the issuer's
-// discovery document; SAML: the signing certificate and the sign-on URL — and its answer is a list of
-// checks, each with a detail. A row menu has nowhere to show a list, and a toast is the wrong place for
+// provider row's menu). The test is a preflight run by the enterprise port — OIDC: the issuer's
+// discovery document, fetched; SAML: the stored signing certificate and sign-on URL, read without any
+// network call — and its answer is a list of checks, each with a detail. What the modal may claim
+// follows what was checked (connection-verdict.ts): "reached" only for a fetched OIDC document, never
+// for SAML, and never a bare "Passed". A row menu has nowhere to show a list, and a toast is the wrong place for
 // a failed check (it times out on the one sentence the admin needs), so the checks open in a small
 // modal where the admin is looking. The test changes nothing, so nothing is invalidated.
 
@@ -26,6 +28,7 @@ import { useEffect, useRef, useState } from "react";
 import { type SsoProviderRow, type SsoTestResult, testSsoProvider } from "@/app/server/actions/sso";
 import { RegionNotice, useRegionNotice } from "@/lib/actions/region-notice";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
+import { checkDetail, connectionVerdict, isKnownCheck, verdictBadge } from "./connection-verdict";
 
 /** The props of {@link TestConnectionDialog}. */
 export interface TestConnectionDialogProps {
@@ -67,21 +70,30 @@ function TestConnectionBody({ provider, onClose }: { provider: SsoProviderRow; o
 		run.current({ id: rowId });
 	}, [rowId]);
 
+	// Only an OIDC test makes a network call (the discovery document); a SAML test, and a provider with
+	// no stored protocol, read the stored details alone. The words follow that (connection-verdict.ts).
+	const kind = provider.type === "oidc" ? "oidc" : "saml";
+	const verdict = result ? connectionVerdict(provider.type, result) : null;
+	const badge = verdict ? verdictBadge(verdict) : null;
+
 	return (
 		<>
 			<DialogHeader>
 				<DialogTitle>{t("title", { provider: provider.providerId })}</DialogTitle>
-				<DialogDescription>{t("description")}</DialogDescription>
+				<DialogDescription>{t(`intro.${kind}`)}</DialogDescription>
 			</DialogHeader>
 			<div className="grid min-w-0 gap-3" aria-busy={testing.isPending || undefined}>
-				{result ? (
+				{result && verdict && badge ? (
 					<>
-						<div>
-							<StatusBadge
-								status={result.ok ? "passed" : "failed"}
-								tier={result.ok ? "active" : "failed"}
-								label={result.ok ? t("passed") : t("failed")}
-							/>
+						<div className="grid gap-1.5" data-slot="sso-test-verdict">
+							<div>
+								<StatusBadge
+									status={badge.badge}
+									tier={badge.ok ? "active" : "failed"}
+									label={t(`badge.${badge.badge}`)}
+								/>
+							</div>
+							<p className="text-ui-sm font-medium text-text-primary">{t(`verdict.${verdict}`)}</p>
 						</div>
 						<ul className="grid gap-2">
 							{result.checks.map((c) => (
@@ -93,12 +105,15 @@ function TestConnectionBody({ provider, onClose }: { provider: SsoProviderRow; o
 									)}
 									<span className="min-w-0 text-ui-sm text-text-primary">
 										<span className="sr-only">{c.ok ? t("checkOk") : t("checkFailed")} </span>
-										{c.label}
-										<span className="block break-all font-mono text-ui-xs text-text-secondary">{c.detail}</span>
+										{isKnownCheck(c.id) ? t(`checks.${c.id}`) : c.label}
+										<CheckDetailText detail={c.detail} />
 									</span>
 								</li>
 							))}
 						</ul>
+						<p className="text-ui-sm text-text-secondary" data-slot="sso-test-proof">
+							{t(`proof.${kind}`)}
+						</p>
 					</>
 				) : testing.isPending ? (
 					<div className="grid gap-2">
@@ -116,4 +131,17 @@ function TestConnectionBody({ provider, onClose }: { provider: SsoProviderRow; o
 			</DialogFooter>
 		</>
 	);
+}
+
+/** One check's detail: a fixed phrase of the port in the reader's language, anything else as data. */
+function CheckDetailText({ detail }: { detail: string }) {
+	const t = useTranslations("access.sso.test.detail");
+	const read = checkDetail(detail);
+	const text =
+		read.key === null
+			? read.raw
+			: read.key === "certValidUntil" || read.key === "certExpired"
+				? t(read.key, { date: read.date })
+				: t(read.key);
+	return <span className="block break-all font-mono text-ui-xs text-text-secondary">{text}</span>;
 }

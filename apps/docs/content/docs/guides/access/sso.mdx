@@ -79,6 +79,10 @@ When it passes, the provider shows **Connected**, and SSO sign-in is on.
 Open the provider's row menu and select **Test connection**. Then sign in at the **Start URL** with an account on the
 email domain.
 
+**Test connection** does not sign anyone in. For an OIDC provider it fetches the discovery
+document from your issuer. For a SAML provider it checks the stored certificate and sign-on URL
+only, and does not contact your IdP. Signing in is what proves the connection.
+
 The first time someone signs in through SSO, Alethia adds them to the organization with the
 least-privileged role. From then on they are an ordinary
 [member](/guides/access/members-and-invitations), and you change their access with

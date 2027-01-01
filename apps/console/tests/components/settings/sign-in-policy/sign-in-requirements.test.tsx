@@ -110,6 +110,21 @@ describe("the switches, as E5-UI's rows", () => {
 		expect(screen.getAllByText("Turn on Require a second factor first.").length).toBeGreaterThan(0);
 	});
 
+	it("a switch that waits for another says so in its row's visible text, not only on the disabled button", () => {
+		const first = renderEditor(boot());
+		for (const title of ["Accept only passkeys and security keys", "Require MFA from your identity provider"]) {
+			const reason = row(title).querySelector("[data-slot='policy-row-blocked-by']");
+			expect(reason).toHaveTextContent("Turn on Require a second factor first.");
+		}
+		expect(row("Require a second factor").querySelector("[data-slot='policy-row-blocked-by']")).toBeNull();
+		first.unmount();
+		// Once the first is on, nothing waits, and no row carries the line.
+		const on = boot();
+		on.policy.requireSecondFactor = true;
+		renderEditor(on);
+		expect(document.querySelector("[data-slot='policy-row-blocked-by']")).toBeNull();
+	});
+
 	it("no switch's accessible name is SSO enforcement's bare Turn on… / Turn off…", () => {
 		// The section shares Settings › SSO with `enforcement-section.tsx`, whose button is named
 		// exactly "Turn on…". The destructive-control audit matches `sso.enforcement.on` by that name

@@ -563,6 +563,7 @@ Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
 - 2027-01-01 · building — Rebuilt to the signed-off 2026-12-31 design: the provider rail and filter bar became one bounded table with a row menu; the 680 provider modal holds every stored detail and opens read-only for viewers; enforcement no longer repeats the verified providers and domains; one page notice names the owners and the Manage members holders; a Pro organization sees one upsell.
+- 2027-01-01 · building — Real-data look round 4 sent back two findings, both fixed: Test connection now says only what was checked (a SAML test reads the stored details and says the provider was not contacted; reached is claimed only for a fetched OIDC discovery document), and the two sign-in switches that wait for a second factor say so in their row text.
 
 <a id="settings-classification"></a>
 
