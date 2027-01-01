@@ -259,6 +259,7 @@ const COMPONENT_OF_ROOT_FILE = {
 	"civo/connector-providers.tf": "platform",
 	"civo/dns.tf": "dns",
 	"civo/network.tf": "network",
+	"hetzner/api_lb.tf": "cluster",
 	"hetzner/buckets.tf": "bucket",
 	"hetzner/cilium.tf": "cluster",
 	"hetzner/connector-providers.tf": "platform",

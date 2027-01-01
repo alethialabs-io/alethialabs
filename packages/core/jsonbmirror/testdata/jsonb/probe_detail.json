@@ -5,6 +5,8 @@
   "serverVersion": "v1.31.4",
   "nodeCount": 3,
   "readyNodeCount": 2,
+  "controlPlaneNodeCount": 3,
+  "readyControlPlaneNodeCount": 2,
   "latencyMs": 84,
   "error": "1 node NotReady: worker-2 (KubeletNotReady)",
   "gone": true,

@@ -107,7 +107,35 @@ func (p *hetznerProvider) ValidateConfig(config *types.ProjectConfig) error {
 	if err := validateHetznerClusterVersion(config); err != nil {
 		return err
 	}
+	if err := validateHetznerControlPlaneNodes(config); err != nil {
+		return err
+	}
 	return validateNetworkCIDR(config, "network_cidr", hetznerMaxNetworkPrefix)
+}
+
+// validateHetznerControlPlaneNodes refuses a control-plane size other than 1 or 3 (#10725) with the
+// design contract's sentence, word for word (types.ControlPlaneQuorumReason — the console's
+// CONTROL_PLANE_QUORUM_REASON and the template's control_plane_count validation say the same). Unset
+// is the environment's default and always valid.
+func validateHetznerControlPlaneNodes(config *types.ProjectConfig) error {
+	n := config.Cluster.ControlPlaneNodes
+	if n == nil || *n == 1 || *n == 3 {
+		return nil
+	}
+	return fmt.Errorf("invalid project configuration: cluster.control_plane_nodes is %d. %s", *n, types.ControlPlaneQuorumReason)
+}
+
+// hetznerControlPlaneCount returns the control-plane size the template is asked for, and whether a
+// person chose it: the design's control_plane_nodes when set, else the tier default
+// (types.DefaultControlPlaneNodes on EnvironmentTier — not EnvironmentStage, which carries the
+// environment's name: 3 for production, 1 otherwise). A cluster that already runs keeps
+// the size it was built with whatever this says (infra/templates/project/hetzner/api_lb.tf, THE
+// EXISTING-CLUSTER RULE): a default is kept quietly, an explicit different size is refused at plan.
+func hetznerControlPlaneCount(config *types.ProjectConfig) (count int, explicit bool) {
+	if n := config.Cluster.ControlPlaneNodes; n != nil {
+		return *n, true
+	}
+	return types.DefaultControlPlaneNodes(types.CloudProviderHetzner, config.EnvironmentTier), false
 }
 
 // HetznerKubernetesVersion is the Kubernetes version a Hetzner cluster installs: Talos v1.13.6's
@@ -170,7 +198,7 @@ func k8sMinor(v string) string {
 // a new `tfvars[...]` fails the suite until it is listed here.
 var hetznerRootReserved = []string{
 	"buckets", "classification_tags", "cloud_dns_enabled", "control_plane_arch",
-	"control_plane_count", "control_plane_server_type", "dns_hosted_zone", "dns_main_domain",
+	"control_plane_count", "control_plane_count_explicit", "control_plane_server_type", "dns_hosted_zone", "dns_main_domain",
 	"environment", "hcloud_token", "hetzner_s3_access_key", "hetzner_s3_endpoint",
 	"hetzner_s3_region", "hetzner_s3_secret_key", "incluster_registry_hosts", "kubernetes_version",
 	"network_allowed_cidr_blocks", "network_cidr", "network_id", "pod_cidr", "project_name",
@@ -209,14 +237,14 @@ func (p *hetznerProvider) ProviderTfvars(config *types.ProjectConfig) map[string
 		workerCount = config.Cluster.NodeMinSize
 	}
 
-	// Control-plane: single node by default (minimal/cheapest). A floating-IP API
-	// endpoint keeps kubeconfig stable if this later grows to a 3-node HA quorum.
+	// Control plane: 3 nodes behind an API load balancer for a production environment, 1 for any
+	// other, unless the design names control_plane_nodes (hetznerControlPlaneCount, #10725).
 	// The CP server type follows the resolved worker type so a single instance_types
 	// override moves BOTH pools together — otherwise a pinned amd64 worker still forces
 	// an arm64 Talos image build for a hard-coded arm64 CP, making the cluster
 	// unprovisionable during a Hetzner ARM (cax) capacity shortage.
 	controlPlaneType := workerType
-	controlPlaneCount := 1
+	controlPlaneCount, controlPlaneExplicit := hetznerControlPlaneCount(config)
 
 	// Pod + service CIDRs MUST be non-overlapping SUBNETS of network_cidr: the template
 	// runs Cilium in native-routing mode with ipv4NativeRoutingCIDR = network_cidr, and
@@ -275,9 +303,10 @@ func (p *hetznerProvider) ProviderTfvars(config *types.ProjectConfig) map[string
 		"talos_version":      orDefault(providerString(config.Cluster.ProviderConfig, "talos_version"), "v1.13.6"),
 		"kubernetes_version": hetznerKubernetesVersion(config),
 
-		// Control plane (single-node, cheapest).
-		"control_plane_count":       controlPlaneCount,
-		"control_plane_server_type": controlPlaneType,
+		// Control plane: see hetznerControlPlaneCount. An existing cluster keeps its size (api_lb.tf).
+		"control_plane_count":          controlPlaneCount,
+		"control_plane_count_explicit": controlPlaneExplicit,
+		"control_plane_server_type":    controlPlaneType,
 
 		// Workers.
 		"worker_count":       workerCount,

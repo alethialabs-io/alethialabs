@@ -104,7 +104,7 @@ data "helm_template" "cilium" {
     },
     {
       name  = "operator.replicas"
-      value = var.control_plane_count > 1 ? "2" : "1"
+      value = local.control_plane_count > 1 ? "2" : "1"
     },
   ]
 }

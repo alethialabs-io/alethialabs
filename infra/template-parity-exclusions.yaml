@@ -1610,6 +1610,12 @@ uniform:
   - variable: kvstore_shard_count
     reason: ApsaraDB for Redis exposes shard_count as its own argument; azure's Managed Redis encodes topology in the SKU instead, so there is no equivalent knob to add there.
 
+  # ── Hetzner's self-hosted control plane (#10725) ──────────────────────────────────
+  # Single-cloud because the CONTROL PLANE is: EKS, GKE, AKS and ACK run it for the customer, so
+  # there is no control-plane size to choose (types.DesignContractFields says so per cloud).
+  - variable: control_plane_count_explicit
+    reason: "Hetzner-only. It tells the Talos template whether a person chose control_plane_count, which decides between keeping a running cluster's control-plane size quietly and refusing a requested change (api_lb.tf). The managed clouds run their own control plane and have no size to choose."
+
   # ── Keyless provider authentication on Alibaba ────────────────────────────────────
   # Single-cloud because the PROVIDER is: the alicloud provider reads ALIBABA_CLOUD_OIDC_* only as
   # defaults of an assume_role_with_oidc block, which must be conditional, so the template has to be
