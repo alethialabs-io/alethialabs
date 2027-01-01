@@ -560,9 +560,9 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						key: "type",
 						type: "radio-card",
 						label: "Type",
-						// Job, CronJob and StatefulSet stay listed so a design holding one shows it, but
-						// only a Deployment renders today (lib/validations/service-workload-types.ts),
-						// so they cannot be chosen and say why. The design validator refuses them too.
+						// Every type stays listed so a design holding one shows it. Deployment and Job can be
+						// chosen; CronJob (no stored schedule yet) and StatefulSet (no template) cannot, and
+						// say why (lib/validations/service-workload-types.ts). The validator refuses them too.
 						options: [
 							{
 								value: "deployment",

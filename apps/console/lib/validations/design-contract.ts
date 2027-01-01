@@ -70,6 +70,27 @@ export const HOSTNAME_REQUIRES_PUBLIC_REASON =
 /** Refuses `disruption_budget.max_unavailable: 0`. */
 export const DISRUPTION_BUDGET_ZERO_REASON =
 	"Allow at least 1 pod to be unavailable. A budget of 0 blocks every node drain, so a cluster upgrade would never finish.";
+/** Refuses a cron job with no schedule. */
+export const SCHEDULE_REQUIRED_REASON = "A cron job needs a schedule";
+/** Refuses a schedule on anything but a cron job. */
+export const SCHEDULE_ONLY_CRONJOB_REASON = "A schedule applies only to a cron job";
+/** Refuses a schedule that is not five cron fields or a macro. */
+export const SCHEDULE_FORMAT_REASON = "Use five cron fields (e.g. */5 * * * *) or @hourly, @daily, @weekly, @monthly";
+/** Refuses `retries` on a deployment. */
+export const RETRIES_ONLY_JOBS_REASON = "Retries apply only to a job or a cron job";
+/** Refuses a probe, a disruption budget or an autoscaler on a job or cron job. */
+export const KEEPS_RUNNING_ONLY_REASON = "This applies only to a service that keeps running, not to a job";
+/** Refuses an autoscaler whose maximum is below its minimum. */
+export const AUTOSCALE_RANGE_REASON = "Maximum pods must be at least minimum pods";
+/** Refuses an HTTP check without a URL path. */
+export const PROBE_HTTP_PATH_REASON = "An HTTP check needs a path starting with /";
+/** Refuses the same port number and protocol twice. */
+export const PORT_DUPLICATE_REASON = "This port is listed twice. List each port and protocol once.";
+/** Refuses two ports with one name. */
+export const PORT_NAME_DUPLICATE_REASON = "Two ports have this name. Give each port its own name.";
+/** Refuses port 80 anywhere but first. */
+export const PORT_EIGHTY_FIRST_REASON =
+	"Port 80 can only be the first port: the service already answers on port 80 for its first port.";
 /** Refuses a `value` on a secret environment variable. */
 export const SECRET_VALUE_NOT_IN_DESIGN_REASON =
 	"A secret's value is never part of the design. Set it with the write-only secret input, or from stdin with the CLI; the design keeps only its reference.";
@@ -111,9 +132,15 @@ export const designContractPortSchema = z.object({
 	protocol: z.enum(["TCP", "UDP"]).optional(),
 });
 
-/** A cron schedule: five fields, or one macro. */
+/** A cron schedule: five fields, or one macro. Go: manifests.cronScheduleRe, character for character. */
 const CRON_RE =
 	/^(@(yearly|annually|monthly|weekly|daily|hourly)|[0-9A-Za-z*?,/-]+( [0-9A-Za-z*?,/-]+){4})$/;
+
+/**
+ * An HTTP probe path: a leading slash, then URL path and query characters only (Go:
+ * manifests.probePathRe). There is no host field — a probe reaches only the pod.
+ */
+const PROBE_PATH_RE = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{0,1000}$/;
 
 /** A split readiness or liveness probe, with its timing. Mirrors Go's `ServiceProbe`. */
 const designContractProbeSchema = z
@@ -126,8 +153,8 @@ const designContractProbeSchema = z
 		failure_threshold: z.number().int().min(1).max(100).optional(),
 	})
 	.superRefine((probe, ctx) => {
-		if (probe.type === "http" && !probe.path?.startsWith("/")) {
-			ctx.addIssue({ code: "custom", path: ["path"], message: "An HTTP check needs a path starting with /" });
+		if (probe.type === "http" && !PROBE_PATH_RE.test(probe.path ?? "")) {
+			ctx.addIssue({ code: "custom", path: ["path"], message: PROBE_HTTP_PATH_REASON });
 		}
 	});
 
@@ -152,7 +179,7 @@ const autoscaleSchema = z
 	})
 	.superRefine((a, ctx) => {
 		if (a.max_replicas < a.min_replicas) {
-			ctx.addIssue({ code: "custom", path: ["max_replicas"], message: "Maximum pods must be at least minimum pods" });
+			ctx.addIssue({ code: "custom", path: ["max_replicas"], message: AUTOSCALE_RANGE_REASON });
 		}
 	});
 
@@ -202,7 +229,7 @@ const controlPlaneNodesSchema = z
  */
 export const serviceContractSchema = z.object({
 	ports: z.array(designContractPortSchema),
-	schedule: z.string().regex(CRON_RE, "Use five cron fields (e.g. */5 * * * *) or @hourly, @daily, @weekly, @monthly").optional(),
+	schedule: z.string().regex(CRON_RE, SCHEDULE_FORMAT_REASON).optional(),
 	retries: z.number().int().min(0).max(10).optional(),
 	readiness_probe: designContractProbeSchema.optional(),
 	liveness_probe: designContractProbeSchema.optional(),
@@ -366,6 +393,7 @@ export function bindingTargetGateReason(kind: unknown): string | null {
 export interface ServiceContractSubject {
 	type?: string;
 	env?: ReadonlyArray<{ name: string }>;
+	ports?: ReadonlyArray<{ container_port: number; protocol?: string | null; name?: string | null }> | null;
 	schedule?: string;
 	retries?: number;
 	readiness_probe?: unknown;
@@ -418,20 +446,21 @@ export function refineServiceContract(
 
 	if (offered("service", "schedule")) {
 		if (scheduled && !service.schedule) {
-			ctx.addIssue({ code: "custom", path: ["schedule"], message: "A cron job needs a schedule" });
+			ctx.addIssue({ code: "custom", path: ["schedule"], message: SCHEDULE_REQUIRED_REASON });
 		}
 		if (!scheduled && set.schedule) {
-			ctx.addIssue({ code: "custom", path: ["schedule"], message: "A schedule applies only to a cron job" });
+			ctx.addIssue({ code: "custom", path: ["schedule"], message: SCHEDULE_ONLY_CRONJOB_REASON });
 		}
 	}
 	if (offered("service", "retries") && set.retries && !runToCompletion) {
-		ctx.addIssue({ code: "custom", path: ["retries"], message: "Retries apply only to a job or a cron job" });
+		ctx.addIssue({ code: "custom", path: ["retries"], message: RETRIES_ONLY_JOBS_REASON });
 	}
-	for (const key of ["disruption_budget", "autoscale"] as const) {
+	for (const key of ["readiness_probe", "liveness_probe", "disruption_budget", "autoscale"] as const) {
 		if (offered("service", key) && set[key] && runToCompletion) {
-			ctx.addIssue({ code: "custom", path: [key], message: "This applies only to a service that keeps running, not to a job" });
+			ctx.addIssue({ code: "custom", path: [key], message: KEEPS_RUNNING_ONLY_REASON });
 		}
 	}
+	refineServicePorts(service.ports ?? [], ctx);
 	if (offered("service", "hostname") && set.hostname && service.public !== true) {
 		ctx.addIssue({ code: "custom", path: ["hostname"], message: HOSTNAME_REQUIRES_PUBLIC_REASON });
 	}
@@ -447,6 +476,36 @@ export function refineServiceContract(
 			seen.add(s.name);
 		});
 	}
+}
+
+/**
+ * The port rules the renderer needs (Go: cloud.validateServicePorts): each number and protocol once,
+ * each name once, and port 80 only first — the Service answers on 80 for the first port.
+ */
+function refineServicePorts(
+	ports: ReadonlyArray<{ container_port: number; protocol?: string | null; name?: string | null }>,
+	ctx: z.RefinementCtx,
+): void {
+	const seen = new Set<string>();
+	const names = new Set<string>();
+	ports.forEach((p, i) => {
+		const key = `${p.container_port}/${p.protocol === "UDP" ? "UDP" : "TCP"}`;
+		if (seen.has(key)) {
+			ctx.addIssue({ code: "custom", path: ["ports", i, "container_port"], message: PORT_DUPLICATE_REASON });
+			return;
+		}
+		seen.add(key);
+		if (p.name) {
+			if (names.has(p.name)) {
+				ctx.addIssue({ code: "custom", path: ["ports", i, "name"], message: PORT_NAME_DUPLICATE_REASON });
+				return;
+			}
+			names.add(p.name);
+		}
+		if (i > 0 && p.container_port === 80) {
+			ctx.addIssue({ code: "custom", path: ["ports", i, "container_port"], message: PORT_EIGHTY_FIRST_REASON });
+		}
+	});
 }
 
 /** The cluster half: an un-offered field that is set is refused with the gate's reason. */

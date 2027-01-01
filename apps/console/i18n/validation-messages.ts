@@ -81,6 +81,8 @@ export const VALIDATION_MESSAGES_BG: Readonly<Record<string, string>> = {
 	"Name your role": "Дайте име на ролята",
 	"Notices never appear in-app. Choose where to send them.":
 		"Съобщенията никога не се показват в приложението. Изберете къде да се изпращат.",
+	"Port 80 can only be the first port: the service already answers on port 80 for its first port.":
+		"Порт 80 може да е само първият порт: услугата вече отговаря на порт 80 за първия си порт.",
 	"Pick a cloud, or say which one you need": "Изберете облак или напишете кой Ви трябва",
 	"Pick a slug.": "Изберете slug.",
 	"Pick at least one event.": "Изберете поне едно събитие.",
@@ -101,9 +103,11 @@ export const VALIDATION_MESSAGES_BG: Readonly<Record<string, string>> = {
 	"The email domain your IdP asserts for": "Имейл домейнът, за който Вашият IdP удостоверява",
 	"This DNS provider isn't available yet": "Този DNS доставчик още не е наличен",
 	"This applies only to a service that keeps running, not to a job": "Това се отнася само за услуга, която работи постоянно, а не за задача",
+	"This port is listed twice. List each port and protocol once.": "Този порт е посочен два пъти. Посочете всеки порт и протокол веднъж.",
 	"This chart repository provider isn't available yet": "Този доставчик на chart хранилище още не е наличен",
 	"This registry isn't available yet": "Този registry още не е наличен",
 	"This secret store isn't available yet": "Този secret store още не е наличен",
+	"Two ports have this name. Give each port its own name.": "Два порта имат това име. Дайте на всеки порт собствено име.",
 	"Use a path that ends in “/”, with no leading “/” and no “..”.": "Използвайте път, който завършва на „/“, без „/“ в началото и без „..“.",
 	"Use a valid tfvar name (letters, digits, underscore).": "Използвайте валидно име на tfvar (букви, цифри, долна черта).",
 	"Use at least 16 characters.": "Използвайте поне 16 символа.",

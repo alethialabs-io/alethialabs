@@ -532,8 +532,8 @@ type ProjectServiceConfig struct {
 	// the env each injects. The runner resolves each to the provisioned resource's endpoint
 	// (tofu output) / credentials (ExternalSecret → k8s Secret) at deploy time.
 	Bindings []ServiceBinding `json:"bindings"`
-	// Ports are every container port the workload exposes. Today only Ports[0] is rendered; #10681
-	// renders them all.
+	// Ports are every container port the workload exposes; all are rendered (#10681). The first is the
+	// one the Service answers on port 80; every other answers on its own number.
 	Ports     []ServicePort     `json:"ports" contract:"design"`
 	Replicas  int               `json:"replicas"`
 	Resources *ServiceResources `json:"resources,omitempty"`
@@ -544,9 +544,12 @@ type ProjectServiceConfig struct {
 
 	// ── Design contract, wave 1 (#10680) ─────────────────────────────────────────────────────────
 	// Every field below is DECLARED here, in apps/console/lib/validations/design-contract.ts and in
-	// DesignContractFields, and nothing reads it yet: each is gated (Offered: false) until the lane
-	// named as its Owner renders it. All are omitempty, so a snapshot that does not set them is
-	// byte-identical to one written before they existed.
+	// DesignContractFields. Each stays gated (Offered: false) until the lane named as its Owner renders
+	// it AND the console can store it. Schedule, Retries, the split probes, DisruptionBudget and
+	// Autoscale are rendered by manifests (#10681) and checked by cloud.ValidateConfig, but have no
+	// project_services column yet, so they stay un-offered until the column lane lands. All are
+	// omitempty, so a snapshot that does not set them is byte-identical to one written before they
+	// existed.
 
 	// Schedule is a cron job's schedule: five cron fields or one of @hourly/@daily/@weekly/@monthly/
 	// @yearly. Required when Type is cronjob and refused on every other type.
@@ -773,6 +776,30 @@ const (
 	HostnameRequiresPublicReason = "A hostname applies only to a public service. Make the service public, or clear the hostname."
 	// DisruptionBudgetZeroReason refuses max_unavailable = 0.
 	DisruptionBudgetZeroReason = "Allow at least 1 pod to be unavailable. A budget of 0 blocks every node drain, so a cluster upgrade would never finish."
+
+	// The workload rules (#10681): the console's refineServiceContract and field schemas say these,
+	// and cloud.ValidateConfig says them at the deploy.
+
+	// ScheduleRequiredReason refuses a cron job with no schedule.
+	ScheduleRequiredReason = "A cron job needs a schedule"
+	// ScheduleOnlyCronJobReason refuses a schedule on anything but a cron job.
+	ScheduleOnlyCronJobReason = "A schedule applies only to a cron job"
+	// ScheduleFormatReason refuses a schedule that is not five cron fields or a macro.
+	ScheduleFormatReason = "Use five cron fields (e.g. */5 * * * *) or @hourly, @daily, @weekly, @monthly"
+	// RetriesOnlyJobsReason refuses retries on a deployment.
+	RetriesOnlyJobsReason = "Retries apply only to a job or a cron job"
+	// KeepsRunningOnlyReason refuses a probe, a disruption budget or an autoscaler on a job or cron job.
+	KeepsRunningOnlyReason = "This applies only to a service that keeps running, not to a job"
+	// AutoscaleRangeReason refuses an autoscaler whose maximum is below its minimum.
+	AutoscaleRangeReason = "Maximum pods must be at least minimum pods"
+	// ProbeHTTPPathReason refuses an HTTP check without a URL path.
+	ProbeHTTPPathReason = "An HTTP check needs a path starting with /"
+	// PortDuplicateReason refuses the same port number and protocol twice.
+	PortDuplicateReason = "This port is listed twice. List each port and protocol once."
+	// PortNameDuplicateReason refuses two ports with one name.
+	PortNameDuplicateReason = "Two ports have this name. Give each port its own name."
+	// PortEightyFirstReason refuses port 80 anywhere but first.
+	PortEightyFirstReason = "Port 80 can only be the first port: the service already answers on port 80 for its first port."
 )
 
 // Defaults a lane applies when the design says nothing.
