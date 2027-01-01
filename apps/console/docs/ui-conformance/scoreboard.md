@@ -228,13 +228,13 @@ has a column of its own for the same reason — it is a fact about the instrumen
 | **H7** | H | `check-shared-surface` | 50 | 0 | 0 | 0 | 1.00 | — |
 | **H8** | H | `check-shared-surface` | 50 | 0 | 0 | 0 | 1.00 | — |
 | **H9** | H | `check-shared-surface` | 50 | 0 | 0 | 0 | 1.00 | — |
-| **F1** | F | `check-filter-standard` | 24 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F2** | F | `check-filter-standard` | 24 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F3** | F | `check-filter-standard` | 24 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F4** | F | `check-filter-standard` | 24 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F5** | F | `check-filter-standard` | 24 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F6** | F | `check-filter-standard` | 24 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
-| **F7** | F | `check-filter-standard` | 24 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
+| **F1** | F | `check-filter-standard` | 23 | 0 | 27 | 0 | 1.00 | `not-a-list-page` 27 |
+| **F2** | F | `check-filter-standard` | 23 | 0 | 27 | 0 | 1.00 | `not-a-list-page` 27 |
+| **F3** | F | `check-filter-standard` | 23 | 0 | 27 | 0 | 1.00 | `not-a-list-page` 27 |
+| **F4** | F | `check-filter-standard` | 23 | 0 | 27 | 0 | 1.00 | `not-a-list-page` 27 |
+| **F5** | F | `check-filter-standard` | 23 | 0 | 27 | 0 | 1.00 | `not-a-list-page` 27 |
+| **F6** | F | `check-filter-standard` | 23 | 0 | 27 | 0 | 1.00 | `not-a-list-page` 27 |
+| **F7** | F | `check-filter-standard` | 23 | 0 | 27 | 0 | 1.00 | `not-a-list-page` 27 |
 | **F8** | F | live — `interaction` | 16 | 0 | 24 | 10 | 1.00 | `not-a-list-page` 24 |
 | **F9** | F | live — `interaction` | 16 | 0 | 24 | 10 | 1.00 | `not-a-list-page` 24 |
 | **F10** | F | live — `interaction` | 15 | 0 | 25 | 10 | 1.00 | `no-search-field` 1, `not-a-list-page` 24 |
@@ -356,7 +356,7 @@ implied by a missing suffix, because a suffix that is usually absent is read as 
 | `/[org]/~/settings/license` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
 | `/[org]/~/settings/members` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 5/5 · 1.00 | **1.00** · 2 withheld of 47 |
 | `/[org]/~/settings/roles` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 5/5 · 1.00 | **1.00** · 2 withheld of 47 |
-| `/[org]/~/settings/sso` | 4/4 · 1.00 | 6/6 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | all withheld (5) | **1.00** · 7 withheld of 47 |
+| `/[org]/~/settings/sso` | 4/4 · 1.00 | 6/6 · 1.00 | 9/9 · 1.00 | 3/3 · 1.00 | 8/8 · 1.00 · 2 withheld | all withheld (5) | **1.00** · 7 withheld of 47 |
 | `/[org]/~/settings/teams` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
 | `/[org]/~/settings/tokens` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | 7/7 · 1.00 · 3 withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
 | `/[org]/~/support` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
