@@ -32,7 +32,8 @@
       "revision",
       "identity_id",
       "region"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Set a proposal's cloud account",

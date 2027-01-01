@@ -214,6 +214,34 @@ export interface ServiceProbe {
 	port: number;
 }
 
+// ── The design contract's service fields (#10680), stored on project_services (#10798) ──────────
+// Each shape is the contract's zod schema (lib/validations/design-contract.ts) as a stored value;
+// tests/db/service-contract-columns.test.ts holds each interface equal to its schema's output type,
+// and the contract fixture holds that schema equal to the Go struct. NULL on the column = not set.
+
+/** `readiness_probe` / `liveness_probe`: a split health check with its timing. */
+export interface ServiceContractProbe {
+	type: "http" | "tcp";
+	/** Required for `http`, starting with "/". A path on the pod, never a host. */
+	path?: string;
+	port: number;
+	initial_delay_seconds?: number;
+	period_seconds?: number;
+	failure_threshold?: number;
+}
+
+/** `disruption_budget`: the most pods of a long-running service that may be down at once (≥ 1). */
+export interface ServiceDisruptionBudget {
+	max_unavailable: number;
+}
+
+/** `autoscale`: a long-running service's CPU autoscaler. */
+export interface ServiceAutoscale {
+	min_replicas: number;
+	max_replicas: number;
+	cpu_target_percent: number;
+}
+
 // ── Service → backing-infra binding (W3) ────────────────────────────
 // A service declares it NEEDS a backing resource and how that resource's connection info is
 // injected into the workload's container env. Resolution is DEPLOY-TIME, not snapshot-time: a

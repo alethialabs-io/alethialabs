@@ -42,6 +42,8 @@ import { readJobStatus } from "@/lib/rpc/procedures/jobs";
 import { destroyPlanFor, findOwnApproval, readOwnOrgApproval, requestOwnApproval } from "./approval-store";
 import { budgetRefusal } from "./budget-refusal";
 import { readJobLogPage, type JobLogPage } from "./job-logs";
+import { type CloudAccountState, type JobProgress, readCloudAccountState, readJobProgress } from "./domains/core/facts";
+import { approvalStage, jobStage } from "./domains/core/stage";
 import { DESIGN_TOOL_NAMES } from "./design";
 import { createHandoffHandlers, HANDOFF_TOOL_NAMES } from "./domains/handoff/handlers";
 import { createProjectsHandlers, PROJECTS_TOOL_NAMES } from "./domains/projects/handlers";
@@ -84,6 +86,13 @@ export interface HandlerDeps {
 	approvePath(orgId: string, approvalId: string): Promise<string>;
 	destroyPlanFor(actor: Actor, projectId: string, environmentId: string): Promise<string>;
 	jobStatus(jobId: string): Promise<{ status: string; error_message: string | null }>;
+	/** Where a job stands: its status, when it was queued and started, and the runner's last phase. */
+	jobProgress(jobId: string): Promise<JobProgress>;
+	/**
+	 * What a project's cloud account says about a refused plan (domains/core/facts.ts). Read only after
+	 * the plan was refused, to name the refusal from the record.
+	 */
+	cloudAccountState(actor: Actor, projectId: string): Promise<CloudAccountState>;
 	jobLogPage(jobId: string, afterId: number, limit: number): Promise<JobLogPage>;
 	cancelJob(jobId: string): Promise<ActionResult<null>>;
 	/**
@@ -115,6 +124,12 @@ const DEFAULT_WAIT_S = 30;
 
 /** What `wait_for_job` tells a caller to wait before asking again. */
 const NEXT_POLL_S = 5;
+
+/**
+ * How often a waiting `wait_for_job` sends a progress notification even when the stage has not
+ * changed: often enough that a proxy or a client that drops a silent stream keeps it open.
+ */
+const PROGRESS_EVERY_MS = 15_000;
 
 /** The most log lines one `get_job_logs` call returns. */
 const LOG_PAGE_LINES = 500;
@@ -183,6 +198,8 @@ export const defaultHandlerDeps: HandlerDeps = {
 	approvePath: approvePathForOrg,
 	destroyPlanFor,
 	jobStatus: readJobStatus,
+	jobProgress: readJobProgress,
+	cloudAccountState: readCloudAccountState,
 	jobLogPage: readJobLogPage,
 	cancelJob: (jobId) => cancelJob({ jobId }),
 	// Loaded when first called: the release path reaches the state store and the module templates,
@@ -258,7 +275,33 @@ async function requestOrComplete(
 	return approvalResult(deps, view, ctx, jobId);
 }
 
-/** The declared tools this module serves: the operations, the job tools, the scan and feedback. */
+/**
+ * `err`, which refused queueing a plan of project `projectId`, as the refusal the agent can act on: a
+ * refusal to queue a job is named from the project's record (no cloud account; one not verified) so
+ * the agent is given the console page where only a person can fix it (A-23). Anything else is
+ * returned as it was thrown. The refusal's own sentence is kept.
+ */
+async function namedPlanRefusal(deps: HandlerDeps, ctx: HandlerContext, projectId: string, err: unknown): Promise<unknown> {
+	if (!(err instanceof Error) || err.name !== "JobRefusalError") return err;
+	let state: CloudAccountState;
+	try {
+		state = await deps.cloudAccountState(ctx.actor, projectId);
+	} catch {
+		return err;
+	}
+	if (state === "missing") return new McpToolRefusal("no_cloud_account", err.message);
+	if (state === "unverified") return new McpToolRefusal("cloud_not_verified", err.message);
+	return err;
+}
+
+/**
+ * What `list_more_tools` says on a connection whose URL named its `?features=` groups: the tools outside
+ * them are not callable here, and an agent cannot change its own server URL.
+ */
+export const MORE_TOOLS_NAMED_NOTE =
+	"This connection's URL names its tool groups in ?features=. A tool outside them needs a person to add its group to the connector URL (or use ?features=all) and reconnect.";
+
+/** The declared tools this module serves: the operations, the job tools, the scan, feedback and tool discovery. */
 const OPERATION_TOOL_NAMES = [
 	"scan_repo",
 	"plan",
@@ -270,6 +313,7 @@ const OPERATION_TOOL_NAMES = [
 	"get_job_logs",
 	"cancel_job",
 	"send_feedback",
+	"list_more_tools",
 ] as const satisfies readonly ExternalToolName[];
 
 /** One of {@link OPERATION_TOOL_NAMES}. */
@@ -341,6 +385,15 @@ export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<O
 			}
 		}),
 
+		// Reads only what the server computed for this connection: the tools it can call and is not listed.
+		list_more_tools: served(EXTERNAL_TOOLS.list_more_tools, async (_input, ctx) => {
+			const connection = ctx.connection ?? { unlisted: [], featuresNamed: false };
+			return {
+				tools: [...connection.unlisted],
+				note: connection.featuresNamed ? MORE_TOOLS_NAMED_NOTE : null,
+			};
+		}),
+
 		send_feedback: served(EXTERNAL_TOOLS.send_feedback, async (input, ctx) => ({
 			received: await deps.sendFeedback(ctx.actor, {
 				text: input.text,
@@ -348,17 +401,21 @@ export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<O
 			}),
 		})),
 
-		plan: served(EXTERNAL_TOOLS.plan, async (input) => {
+		plan: served(EXTERNAL_TOOLS.plan, async (input, ctx) => {
 			// A destroy plan's key is kept apart from an apply plan's, so a reused key never answers one
 			// kind of plan with the other's job.
 			const destroy = input.destroy === true;
-			const { jobId } = await deps.queuePlan({
-				projectId: input.project_id,
-				environmentId: input.environment_id,
-				key: `${MCP_KEY_PREFIX}${destroy ? "destroy:" : ""}${input.idempotency_key}`,
-				destroy,
-			});
-			return { job_id: jobId };
+			try {
+				const { jobId } = await deps.queuePlan({
+					projectId: input.project_id,
+					environmentId: input.environment_id,
+					key: `${MCP_KEY_PREFIX}${destroy ? "destroy:" : ""}${input.idempotency_key}`,
+					destroy,
+				});
+				return { job_id: jobId };
+			} catch (err) {
+				throw await namedPlanRefusal(deps, ctx, input.project_id, err);
+			}
 		}),
 
 		request_apply: served(EXTERNAL_TOOLS.request_apply, (input, ctx) =>
@@ -460,35 +517,44 @@ export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<O
 		wait_for_job: served(EXTERNAL_TOOLS.wait_for_job, async (input, ctx) => {
 			const deadline = deps.now() + (input.timeout_s ?? DEFAULT_WAIT_S) * 1000;
 			const { job_id: jobId, approval_id: approvalId } = input;
+			// Progress is told when the stage changes, and at least every PROGRESS_EVERY_MS while waiting,
+			// to a client that asked for it (server.ts): an agent sees the deploy move, and a proxy in front
+			// of the console sees a stream that is not idle.
+			let told: { stage: string; at: number } | null = null;
 			for (;;) {
-				if (jobId !== undefined) {
-					const job = await deps.jobStatus(jobId);
-					const done = FINISHED_JOB_STATUSES.has(job.status);
-					if (done || deps.now() + WAIT_POLL_MS > deadline) {
-						return {
-							subject: "job" as const,
-							status: job.status,
-							stage: null,
-							done,
-							job_id: jobId,
-							next_poll_s: done ? null : NEXT_POLL_S,
-						};
-					}
-				} else {
-					// The input schema admits exactly one of job_id and approval_id, so this is the
-					// approval; an empty id would read as not found, never as some other approval.
-					const approval = await deps.readApproval(ctx.actor, approvalId ?? "");
-					const done = approval.status !== "pending";
-					if (done || deps.now() + WAIT_POLL_MS > deadline) {
-						return {
-							subject: "approval" as const,
-							status: approval.status,
-							stage: null,
-							done,
-							job_id: approval.consumed_job_id,
-							next_poll_s: done ? null : NEXT_POLL_S,
-						};
-					}
+				const now = deps.now();
+				const answer =
+					jobId !== undefined
+						? await (async () => {
+								const job = await deps.jobProgress(jobId);
+								const done = FINISHED_JOB_STATUSES.has(job.status);
+								return {
+									subject: "job" as const,
+									status: job.status,
+									stage: jobStage(job, now),
+									done,
+									job_id: jobId,
+									next_poll_s: done ? null : NEXT_POLL_S,
+								};
+							})()
+						: await (async () => {
+								// The input schema admits exactly one of job_id and approval_id, so this is the
+								// approval; an empty id would read as not found, never as some other approval.
+								const approval = await deps.readApproval(ctx.actor, approvalId ?? "");
+								const done = approval.status !== "pending";
+								return {
+									subject: "approval" as const,
+									status: approval.status,
+									stage: approvalStage(approval, now),
+									done,
+									job_id: approval.consumed_job_id,
+									next_poll_s: done ? null : NEXT_POLL_S,
+								};
+							})();
+				if (answer.done || now + WAIT_POLL_MS > deadline || ctx.signal?.aborted === true) return answer;
+				if (told === null || told.stage !== answer.stage || now - told.at >= PROGRESS_EVERY_MS) {
+					await ctx.progress?.(answer.stage);
+					told = { stage: answer.stage, at: now };
 				}
 				await deps.sleep(WAIT_POLL_MS);
 			}

@@ -74,9 +74,96 @@ type App struct {
 	ImagePullSecrets []string
 	// Compute requests/limits; nil → the opinionated scaffold defaults.
 	Resources *types.ServiceResources
-	// Readiness/liveness probe; nil → none.
+	// Probe is the legacy single probe, rendered as both readiness and liveness wherever the split
+	// probe below is nil; nil → none.
 	Probe *types.ServiceProbe
+
+	// Kind is the workload kind: deployment (also ""), job or cronjob (#10681). statefulset has no
+	// template; RenderApp refuses it.
+	Kind types.ServiceWorkloadType
+	// Ports are every container port the workload declares. Empty → one port, Port. Port stays the
+	// first port: it is the one the Service answers on port 80, as it always was.
+	Ports []types.ServicePort
+	// ReadinessProbe / LivenessProbe are the split probes; each nil one falls back to Probe. Rendered
+	// on a deployment only: a job's pod serves no traffic and is not restarted in place.
+	ReadinessProbe *types.ServiceProbe
+	LivenessProbe  *types.ServiceProbe
+	// DisruptionBudget renders a PodDisruptionBudget for a deployment. Nil → none AT THIS LAYER;
+	// FromServices applies the design contract's default (types.DefaultServiceMaxUnavailable), so a
+	// service that names no budget still gets one. Never rendered on a job or cron job.
+	DisruptionBudget *types.ServiceDisruptionBudget
+	// Autoscale renders a HorizontalPodAutoscaler for a deployment, and then the Deployment carries no
+	// `replicas`, so Argo CD and the autoscaler never fight over it. Nil → Replicas pods, fixed.
+	Autoscale *types.ServiceAutoscale
+	// Schedule is a cron job's schedule (five cron fields or a macro), read in UTC. Required on a
+	// cron job; RenderApp refuses one without it.
+	Schedule string
+	// Retries is a job's or cron job's backoffLimit. Nil → types.DefaultServiceRetries.
+	Retries *int
 }
+
+// The workload-shape defaults #10681 states, each with the reason it is what it is.
+const (
+	// cronJobConcurrencyPolicy: a run that is still going when the next is due is not doubled up. A
+	// heartbeat or a report that overlaps itself writes twice; Forbid skips the late one, and the
+	// skip is what an alert on missed runs (OBS-ALERTS) reads.
+	cronJobConcurrencyPolicy = "Forbid"
+	// cronJobStartingDeadlineSeconds: a run that could not start within 5 minutes of its time counts
+	// as MISSED rather than starting late. Without a deadline the controller also stops scheduling
+	// after 100 missed runs, silently; with one it only counts misses inside this window.
+	cronJobStartingDeadlineSeconds = 300
+	// cronJobHistoryLimit keeps the last 3 successful and the last 3 failed runs (and their pods), so
+	// the dock can show the last runs and a failed run's exit code and last log lines stay readable.
+	cronJobHistoryLimit = 3
+	// cronJobTimeZone makes the schedule mean UTC on every cloud, whatever zone the controller runs in.
+	cronJobTimeZone = "Etc/UTC"
+	// cronJobNameMaxLen: the CronJob controller appends an 11-character suffix to each Job it creates,
+	// and the Job name must stay a 63-character label.
+	cronJobNameMaxLen = 52
+	// jobSyncOptions lets Argo CD re-run a changed Job. A Job's pod template is immutable, so a new
+	// image would otherwise fail every sync with "field is immutable"; Replace+Force deletes and
+	// recreates it. An unchanged Job is never re-synced, so it does not re-run on its own.
+	jobSyncOptions = "Replace=true,Force=true"
+)
+
+// cronScheduleRe is the schedule shape both languages accept: five cron fields, or one macro. It is
+// the console's CRON_RE (apps/console/lib/validations/design-contract.ts), character for character.
+var cronScheduleRe = regexp.MustCompile(`^(@(yearly|annually|monthly|weekly|daily|hourly)|[0-9A-Za-z*?,/-]+( [0-9A-Za-z*?,/-]+){4})$`)
+
+// probePathRe is an HTTP probe path: a leading slash, then URL path and query characters only. No
+// space, quote-at-start, newline or `#`, so the value is inert in the YAML scalar it is written into
+// unquoted (the pre-split template wrote it that way, and changing the quoting would move every
+// golden). Shared with the console (PROBE_PATH_RE), which refuses the same values.
+var probePathRe = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{0,1000}$`)
+
+// portNameRe is a Kubernetes port name (IANA_SVC_NAME): at most 15 lowercase letters, digits and
+// hyphens, starting and ending alphanumeric. A name that is not one is left off (and reported by
+// FromServices) rather than written into a manifest the API server would refuse.
+var portNameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,13}[a-z0-9])?$`)
+
+// isValidPortName reports whether s is a Kubernetes port name: IANA_SVC_NAME, with a letter and no
+// double hyphen.
+func isValidPortName(s string) bool {
+	return portNameRe.MatchString(s) && strings.ContainsAny(s, "abcdefghijklmnopqrstuvwxyz") && !strings.Contains(s, "--")
+}
+
+// IsValidCronSchedule reports whether s is a schedule the renderer accepts (see cronScheduleRe).
+func IsValidCronSchedule(s string) bool { return cronScheduleRe.MatchString(s) }
+
+// IsValidProbePath reports whether s is an HTTP probe path the renderer accepts (see probePathRe).
+func IsValidProbePath(s string) bool { return probePathRe.MatchString(s) }
+
+// RenderedName is the Kubernetes object name a service's name renders to (the same rule FromServices
+// and RenderApp apply), so a validator can measure what will actually be written.
+func RenderedName(s string) string {
+	if n := dns1123(s); n != "" {
+		return n
+	}
+	return "app"
+}
+
+// CronJobNameMaxLen is the longest rendered name a cron job may have (see cronJobNameMaxLen).
+const CronJobNameMaxLen = cronJobNameMaxLen
 
 // AppSecretEnv is one container env var sourced from a k8s Secret key (valueFrom.secretKeyRef).
 // The Secret is materialized by the ExternalSecret lane (#618) under the name BindingSecretName
@@ -155,9 +242,6 @@ func (a App) normalize() App {
 	if a.Namespace == "" {
 		a.Namespace = "default"
 	}
-	if a.Port == 0 {
-		a.Port = 8080
-	}
 	if a.Replicas == 0 {
 		a.Replicas = 2
 	}
@@ -167,11 +251,18 @@ func (a App) normalize() App {
 			Limits:   types.ServiceResourceQuantities{CPU: "500m", Memory: "512Mi"},
 		}
 	}
-	if a.Probe != nil && a.Probe.Port == 0 {
-		p := *a.Probe
-		p.Port = a.Port
-		a.Probe = &p
+	if a.Kind == "" {
+		a.Kind = types.ServiceWorkloadTypeDeployment
 	}
+	if a.Port == 0 && len(a.Ports) > 0 {
+		a.Port = a.Ports[0].ContainerPort
+	}
+	if a.Port == 0 {
+		a.Port = 8080
+	}
+	a.Probe = probeWithPort(a.Probe, a.Port)
+	a.ReadinessProbe = probeWithPort(a.ReadinessProbe, a.Port)
+	a.LivenessProbe = probeWithPort(a.LivenessProbe, a.Port)
 	// Copy before defaulting: App is taken by value but a slice header is not, so writing through
 	// a.Sidecars[i] would mutate the caller's slice (same reason Probe is copied above).
 	if len(a.Sidecars) > 0 {
@@ -187,6 +278,338 @@ func (a App) normalize() App {
 	return a
 }
 
+// probeWithPort returns a copy of p whose port defaults to the workload's first port, or nil. A copy,
+// because App is taken by value but the probe is a pointer the caller still holds.
+func probeWithPort(p *types.ServiceProbe, port int) *types.ServiceProbe {
+	if p == nil {
+		return nil
+	}
+	c := *p
+	if c.Port == 0 {
+		c.Port = port
+	}
+	return &c
+}
+
+// orProbe returns split when set, else the legacy probe.
+func orProbe(split, legacy *types.ServiceProbe) *types.ServiceProbe {
+	if split != nil {
+		return split
+	}
+	return legacy
+}
+
+// containerPortView is one containerPort entry as the template writes it.
+type containerPortView struct {
+	Number int
+	Name   string
+	UDP    bool
+}
+
+// servicePortView is one Service port entry as the template writes it.
+type servicePortView struct {
+	Port     int
+	Target   int
+	Protocol string
+	Name     string
+}
+
+// isUDP reports whether a declared port is UDP; every other value (including "") is TCP.
+func isUDP(p types.ServicePort) bool { return strings.EqualFold(p.Protocol, "UDP") }
+
+// declaredPorts is the workload's port list: Ports, or the single Port when none is declared.
+func (a App) declaredPorts() []types.ServicePort {
+	if len(a.Ports) > 0 {
+		return a.Ports
+	}
+	return []types.ServicePort{{ContainerPort: a.Port}}
+}
+
+// containerPorts lists the container's ports: every declared one, once per number and protocol, with
+// its name when it is a valid Kubernetes port name and not already taken.
+func (a App) containerPorts() []containerPortView {
+	out := []containerPortView{}
+	seen := map[string]bool{}
+	names := map[string]bool{}
+	for _, p := range a.declaredPorts() {
+		key := fmt.Sprintf("%d/%t", p.ContainerPort, isUDP(p))
+		if p.ContainerPort < 1 || p.ContainerPort > 65535 || seen[key] {
+			continue
+		}
+		seen[key] = true
+		v := containerPortView{Number: p.ContainerPort, UDP: isUDP(p)}
+		if isValidPortName(p.Name) && !names[p.Name] {
+			v.Name = p.Name
+			names[p.Name] = true
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// servicePorts lists the Service's ports. The first port answers on 80, as it always has; every other
+// port answers on its own number. With more than one port each is named (its own name, else
+// <protocol>-<number>), because the API server requires names on a multi-port Service. A port whose
+// Service number is already taken (a second port 80) is left off the Service; ValidateConfig refuses
+// that design before it gets here.
+func (a App) servicePorts() []servicePortView {
+	cps := a.containerPorts()
+	out := []servicePortView{}
+	taken := map[string]bool{}
+	names := map[string]bool{}
+	for i, p := range cps {
+		proto := "TCP"
+		if p.UDP {
+			proto = "UDP"
+		}
+		port := p.Number
+		if i == 0 {
+			port = 80
+		}
+		key := fmt.Sprintf("%d/%s", port, proto)
+		if taken[key] {
+			continue
+		}
+		taken[key] = true
+		v := servicePortView{Port: port, Target: p.Number, Protocol: proto}
+		if len(cps) > 1 {
+			v.Name = p.Name
+			if v.Name == "" || names[v.Name] {
+				v.Name = strings.ToLower(proto) + "-" + fmt.Sprint(p.Number)
+			}
+			names[v.Name] = true
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// backoffLimit is a job's retry count: Retries, else Kubernetes' own default.
+func (a App) backoffLimit() int {
+	if a.Retries != nil {
+		return *a.Retries
+	}
+	return types.DefaultServiceRetries
+}
+
+// podView is what the pod-spec template reads: the app, plus what its kind decides.
+type podView struct {
+	App
+	// Job is true for a job or a cron job's pod: restartPolicy Never, native sidecars, the failure
+	// message policy, and no probes.
+	Job            bool
+	Readiness      *types.ServiceProbe
+	Liveness       *types.ServiceProbe
+	ContainerPorts []containerPortView
+	// NativeSidecars (a job's pod) and PlainSidecars (a deployment's) are the same Sidecars, marked
+	// for where the template writes them.
+	NativeSidecars []sidecarView
+	PlainSidecars  []sidecarView
+}
+
+// sidecarView is one sidecar as the "sidecar" template writes it; Native adds restartPolicy Always.
+type sidecarView struct {
+	S      Sidecar
+	Native bool
+}
+
+// workloadView is what the outer template reads.
+type workloadView struct {
+	App
+	Pod          string
+	ServicePorts []servicePortView
+	BackoffLimit int
+	// Fixed shape values, exposed so the template states them once.
+	SyncOptions             string
+	ConcurrencyPolicy       string
+	StartingDeadlineSeconds int
+	HistoryLimit            int
+	TimeZone                string
+}
+
+// indent prefixes every non-empty line of s with n spaces.
+func indent(s string, n int) string {
+	pad := strings.Repeat(" ", n)
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = pad + l
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// podTmpl renders a pod spec at indent 0; RenderApp indents it under the workload's template. It is
+// the pre-#10681 Deployment pod spec moved here unchanged, plus what a job's pod needs: restartPolicy
+// Never (each failed attempt keeps its own pod, so its exit code and logs stay readable), the keyless
+// sidecars as NATIVE sidecars (an init container with restartPolicy Always, which the kubelet stops
+// when the main container exits — a plain sidecar container would keep a job's pod running for
+// ever), terminationMessagePolicy FallbackToLogsOnError (a container that fails without writing a
+// termination message gets the tail of its log as one, readable from the pod's status next to the
+// exit code), and no probes.
+var podTmpl = template.Must(template.New("pod").Parse(`
+{{- define "probe" }}
+      {{- if eq .Type "http" }}
+      httpGet:
+        path: {{ if .Path }}{{ .Path }}{{ else }}/{{ end }}
+        port: {{ .Port }}
+      {{- else }}
+      tcpSocket:
+        port: {{ .Port }}
+      {{- end }}
+      {{- if .InitialDelaySeconds }}
+      initialDelaySeconds: {{ .InitialDelaySeconds }}
+      {{- end }}
+      {{- if .PeriodSeconds }}
+      periodSeconds: {{ .PeriodSeconds }}
+      {{- end }}
+      {{- if .FailureThreshold }}
+      failureThreshold: {{ .FailureThreshold }}
+      {{- end }}
+{{- end }}
+{{- define "sidecar" }}
+  - name: {{ .S.Name }}
+    image: {{ printf "%q" .S.Image }}
+    {{- if .Native }}
+    restartPolicy: Always
+    {{- end }}
+    {{- if .S.Args }}
+    args:
+      {{- range .S.Args }}
+      - {{ printf "%q" . }}
+      {{- end }}
+    {{- end }}
+    {{- if .S.Env }}
+    env:
+      {{- range .S.Env }}
+      - name: {{ printf "%q" .Name }}
+        value: {{ printf "%q" .Value }}
+      {{- end }}
+    {{- end }}
+    {{- if .S.Ports }}
+    ports:
+      {{- range .S.Ports }}
+      - containerPort: {{ . }}
+      {{- end }}
+    {{- end }}
+    {{- if .S.Mounts }}
+    volumeMounts:
+      {{- range .S.Mounts }}
+      - name: {{ .Name }}
+        mountPath: {{ .MountPath }}
+        {{- if .ReadOnly }}
+        readOnly: true
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    resources:
+      requests:
+        cpu: {{ .S.Resources.Requests.CPU }}
+        memory: {{ .S.Resources.Requests.Memory }}
+      limits:
+        cpu: {{ .S.Resources.Limits.CPU }}
+        memory: {{ .S.Resources.Limits.Memory }}
+    securityContext:
+      runAsNonRoot: true
+      {{- if .S.RunAsUser }}
+      runAsUser: {{ .S.RunAsUser }}
+      runAsGroup: {{ .S.RunAsUser }}
+      {{- end }}
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+{{- end }}
+{{- if .Job }}
+restartPolicy: Never
+{{- end }}
+{{- if .ServiceAccount }}
+serviceAccountName: {{ .ServiceAccount }}
+{{- end }}
+{{- if .ImagePullSecrets }}
+imagePullSecrets:
+  {{- range .ImagePullSecrets }}
+  - name: {{ . }}
+  {{- end }}
+{{- end }}
+{{- if and .Job .Sidecars }}
+initContainers:
+  {{- range .NativeSidecars }}
+  {{- template "sidecar" . }}
+  {{- end }}
+{{- end }}
+containers:
+  - name: {{ .Name }}
+    image: {{ printf "%q" .Image }}
+    {{- if .ContainerPorts }}
+    ports:
+      {{- range .ContainerPorts }}
+      - containerPort: {{ .Number }}
+        {{- if .Name }}
+        name: {{ .Name }}
+        {{- end }}
+        {{- if .UDP }}
+        protocol: UDP
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if or .Env .SecretEnv }}
+    env:
+      {{- range .Env }}
+      - name: {{ printf "%q" .Name }}
+        value: {{ printf "%q" .Value }}
+      {{- end }}
+      {{- range .SecretEnv }}
+      - name: {{ printf "%q" .Env }}
+        valueFrom:
+          secretKeyRef:
+            name: {{ .SecretName }}
+            key: {{ .SecretKey }}
+      {{- end }}
+    {{- end }}
+    resources:
+      requests:
+        cpu: {{ .Resources.Requests.CPU }}
+        memory: {{ .Resources.Requests.Memory }}
+      limits:
+        cpu: {{ .Resources.Limits.CPU }}
+        memory: {{ .Resources.Limits.Memory }}
+    {{- with .Readiness }}
+    readinessProbe:
+      {{- template "probe" . }}
+    {{- end }}
+    {{- with .Liveness }}
+    livenessProbe:
+      {{- template "probe" . }}
+    {{- end }}
+    {{- if .Job }}
+    terminationMessagePolicy: FallbackToLogsOnError
+    {{- end }}
+    securityContext:
+      runAsNonRoot: true
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+  {{- if not .Job }}
+  {{- range .PlainSidecars }}
+  {{- template "sidecar" . }}
+  {{- end }}
+  {{- end }}
+{{- if .Volumes }}
+volumes:
+  {{- range .Volumes }}
+  - name: {{ .Name }}
+    emptyDir: {}
+  {{- end }}
+{{- end }}
+`))
+
+// tmpl renders the workload's objects around the pod spec podTmpl rendered (.Pod, already indented).
+// The Deployment / Service / Ingress text is the pre-#10681 template, unchanged except that
+// `replicas` is left out under an autoscaler and the Service lists every declared port.
 var tmpl = template.Must(template.New("app").Parse(`
 {{- if or .ServiceAccountAnnotations .ServiceAccountLabels -}}
 apiVersion: v1
@@ -208,6 +631,61 @@ metadata:
   {{- end }}
 ---
 {{ end -}}
+{{ if eq .Kind "job" -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Name }}
+  namespace: {{ .Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Name }}
+    app.kubernetes.io/managed-by: alethia
+  annotations:
+    argocd.argoproj.io/sync-options: {{ .SyncOptions }}
+spec:
+  backoffLimit: {{ .BackoffLimit }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Name }}
+        {{- range $k, $v := .PodLabels }}
+        {{ $k }}: {{ printf "%q" $v }}
+        {{- end }}
+    spec:
+{{ .Pod }}
+{{- else if eq .Kind "cronjob" -}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Name }}
+  namespace: {{ .Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Name }}
+    app.kubernetes.io/managed-by: alethia
+spec:
+  schedule: {{ printf "%q" .Schedule }}
+  timeZone: {{ .TimeZone }}
+  concurrencyPolicy: {{ .ConcurrencyPolicy }}
+  startingDeadlineSeconds: {{ .StartingDeadlineSeconds }}
+  successfulJobsHistoryLimit: {{ .HistoryLimit }}
+  failedJobsHistoryLimit: {{ .HistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Name }}
+        app.kubernetes.io/managed-by: alethia
+    spec:
+      backoffLimit: {{ .BackoffLimit }}
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: {{ .Name }}
+            {{- range $k, $v := .PodLabels }}
+            {{ $k }}: {{ printf "%q" $v }}
+            {{- end }}
+        spec:
+{{ .Pod }}
+{{- else -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -217,7 +695,9 @@ metadata:
     app.kubernetes.io/name: {{ .Name }}
     app.kubernetes.io/managed-by: alethia
 spec:
+  {{- if not .Autoscale }}
   replicas: {{ .Replicas }}
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ .Name }}
@@ -229,126 +709,7 @@ spec:
         {{ $k }}: {{ printf "%q" $v }}
         {{- end }}
     spec:
-      {{- if .ServiceAccount }}
-      serviceAccountName: {{ .ServiceAccount }}
-      {{- end }}
-      {{- if .ImagePullSecrets }}
-      imagePullSecrets:
-        {{- range .ImagePullSecrets }}
-        - name: {{ . }}
-        {{- end }}
-      {{- end }}
-      containers:
-        - name: {{ .Name }}
-          image: {{ printf "%q" .Image }}
-          ports:
-            - containerPort: {{ .Port }}
-          {{- if or .Env .SecretEnv }}
-          env:
-            {{- range .Env }}
-            - name: {{ printf "%q" .Name }}
-              value: {{ printf "%q" .Value }}
-            {{- end }}
-            {{- range .SecretEnv }}
-            - name: {{ printf "%q" .Env }}
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .SecretName }}
-                  key: {{ .SecretKey }}
-            {{- end }}
-          {{- end }}
-          resources:
-            requests:
-              cpu: {{ .Resources.Requests.CPU }}
-              memory: {{ .Resources.Requests.Memory }}
-            limits:
-              cpu: {{ .Resources.Limits.CPU }}
-              memory: {{ .Resources.Limits.Memory }}
-          {{- if .Probe }}
-          readinessProbe:
-            {{- if eq .Probe.Type "http" }}
-            httpGet:
-              path: {{ if .Probe.Path }}{{ .Probe.Path }}{{ else }}/{{ end }}
-              port: {{ .Probe.Port }}
-            {{- else }}
-            tcpSocket:
-              port: {{ .Probe.Port }}
-            {{- end }}
-          livenessProbe:
-            {{- if eq .Probe.Type "http" }}
-            httpGet:
-              path: {{ if .Probe.Path }}{{ .Probe.Path }}{{ else }}/{{ end }}
-              port: {{ .Probe.Port }}
-            {{- else }}
-            tcpSocket:
-              port: {{ .Probe.Port }}
-            {{- end }}
-          {{- end }}
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-        {{- range .Sidecars }}
-        - name: {{ .Name }}
-          image: {{ printf "%q" .Image }}
-          {{- if .Args }}
-          args:
-            {{- range .Args }}
-            - {{ printf "%q" . }}
-            {{- end }}
-          {{- end }}
-          {{- if .Env }}
-          env:
-            {{- range .Env }}
-            - name: {{ printf "%q" .Name }}
-              value: {{ printf "%q" .Value }}
-            {{- end }}
-          {{- end }}
-          {{- if .Ports }}
-          ports:
-            {{- range .Ports }}
-            - containerPort: {{ . }}
-            {{- end }}
-          {{- end }}
-          {{- if .Mounts }}
-          volumeMounts:
-            {{- range .Mounts }}
-            - name: {{ .Name }}
-              mountPath: {{ .MountPath }}
-              {{- if .ReadOnly }}
-              readOnly: true
-              {{- end }}
-            {{- end }}
-          {{- end }}
-          resources:
-            requests:
-              cpu: {{ .Resources.Requests.CPU }}
-              memory: {{ .Resources.Requests.Memory }}
-            limits:
-              cpu: {{ .Resources.Limits.CPU }}
-              memory: {{ .Resources.Limits.Memory }}
-          securityContext:
-            runAsNonRoot: true
-            {{- if .RunAsUser }}
-            runAsUser: {{ .RunAsUser }}
-            runAsGroup: {{ .RunAsUser }}
-            {{- end }}
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-        {{- end }}
-      {{- if .Volumes }}
-      volumes:
-        {{- range .Volumes }}
-        - name: {{ .Name }}
-          emptyDir: {}
-        {{- end }}
-      {{- end }}
+{{ .Pod }}
 ---
 apiVersion: v1
 kind: Service
@@ -361,9 +722,14 @@ spec:
   selector:
     app.kubernetes.io/name: {{ .Name }}
   ports:
-    - port: 80
-      targetPort: {{ .Port }}
-      protocol: TCP
+    {{- range .ServicePorts }}
+    - port: {{ .Port }}
+      targetPort: {{ .Target }}
+      protocol: {{ .Protocol }}
+      {{- if .Name }}
+      name: {{ .Name }}
+      {{- end }}
+    {{- end }}
 {{- if .Host }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -394,6 +760,48 @@ spec:
                 name: {{ .Name }}
                 port:
                   number: 80
+{{- end }}
+{{- with .DisruptionBudget }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $.Name }}
+  namespace: {{ $.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $.Name }}
+    app.kubernetes.io/managed-by: alethia
+spec:
+  maxUnavailable: {{ .MaxUnavailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $.Name }}
+{{- end }}
+{{- with .Autoscale }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $.Name }}
+  namespace: {{ $.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $.Name }}
+    app.kubernetes.io/managed-by: alethia
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $.Name }}
+  minReplicas: {{ .MinReplicas }}
+  maxReplicas: {{ .MaxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .CPUTargetPercent }}
+{{- end }}
 {{- end }}
 `))
 
@@ -437,11 +845,115 @@ func RenderApp(app App) (string, error) {
 	if a.Host != "" && !isValidIngressHost(a.Host) {
 		return "", fmt.Errorf("render %s: ingress host %q is not a valid hostname", a.Name, a.Host)
 	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, a); err != nil {
+	if err := checkWorkloadShape(a); err != nil {
+		return "", fmt.Errorf("render %s: %w", a.Name, err)
+	}
+	if a.Kind == types.ServiceWorkloadTypeDeployment {
+		for _, p := range []*types.ServiceProbe{orProbe(a.ReadinessProbe, a.Probe), orProbe(a.LivenessProbe, a.Probe)} {
+			if p != nil && p.Path != "" && !isYAMLInertProbePath(p.Path) {
+				return "", fmt.Errorf("render %s: probe path %q is not a valid URL path", a.Name, p.Path)
+			}
+		}
+	}
+	return renderWorkload(a)
+}
+
+// renderWorkload executes the templates for a normalized App whose values RenderApp has already
+// checked. Split out so a test can drive the templates with a value the checks would refuse, and
+// prove the quoting holds on its own.
+func renderWorkload(a App) (string, error) {
+	job := a.Kind == types.ServiceWorkloadTypeJob || a.Kind == types.ServiceWorkloadTypeCronjob
+	pv := podView{App: a, Job: job}
+	if job {
+		// A job serves no traffic (no Service) and is not restarted in place, so neither probe means
+		// anything on its pod; the legacy probe a design may still carry is not rendered there.
+		// Its ports are written only when the design declares some.
+		if len(a.Ports) > 0 {
+			pv.ContainerPorts = a.containerPorts()
+		}
+		for _, s := range a.Sidecars {
+			pv.NativeSidecars = append(pv.NativeSidecars, sidecarView{S: s, Native: true})
+		}
+	} else {
+		pv.Readiness = orProbe(a.ReadinessProbe, a.Probe)
+		pv.Liveness = orProbe(a.LivenessProbe, a.Probe)
+		pv.ContainerPorts = a.containerPorts()
+		for _, s := range a.Sidecars {
+			pv.PlainSidecars = append(pv.PlainSidecars, sidecarView{S: s})
+		}
+	}
+	var pod, buf bytes.Buffer
+	err := podTmpl.Execute(&pod, pv)
+	depth := 6 // Deployment and Job: spec.template.spec
+	if a.Kind == types.ServiceWorkloadTypeCronjob {
+		depth = 10 // spec.jobTemplate.spec.template.spec
+	}
+	wv := workloadView{
+		App:                     a,
+		Pod:                     indent(strings.TrimSpace(pod.String()), depth),
+		ServicePorts:            a.servicePorts(),
+		BackoffLimit:            a.backoffLimit(),
+		SyncOptions:             jobSyncOptions,
+		ConcurrencyPolicy:       cronJobConcurrencyPolicy,
+		StartingDeadlineSeconds: cronJobStartingDeadlineSeconds,
+		HistoryLimit:            cronJobHistoryLimit,
+		TimeZone:                cronJobTimeZone,
+	}
+	if job {
+		wv.DisruptionBudget, wv.Autoscale = nil, nil
+	}
+	if err == nil {
+		err = tmpl.Execute(&buf, wv)
+	}
+	if err != nil {
 		return "", fmt.Errorf("render %s: %w", a.Name, err)
 	}
 	return strings.TrimSpace(buf.String()) + "\n", nil
+}
+
+// legacyProbePathRe is what a probe path may hold and still be inert in the unquoted YAML scalar the
+// template writes: URL path and query characters only, starting with a slash or an alphanumeric. It
+// admits the legacy single probe's paths (which never had to start with a slash); the split probes
+// are held to probePathRe by ValidateConfig and the console.
+var legacyProbePathRe = regexp.MustCompile(`^[A-Za-z0-9/][A-Za-z0-9._~!$&'()*+,;=:@%/?-]{0,1000}$`)
+
+// isYAMLInertProbePath reports whether a probe path can be written unquoted without changing the
+// document's structure.
+func isYAMLInertProbePath(s string) bool { return legacyProbePathRe.MatchString(s) }
+
+// checkWorkloadShape refuses a workload the template would render wrongly: a kind with no template,
+// a cron job with no (or a malformed) schedule or an over-long name, a negative retry count, a
+// disruption budget of 0, or an autoscaler whose range cannot hold. FromServices reports the same
+// cases as skipped services before they reach here (workloadSkipReason); this is the belt for a
+// caller that builds an App itself.
+func checkWorkloadShape(a App) error {
+	switch a.Kind {
+	case types.ServiceWorkloadTypeDeployment, types.ServiceWorkloadTypeJob:
+	case types.ServiceWorkloadTypeCronjob:
+		if !IsValidCronSchedule(a.Schedule) {
+			return fmt.Errorf("cron job schedule %q is not five cron fields or a macro", a.Schedule)
+		}
+		if len(a.Name) > cronJobNameMaxLen {
+			return fmt.Errorf("cron job name is %d characters; at most %d fit", len(a.Name), cronJobNameMaxLen)
+		}
+	case types.ServiceWorkloadTypeStatefulset:
+		return fmt.Errorf("workload type %q has no manifest template", a.Kind)
+	default:
+		return fmt.Errorf("%q is not a workload type", a.Kind)
+	}
+	if a.Retries != nil && *a.Retries < 0 {
+		return fmt.Errorf("retries is %d; it cannot be negative", *a.Retries)
+	}
+	if a.Kind != types.ServiceWorkloadTypeDeployment {
+		return nil
+	}
+	if b := a.DisruptionBudget; b != nil && b.MaxUnavailable < 1 {
+		return fmt.Errorf("%s", types.DisruptionBudgetZeroReason)
+	}
+	if s := a.Autoscale; s != nil && (s.MinReplicas < 1 || s.MaxReplicas < s.MinReplicas || s.CPUTargetPercent < 1 || s.CPUTargetPercent > 100) {
+		return fmt.Errorf("autoscale range min %d / max %d / cpu %d%% cannot hold", s.MinReplicas, s.MaxReplicas, s.CPUTargetPercent)
+	}
+	return nil
 }
 
 // FromServices builds Apps from the project's FIRST-CLASS services (vc.Services — the W1
@@ -486,8 +998,8 @@ func FromServices(services []types.ProjectServiceConfig, opts Options) (apps []A
 		if collided[s.Name] {
 			continue // already reported above, as a group
 		}
-		if s.Type != "" && s.Type != "deployment" {
-			skipped = append(skipped, fmt.Sprintf("%s: workload type %q has no manifest template yet", name, s.Type))
+		if reason := workloadSkipReason(name, s); reason != "" {
+			skipped = append(skipped, fmt.Sprintf("%s: %s", name, reason))
 			continue
 		}
 		image := s.ResolvedImage
@@ -501,6 +1013,22 @@ func FromServices(services []types.ProjectServiceConfig, opts Options) (apps []A
 		port := 0
 		if len(s.Ports) > 0 {
 			port = s.Ports[0].ContainerPort
+		}
+		skipped = append(skipped, portNameWarnings(name, s.Ports)...)
+		kind := s.Type
+		if kind == "" {
+			kind = types.ServiceWorkloadTypeDeployment
+		}
+		// The design contract: a deployment that names no disruption budget gets
+		// DefaultServiceMaxUnavailable. A job or cron job never gets one, nor an autoscaler.
+		var budget *types.ServiceDisruptionBudget
+		var autoscale *types.ServiceAutoscale
+		if kind == types.ServiceWorkloadTypeDeployment {
+			budget = s.DisruptionBudget
+			if budget == nil {
+				budget = &types.ServiceDisruptionBudget{MaxUnavailable: types.DefaultServiceMaxUnavailable}
+			}
+			autoscale = s.Autoscale
 		}
 		ingClass, ingAnn := ingressExposure(opts)
 		host := ""
@@ -542,7 +1070,61 @@ func FromServices(services []types.ProjectServiceConfig, opts Options) (apps []A
 			ImagePullSecrets:          opts.ImagePullSecrets,
 			Resources:                 s.Resources,
 			Probe:                     s.Probe,
+			Kind:                      kind,
+			Ports:                     s.Ports,
+			ReadinessProbe:            s.ReadinessProbe,
+			LivenessProbe:             s.LivenessProbe,
+			DisruptionBudget:          budget,
+			Autoscale:                 autoscale,
+			Schedule:                  s.Schedule,
+			Retries:                   s.Retries,
 		})
 	}
 	return apps, skipped, keyless
+}
+
+// workloadSkipReason says why a service's workload cannot be rendered, or "". Each reason is what the
+// deploy reports; cloud.ValidateConfig refuses the same designs with the console's sentences first.
+func workloadSkipReason(name string, s types.ProjectServiceConfig) string {
+	switch s.Type {
+	case "", types.ServiceWorkloadTypeDeployment:
+		if b := s.DisruptionBudget; b != nil && b.MaxUnavailable < 1 {
+			return "disruption budget: " + types.DisruptionBudgetZeroReason
+		}
+		if a := s.Autoscale; a != nil && (a.MinReplicas < 1 || a.MaxReplicas < a.MinReplicas || a.CPUTargetPercent < 1 || a.CPUTargetPercent > 100) {
+			return fmt.Sprintf("autoscale range min %d / max %d / cpu %d%% cannot hold", a.MinReplicas, a.MaxReplicas, a.CPUTargetPercent)
+		}
+	case types.ServiceWorkloadTypeJob:
+	case types.ServiceWorkloadTypeCronjob:
+		if s.Schedule == "" {
+			return "a cron job needs a schedule, and this one has none, so it is not deployed"
+		}
+		if !IsValidCronSchedule(s.Schedule) {
+			return fmt.Sprintf("cron job schedule %q is not five cron fields or a macro, so it is not deployed", s.Schedule)
+		}
+		if len(name) > cronJobNameMaxLen {
+			return fmt.Sprintf("a cron job's name can be at most %d characters (the Jobs it starts add 11), and %q has %d", cronJobNameMaxLen, name, len(name))
+		}
+	case types.ServiceWorkloadTypeStatefulset:
+		return fmt.Sprintf("workload type %q has no manifest template yet", s.Type)
+	default:
+		return fmt.Sprintf("%q is not a workload type, so it is not deployed", s.Type)
+	}
+	if s.Retries != nil && *s.Retries < 0 {
+		return fmt.Sprintf("retries is %d; it cannot be negative", *s.Retries)
+	}
+	return ""
+}
+
+// portNameWarnings lists, per service, each declared port name the renderer leaves off because it is
+// not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens). The port itself is
+// still rendered; only the name is dropped, and FromServices' caller reports it.
+func portNameWarnings(name string, ports []types.ServicePort) []string {
+	var out []string
+	for _, p := range ports {
+		if p.Name != "" && !isValidPortName(p.Name) {
+			out = append(out, fmt.Sprintf("%s: port %d's name %q is not a Kubernetes port name (at most 15 lowercase letters, digits and hyphens, with a letter), so the port is rendered without it", name, p.ContainerPort, p.Name))
+		}
+	}
+	return out
 }

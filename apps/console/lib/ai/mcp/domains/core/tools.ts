@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The core domain's declared MCP tools: the 26 core tools and the access group, in the order they are
-// listed to a client. Moved out of lib/ai/mcp/surface.ts unchanged by the beta seams change (#10663);
+// The core domain's declared MCP tools: the 29 core tools and the 20 tools of the access group, in the
+// order they are listed to a client. Moved out of lib/ai/mcp/surface.ts unchanged by the beta seams change (#10663);
 // surface.ts spreads CORE_TOOLS first into EXTERNAL_TOOLS, then every other domain's tools. The two
 // tool unions that `list_resources` and `get_resource` answer with are read from the composed kinds
 // (lib/ai/mcp/domains/kinds.ts), so a domain that adds a kind adds it in its own module.
@@ -40,8 +40,16 @@ import { SSO_POLICY_TOOLS } from "@/lib/ai/mcp/identity/sso-policy";
 import { PROPOSAL_TOOLS } from "@/lib/ai/mcp/proposal-tools";
 import type { ExternalToolContract } from "@/lib/ai/mcp/surface";
 import { CREATE_TEMPLATES } from "@/lib/projects/create-templates";
+import { CLOUD_PROVIDER_SLUGS } from "@/lib/cloud-providers/provider-slug";
 import { environmentLifecycle, environmentStage, placementMode } from "@/lib/db/schema/enums";
 import { CHANGE_CONFLICT_STATUSES, CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
+
+/**
+ * The longest `wait_for_job` waits in one call (A-22): under the response limits of the common MCP
+ * clients and of the proxy in front of the console, which a call that sends progress notifications
+ * keeps open (server.ts).
+ */
+export const WAIT_FOR_JOB_MAX_S = 110;
 
 /** What `request_apply` takes: a succeeded plan, and an optional note. */
 const applyRequestInput = z.object({
@@ -204,13 +212,24 @@ const projectDeleteRequestOutput = z.object({
 	deleted: z.boolean().describe("True once the project is deleted. It cannot be undone."),
 });
 
-// ── the 26 core tools, then the access group ──────────────────────────────────────────────────────
+// ── the 29 core tools, then the access group ──────────────────────────────────────────────────────
 
 /**
  * The external tool surface, in the order it is listed to a client.
  *
- * Of the 26 core tools, fourteen survive `?readonly` (the thirteen reads and `send_feedback`); twelve are
- * writes. The `access` group follows them, declared by its feature modules.
+ * Of the 29 core tools, sixteen survive `?readonly` (the fourteen reads, `send_feedback` and
+ * `list_more_tools`); thirteen are writes. The `access` group follows them, declared by its feature
+ * modules.
+ *
+ * THE DEFAULT LIST (A-20) IS WHAT IS LISTED, NOT WHAT IS CALLABLE. A connection that names no
+ * `?features=` can call every declared tool its scopes allow, as before the list was shortened; a tool
+ * off the list is found with `list_more_tools`. The list is the 23 core tools a cold
+ * agent needs to go from a repository to a running app and back down. Six are `on_request`, listed when
+ * the URL names their group (or `?features=all`): `get_evidence` (verifying a receipt is an auditor's
+ * task), `cidr_for_hosts` (a design names its network; sizing one by hand is rare), `place_proposal`
+ * (re-pricing a proposal on a second account), and the deletes beyond a destroy, `list_delete_blockers`,
+ * `request_release` and `request_project_delete`. The access group is listed by default only to an
+ * organization that uses SSO or SCIM (surface.ts `inDefaultList`).
  */
 export const CORE_TOOLS = {
 	list_resources: {
@@ -391,6 +410,7 @@ export const CORE_TOOLS = {
 			receipt: jsonObject.nullable().describe("The signed receipt as the runner stored it, with its report."),
 		}),
 		replaces: [],
+		listing: "on_request",
 	},
 
 	catalog: {
@@ -403,10 +423,9 @@ export const CORE_TOOLS = {
 		annotations: READ_ONLY,
 		inputSchema: z.object({
 			provider: z
-				.string()
-				.min(1)
+				.enum(CLOUD_PROVIDER_SLUGS)
 				.optional()
-				.describe("A cloud slug as it appears in the service list, for example hetzner."),
+				.describe("The cloud whose regions, instance types, versions and engines to add."),
 		}),
 		outputSchema: z.object({
 			services: z.array(
@@ -435,7 +454,10 @@ export const CORE_TOOLS = {
 		inputSchema: z.object({
 			hosts: z.number().int().positive(),
 			base: z.string().optional().describe("Network address to use. Default 10.0.0.0."),
-			cloud: z.string().min(1).optional(),
+			cloud: z
+				.enum(CLOUD_PROVIDER_SLUGS)
+				.optional()
+				.describe("The cloud the network is for: the provider of the project's cloud account (list_resources kind cloud_identity)."),
 		}),
 		outputSchema: z.object({
 			cidr: z.string(),
@@ -445,6 +467,7 @@ export const CORE_TOOLS = {
 			cloud: nullableString,
 		}),
 		replaces: ["cidr_for_hosts"],
+		listing: "on_request",
 	},
 
 	compare_providers: {
@@ -508,6 +531,29 @@ export const CORE_TOOLS = {
 			),
 		}),
 		replaces: ["search_docs"],
+	},
+
+	list_more_tools: {
+		title: "List more tools",
+		description:
+			"The tools this connection can call that its tool list leaves out, each with one line on what it does. Call any of them by name, as listed here; no reconnect is needed.",
+		kind: "meta",
+		scope: null,
+		group: "docs",
+		annotations: READ_ONLY,
+		inputSchema: z.object({}),
+		outputSchema: z.object({
+			tools: z.array(
+				z.object({
+					name: z.string(),
+					title: z.string(),
+					description: z.string().describe("The first sentence of the tool's description."),
+					group: z.string().describe("The `?features=` group the tool belongs to."),
+				}),
+			),
+			note: nullableString.describe("Set when the connection named its groups: only a person can change them."),
+		}),
+		replaces: [],
 	},
 
 	validate_design: {
@@ -575,7 +621,7 @@ export const CORE_TOOLS = {
 	create_project: {
 		title: "Create a project",
 		description:
-			"Create a project, as the console's Create project page does: from a design document, or from the shorthand — a cloud account and region, with a template or the proposal of finished scans, or neither for a blank project. No cloud effect: nothing is provisioned until a plan is approved. A problem you can fix is returned in errors. Repeating a call with the same idempotency_key returns what the first call made and does nothing else.",
+			"Create a project, as the console's Create project page does. Two ways: a whole design document (design), or the shorthand — a region and, usually, a cloud account (cloud_account), with a template, or the proposal of finished scans (from_scans), or neither for a blank project. The shorthand makes one environment, of the stage you pass (default production; development when the organization keeps agents off production, and notice says so). A project without a cloud account can be designed but not planned: connect one first. No cloud effect: nothing is provisioned until a person approves a plan. A problem you can fix is returned in errors. Repeating a call with the same idempotency_key returns what the first call made and does nothing else.",
 		kind: "write",
 		scope: "design",
 		group: "design",
@@ -594,7 +640,13 @@ export const CORE_TOOLS = {
 				.string()
 				.min(1)
 				.optional()
-				.describe("The region of the project's one environment, production, as the cloud account's cloud names it (any cloud's without an account). Required with the shorthand; an unknown region is refused with the valid ones."),
+				.describe("The region of the project's one environment, as the cloud account's cloud names it (any cloud's without an account; catalog with provider lists them). Required with the shorthand; an unknown region is refused with the valid ones."),
+			stage: z
+				.enum(environmentStage.enumValues)
+				.optional()
+				.describe(
+					"The stage of the shorthand's one environment, which is also its name. Default production, or development when the organization keeps agents off production; production is then refused. Not with design, whose environments say their own stages.",
+				),
 			template: z
 				.enum(CREATE_TEMPLATES)
 				.optional()
@@ -613,7 +665,12 @@ export const CORE_TOOLS = {
 			revision: z.number().int().nonnegative().nullable(),
 			slug: nullableString.describe("The project's address in its organization."),
 			url: nullableString.describe("The project's page in the console."),
-			environment_ids: z.array(z.string()).describe("The project's environments: production alone for the shorthand."),
+			environment_ids: z
+				.array(z.string())
+				.describe("The project's environments: the shorthand's one environment. Pass one to plan as environment_id."),
+			notice: nullableString.describe(
+				"A sentence to tell the user about what was made, when it differs from what was asked: for example a development environment because the organization keeps agents off production. Null otherwise.",
+			),
 			proposal_id: nullableString.describe("The first proposal of exactly these scans attached to the project, in whatever state it is now; null without from_scans, and null until a proposal of those scans is attached (a failed attach keeps the project)."),
 			errors: z.array(designError),
 		}),
@@ -689,7 +746,8 @@ export const CORE_TOOLS = {
 		replaces: [],
 	},
 
-	// Reading, deciding and placing what a repository scan proposes (#8730): ./proposal-tools.ts.
+	// Reading, deciding and placing what a repository scan proposes (#8730): lib/ai/mcp/proposal-tools.ts,
+	// where place_proposal is marked on request (see the default list above).
 	...PROPOSAL_TOOLS,
 
 	scan_repo: {
@@ -701,7 +759,10 @@ export const CORE_TOOLS = {
 		group: "scan",
 		annotations: OUTWARD_JOB,
 		inputSchema: z.object({
-			repo: z.string().min(1).describe("Git repository URL."),
+			repo: z
+				.string()
+				.min(1)
+				.describe("The repository's https clone URL, as the user gives it or as `git remote get-url origin` prints it."),
 			idempotency_key: idempotencyKey,
 		}),
 		outputSchema: z.object({ job_id: z.string() }),
@@ -711,14 +772,17 @@ export const CORE_TOOLS = {
 	plan: {
 		title: "Start a plan",
 		description:
-			"Queue a plan of what the design would create or change in one environment of a project. Changes nothing in the cloud. Follow with wait_for_job, then get_plan_result, then request_apply. With destroy true it plans tearing the environment down instead; a destroy is approved against that plan, so follow it with wait_for_job, then get_plan_result, then request_destroy.",
+			"Queue a plan of what the design would create or change in one environment of a project, with its monthly cost. Changes nothing in the cloud. The project needs a connected cloud account: without one the call is refused with no_cloud_account and a console_url for the user. Follow with wait_for_job, then get_plan_result, then request_apply. With destroy true it plans tearing the environment down instead; a destroy is approved against that plan, so follow it with wait_for_job, then get_plan_result, then request_destroy.",
 		kind: "write",
 		scope: "plan",
 		group: "operations",
 		annotations: OUTWARD_JOB,
 		inputSchema: z.object({
-			project_id: z.string().min(1),
-			environment_id: z.string().min(1),
+			project_id: z.string().min(1).describe("The project's id, as create_project or list_resources returns it."),
+			environment_id: z
+				.string()
+				.min(1)
+				.describe("One of the project's environments: create_project's environment_ids, or get_resource with kind project."),
 			destroy: z
 				.boolean()
 				.optional()
@@ -766,6 +830,7 @@ export const CORE_TOOLS = {
 		inputSchema: deleteBlockersInput,
 		outputSchema: deleteBlockersOutput,
 		replaces: [],
+		listing: "on_request",
 	},
 
 	request_release: {
@@ -779,6 +844,7 @@ export const CORE_TOOLS = {
 		inputSchema: releaseRequestInput,
 		outputSchema: releaseRequestOutput,
 		replaces: [],
+		listing: "on_request",
 	},
 
 	request_project_delete: {
@@ -792,12 +858,13 @@ export const CORE_TOOLS = {
 		inputSchema: projectDeleteRequestInput,
 		outputSchema: projectDeleteRequestOutput,
 		replaces: [],
+		listing: "on_request",
 	},
 
 	wait_for_job: {
 		title: "Wait for job or approval",
 		description:
-			"Wait up to timeout_s seconds for a job to finish or an approval to be decided, then report where it stands. Pass exactly one of job_id and approval_id. If it is not done, call again after next_poll_s. An approval reported approved has started nothing yet: call the same request tool again to start it. A job that ends FAILED: read get_resource with kind job for its error, and get_job_logs for the log.",
+			"Wait up to timeout_s seconds (at most 110) for a job to finish or an approval to be decided, then report where it stands: status, and stage, a short phrase that names the step and how long it has been in it, so it changes at least once a minute while the job runs. Pass exactly one of job_id and approval_id. If it is not done, call again after next_poll_s; a cluster deploy takes 15 to 25 minutes. An approval reported approved has started nothing yet: call the same request tool again to start it. A job that ends FAILED: read get_resource with kind job for its error, and get_job_logs for the log.",
 		kind: "read",
 		scope: "read",
 		group: "jobs",
@@ -806,7 +873,13 @@ export const CORE_TOOLS = {
 			.object({
 				job_id: z.string().min(1).optional(),
 				approval_id: z.string().min(1).optional(),
-				timeout_s: z.number().int().min(1).max(50).optional().describe("Default 30."),
+				timeout_s: z
+					.number()
+					.int()
+					.min(1)
+					.max(WAIT_FOR_JOB_MAX_S)
+					.optional()
+					.describe(`Default 30, at most ${WAIT_FOR_JOB_MAX_S}. Ask for less if your client gives up on a call sooner.`),
 			})
 			.refine((input) => (input.job_id === undefined) !== (input.approval_id === undefined), {
 				message: "Pass exactly one of job_id and approval_id.",
@@ -818,7 +891,12 @@ export const CORE_TOOLS = {
 				.describe(
 					`For a job: ${JOB_STATUS_TEXT} For an approval: pending, approved, rejected, expired, superseded or consumed.`,
 				),
-			stage: nullableString.describe("Not reported yet: always null. Read get_job_logs for a running job's progress."),
+			stage: z
+				.string()
+				.min(1)
+				.describe(
+					"Where it stands now, in words, never empty: for a job the step and its minutes so far (queued 2 min; plan 1 min; apply 7 min; succeeded), for an approval what it waits for and how long it has left (waiting for a person, 52 min left; approved). Read get_job_logs for the detail.",
+				),
 			done: z.boolean(),
 			job_id: nullableString.describe("For an approval: the job it started, once consumed."),
 			next_poll_s: z.number().int().positive().nullable().describe("Null once done."),
