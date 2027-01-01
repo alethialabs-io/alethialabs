@@ -51,6 +51,7 @@ import {
 import { hashRunnerToken } from "@/lib/runners/auth";
 import {
 	RUNNER_CAPABILITY_ADDON_BYO_MARKER,
+	RUNNER_CAPABILITY_ENVIRONMENT_TIER,
 	RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
 	RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME,
 	refusalForRunner,
@@ -569,11 +570,17 @@ describeIfDb("claim_next_job skips a job the runner lacks the capability for, wh
 			["fixture with resource_name, DEPLOY", "DEPLOY", fixture("with-project-resource-name.json")],
 			["fixture with resource_name, DESTROY", "DESTROY", fixture("with-project-resource-name.json")],
 			["fixture of an older project", "DEPLOY", fixture("without-project-resource-name.json")],
+			// #10725: `environment_tier` (a new Hetzner production environment) is required, never stripped;
+			// an existing cluster's snapshot carries no key and needs nothing.
+			["fixture with environment_tier, PLAN", "PLAN", fixture("with-environment-tier.json")],
+			["fixture with environment_tier, DEPLOY", "DEPLOY", fixture("with-environment-tier.json")],
+			["fixture of an existing cluster", "DEPLOY", fixture("without-environment-tier.json")],
 		];
 		const ALL = [
 			RUNNER_CAPABILITY_ADDON_BYO_MARKER,
 			RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
 			RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME,
+			RUNNER_CAPABILITY_ENVIRONMENT_TIER,
 		];
 		for (const [name, jobType, snapshot] of cases) {
 			const [row] = await getServiceDb().execute<{ caps: string }>(

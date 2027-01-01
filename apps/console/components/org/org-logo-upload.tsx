@@ -205,7 +205,7 @@ export function OrgLogoUpload({ name, logo, onChange, size = 56 }: OrgLogoUpload
 					{logo && (
 						<Button
 							type="button"
-							variant="ghost"
+							variant="destructive"
 							size="sm"
 							disabled={busy}
 							onClick={() => setConfirmOpen(true)}

@@ -1256,7 +1256,7 @@ export function MembersTable() {
           </div>
           <div className="flex gap-2">
             <Button
-              variant="outline"
+              variant="destructive"
               size="sm"
               disabled={bulkPending}
               onClick={() =>
@@ -1266,7 +1266,7 @@ export function MembersTable() {
               {t("suspend")}
             </Button>
             <Button
-              variant="ghost"
+              variant="destructive"
               size="sm"
               disabled={bulkPending}
               onClick={() =>

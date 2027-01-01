@@ -479,7 +479,7 @@ function RemoveCell({ row }: CellContext<GroupMappingRow, unknown>) {
 	if (mode === "lapsed" && m.target.kind !== "team") return null;
 	return (
 		<div className="text-right">
-			<Button size="sm" variant="ghost" onClick={() => remove(m)}>
+			<Button size="sm" variant="destructive" onClick={() => remove(m)}>
 				{m.target.kind === "team" ? t("removeLink") : t("remove")}
 			</Button>
 		</div>

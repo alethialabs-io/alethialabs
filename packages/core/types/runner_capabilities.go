@@ -53,5 +53,14 @@ const RunnerCapabilityIacEngineSelect = "iac-engine-select"
 // and a job carrying it requires this capability.
 const RunnerCapabilityProjectResourceName = "project-resource-name"
 
+// RunnerCapabilityEnvironmentTier: the runner reads ProjectConfig.EnvironmentTier (the top-level
+// `environment_tier`, #10725), and a Hetzner production environment then gets three control-plane
+// nodes behind an API load balancer. NOT safe to strip: served without it, a runner would build a NEW
+// production cluster with one node, which stays at one for good (an existing cluster keeps its size).
+// The console sends the key only for a Hetzner production environment that has never been deployed,
+// refuses the plan or deploy before it is queued when the job's live runners all lack this
+// capability, and a job carrying it requires the capability at claim.
+const RunnerCapabilityEnvironmentTier = "environment-tier"
+
 // RunnerSnapshotCapabilities is every capability this build advertises.
-var RunnerSnapshotCapabilities = []string{RunnerCapabilityAddonByoMarker, RunnerCapabilityPreviewNamespacePrefix, RunnerCapabilityPlacementHostNamespaces, RunnerCapabilityByoAdmission, RunnerCapabilityIacEngineSelect, RunnerCapabilityProjectResourceName}
+var RunnerSnapshotCapabilities = []string{RunnerCapabilityAddonByoMarker, RunnerCapabilityPreviewNamespacePrefix, RunnerCapabilityPlacementHostNamespaces, RunnerCapabilityByoAdmission, RunnerCapabilityIacEngineSelect, RunnerCapabilityProjectResourceName, RunnerCapabilityEnvironmentTier}

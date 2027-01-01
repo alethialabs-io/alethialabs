@@ -13,7 +13,7 @@ locals {
   # Deterministic private IPs. Hetzner reserves the first host of a subnet and
   # the .1 gateway, so we start control planes at .101 and workers at .201.
   control_plane_private_ips = [
-    for i in range(var.control_plane_count) : cidrhost(local.node_subnet_cidr, i + 101)
+    for i in range(local.control_plane_count) : cidrhost(local.node_subnet_cidr, i + 101)
   ]
   worker_private_ips = [
     for i in range(var.worker_count) : cidrhost(local.node_subnet_cidr, i + 201)
@@ -92,7 +92,7 @@ resource "hcloud_network_subnet" "nodes" {
 # machine config / cert SANs are rendered — this breaks the server<->config
 # dependency cycle (the same approach the reference module uses).
 resource "hcloud_primary_ip" "control_plane_ipv4" {
-  count       = var.control_plane_count
+  count       = local.control_plane_count
   name        = "${local.control_plane_names[count.index]}-ipv4"
   location    = data.hcloud_location.selected.name
   type        = "ipv4"
@@ -122,7 +122,10 @@ resource "hcloud_firewall" "this" {
   # The extra pools' subnet ledger (#5595) rides on these labels: see servers.tf, ADDRESSING. It is
   # empty when there are no extra pools, so this is then exactly local.default_labels. The ledger
   # merges LAST; its "subnet.alethia.io/" keys never collide with the `cluster` base label.
-  labels = merge(local.default_labels, local.node_pool_ledger_labels)
+  #
+  # The control-plane size this cluster was built with rides here too (api_lb.tf, THE RECORD). A
+  # cluster built before #10725 gets no record, so its labels do not change.
+  labels = merge(local.default_labels, local.node_pool_ledger_labels, local.control_plane_record_labels)
 
   rule {
     description = "Talos apid"
@@ -140,12 +143,19 @@ resource "hcloud_firewall" "this" {
     source_ips  = ["0.0.0.0/0", "::/0"]
   }
 
-  rule {
-    description = "Kubernetes API server"
-    direction   = "in"
-    protocol    = "tcp"
-    port        = "6443"
-    source_ips  = ["0.0.0.0/0", "::/0"]
+  # The Kubernetes API on each node's PUBLIC address — only while a node is the endpoint. With an API
+  # load balancer (api_lb.tf) the load balancer is the endpoint and reaches the nodes over the private
+  # network, so the nodes stop answering 6443 publicly: the API stays reachable from the same places,
+  # through one address.
+  dynamic "rule" {
+    for_each = local.api_lb_enabled ? [] : [1]
+    content {
+      description = "Kubernetes API server"
+      direction   = "in"
+      protocol    = "tcp"
+      port        = "6443"
+      source_ips  = ["0.0.0.0/0", "::/0"]
+    }
   }
 
   rule {
@@ -169,6 +179,15 @@ resource "hcloud_firewall" "this" {
     direction   = "in"
     protocol    = "icmp"
     source_ips  = [local.network_ip_range]
+  }
+
+  # A person asked for a control-plane size this running cluster does not have: refuse, rather than
+  # rebuild the control plane or its etcd data (api_lb.tf, THE EXISTING-CLUSTER RULE).
+  lifecycle {
+    precondition {
+      condition     = !(var.control_plane_count_explicit && local.control_plane_count_kept)
+      error_message = local.control_plane_resize_refusal
+    }
   }
 
   # Extra operator-supplied source ranges (#1987). ADDITIVE: each CIDR gets its own inbound rules

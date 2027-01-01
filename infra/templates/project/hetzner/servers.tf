@@ -5,7 +5,7 @@ locals {
   # Server names, in index order, by the rule in main.tf: "<cluster>-cp-<n>" and "<cluster>-worker-<n>"
   # when they fit 63 characters, otherwise the shortened form that keeps the suffix.
   control_plane_names = [
-    for i in range(var.control_plane_count) : (
+    for i in range(local.control_plane_count) : (
       length("${local.cluster_name}-cp-${i + 1}") <= local.server_name_max
       ? "${local.cluster_name}-cp-${i + 1}"
       : "${replace(substr(local.cluster_name, 0, local.server_name_short_max - 8 - length("-cp-${i + 1}")), "/[-._]+$/", "")}-${local.cluster_name_digest}-cp-${i + 1}"
@@ -23,7 +23,7 @@ locals {
   # The key is the state address and stays the full form; the server's name is `name`, which equals
   # the key whenever the key fits a hostname.
   control_planes = {
-    for i in range(var.control_plane_count) :
+    for i in range(local.control_plane_count) :
     "${local.cluster_name}-cp-${i + 1}" => {
       index       = i
       name        = local.control_plane_names[i]
@@ -55,6 +55,11 @@ resource "hcloud_server" "control_planes" {
   user_data   = data.talos_machine_configuration.control_plane.machine_configuration
 
   firewall_ids = [hcloud_firewall.this.id]
+
+  # A three-node control plane runs in a spread placement group: each node on its own physical host
+  # (api_lb.tf). null for a single node, and for a cluster built before #10725, whose server must not
+  # be moved by a routine deploy.
+  placement_group_id = one(hcloud_placement_group.control_plane[*].id)
 
   labels = merge(local.default_labels, { role = "control-plane" })
 

@@ -561,6 +561,7 @@ describe("external tool contract — schemas", () => {
 				databases: [{ name: "main", engine: "postgres", endpoint: null }],
 				caches: [{ name: "cache", engine: "valkey" }],
 				dns: { domain: "example.com", enabled: true },
+				control_plane_nodes: { count: 3, healthy: 2, read_at: "2026-12-30T10:00:00.000Z" },
 				version_state: "not_read",
 				version_running: null,
 				version_designed: "1.33",
