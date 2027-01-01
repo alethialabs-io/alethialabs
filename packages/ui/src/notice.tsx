@@ -75,7 +75,7 @@ export function Notice({ tone = "info", children, reference, action, onDismiss, 
 			<div className="min-w-0 flex-1">
 				<div className="text-text-primary">{children}</div>
 				{reference ? (
-					<span data-slot="notice-reference" className="mt-0.5 block select-all font-mono text-ui-xs text-text-secondary">
+					<span data-slot="notice-reference" className="mt-0.5 block select-all font-mono text-ui-xs text-pretty text-text-secondary">
 						{words.referenceLabel} {reference} · {words.referenceHelp}
 					</span>
 				) : null}
