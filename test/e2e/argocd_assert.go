@@ -143,7 +143,16 @@ var infraServiceArgoApps = map[string]map[string]string{
 	// azure DOES ship one, so it is here rather than there: its Application name is the AGIC chart
 	// name, pinned by `fullnameOverride: ingress-azure` in the template — the same string the
 	// federated identity credential's KSA subject depends on.
-	"ingress": {"aws": "aws-load-balancer-controller", "azure": "ingress-azure"},
+	//
+	// hetzner's controller is the platform Traefik (infra/templates/argocd/traefik.yaml). On azure
+	// without an Application Gateway the "ingress" decision stays skipped (AGIC is what it is
+	// about) and the same Traefik is expected through "ingress-traefik" below (#10685).
+	"ingress": {"aws": "aws-load-balancer-controller", "azure": "ingress-azure", "hetzner": "alethia-ingress"},
+	// The platform Traefik, recorded only where it renders (hetzner, azure with no Application
+	// Gateway); release and Application name pinned by its template.
+	"ingress-traefik": {anyProvider: "alethia-ingress"},
+	// Hetzner's DNS01 webhook for cert-manager, recorded only when the ClusterIssuer uses it.
+	"cert-manager-hetzner-webhook": {anyProvider: "cert-manager-webhook-hetzner"},
 	// appsRepoDecision is "installed" when the project wired an apps-destination repo: the
 	// runner credentials ArgoCD to it (the environment's "repo-apps-<hash>" repository Secret) and renders
 	// the credentialed "apps" app-of-apps that syncs the customer's repo (user-apps.yaml). This

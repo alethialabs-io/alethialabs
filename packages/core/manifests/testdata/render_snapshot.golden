@@ -957,7 +957,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: api
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "api.az.example.com"
+      secretName: api-tls
   rules:
     - host: "api.az.example.com"
       http:
@@ -1045,7 +1054,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: bad-name
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "bad-name.az.example.com"
+      secretName: bad-name-tls
   rules:
     - host: "bad-name.az.example.com"
       http:
@@ -1161,7 +1179,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: frontend
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "frontend.az.example.com"
+      secretName: frontend-tls
   rules:
     - host: "frontend.az.example.com"
       http:
@@ -1339,7 +1366,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: media
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "media.az.example.com"
+      secretName: media-tls
   rules:
     - host: "media.az.example.com"
       http:
@@ -1465,7 +1501,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: reports
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "reports.az.example.com"
+      secretName: reports-tls
   rules:
     - host: "reports.az.example.com"
       http:
@@ -1594,7 +1639,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: worker
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "worker.az.example.com"
+      secretName: worker-tls
   rules:
     - host: "worker.az.example.com"
       http:
@@ -3119,7 +3173,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: api
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "api.hz.example.com"
+      secretName: api-tls
   rules:
     - host: "api.hz.example.com"
       http:
@@ -3207,7 +3270,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: bad-name
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "bad-name.hz.example.com"
+      secretName: bad-name-tls
   rules:
     - host: "bad-name.hz.example.com"
       http:
@@ -3323,7 +3395,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: frontend
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "frontend.hz.example.com"
+      secretName: frontend-tls
   rules:
     - host: "frontend.hz.example.com"
       http:
@@ -3482,7 +3563,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: media
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "media.hz.example.com"
+      secretName: media-tls
   rules:
     - host: "media.hz.example.com"
       http:
@@ -3608,7 +3698,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: reports
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "reports.hz.example.com"
+      secretName: reports-tls
   rules:
     - host: "reports.hz.example.com"
       http:
@@ -3737,7 +3836,16 @@ metadata:
   namespace: default
   labels:
     app.kubernetes.io/name: worker
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: "websecure"
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
+  ingressClassName: alethia-traefik
+  tls:
+    - hosts:
+        - "worker.hz.example.com"
+      secretName: worker-tls
   rules:
     - host: "worker.hz.example.com"
       http:

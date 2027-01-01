@@ -1,0 +1,48 @@
+CREATE TABLE "service_secret_env" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" uuid,
+	"project_id" uuid NOT NULL,
+	"environment_id" uuid NOT NULL,
+	"service_name" text NOT NULL,
+	"env_name" text NOT NULL,
+	"store" text NOT NULL,
+	"ref" text GENERATED ALWAYS AS (CASE store WHEN 'azure_key_vault' THEN 'alethia-' || replace(environment_id::text, '-', '') || '-' || md5(service_name) || '-' || md5(env_name) ELSE 'alethia/' || environment_id::text || '/' || md5(service_name) || '/' || env_name END) STORED NOT NULL,
+	"version" text,
+	"first_set_at" timestamp with time zone,
+	"rotated_at" timestamp with time zone,
+	"actor_kind" text NOT NULL,
+	"actor_id" uuid NOT NULL,
+	"via" text NOT NULL,
+	"client" text,
+	"credential_ref" text,
+	"set_actor_kind" text,
+	"set_actor_id" uuid,
+	"set_via" text,
+	"set_client" text,
+	"set_credential_ref" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "service_secret_env_org_id_present" CHECK ("service_secret_env"."org_id" IS NOT NULL),
+	CONSTRAINT "service_secret_env_store" CHECK (store IN ('aws_secrets_manager', 'azure_key_vault', 'vault')),
+	CONSTRAINT "service_secret_env_env_name" CHECK (char_length(env_name) BETWEEN 1 AND 255 AND env_name ~ '^[A-Za-z_][A-Za-z0-9_]*$'),
+	CONSTRAINT "service_secret_env_service_name" CHECK (char_length(service_name) BETWEEN 1 AND 253 AND service_name !~ '[[:cntrl:]]'),
+	CONSTRAINT "service_secret_env_version" CHECK (version IS NULL OR version ~ '^[A-Za-z0-9-]{1,64}$'),
+	CONSTRAINT "service_secret_env_set_together" CHECK (("service_secret_env"."version" IS NULL) = ("service_secret_env"."first_set_at" IS NULL) AND ("service_secret_env"."version" IS NULL) = ("service_secret_env"."set_actor_kind" IS NULL)),
+	CONSTRAINT "service_secret_env_rotated_after_first" CHECK ("service_secret_env"."rotated_at" IS NULL OR ("service_secret_env"."first_set_at" IS NOT NULL AND "service_secret_env"."rotated_at" >= "service_secret_env"."first_set_at")),
+	CONSTRAINT "service_secret_env_actor_kind" CHECK (actor_kind IN ('person', 'agent', 'token', 'git', 'system', 'staff')),
+	CONSTRAINT "service_secret_env_via" CHECK (via IN ('console', 'cli', 'mcp', 'assistant', 'api', 'git', 'schedule', 'runner')),
+	CONSTRAINT "service_secret_env_actor_kind_id" CHECK ((actor_kind IS DISTINCT FROM 'system' OR actor_id = '00000000-0000-0000-0000-000000000001') AND (actor_kind IS DISTINCT FROM 'staff' OR actor_id = '00000000-0000-0000-0000-000000000002')),
+	CONSTRAINT "service_secret_env_client_len" CHECK (char_length(client) <= 200),
+	CONSTRAINT "service_secret_env_credential_ref_len" CHECK (char_length(credential_ref) <= 200),
+	CONSTRAINT "service_secret_env_set_actor_kind" CHECK (set_actor_kind IS NULL OR set_actor_kind IN ('person', 'agent', 'token', 'git', 'system', 'staff')),
+	CONSTRAINT "service_secret_env_set_via" CHECK (set_via IS NULL OR set_via IN ('console', 'cli', 'mcp', 'assistant', 'api', 'git', 'schedule', 'runner')),
+	CONSTRAINT "service_secret_env_set_actor_kind_id" CHECK ((set_actor_kind IS DISTINCT FROM 'system' OR set_actor_id = '00000000-0000-0000-0000-000000000001') AND (set_actor_kind IS DISTINCT FROM 'staff' OR set_actor_id = '00000000-0000-0000-0000-000000000002')),
+	CONSTRAINT "service_secret_env_set_client_len" CHECK (char_length(set_client) <= 200),
+	CONSTRAINT "service_secret_env_set_credential_ref_len" CHECK (char_length(set_credential_ref) <= 200),
+	CONSTRAINT "service_secret_env_set_actor_set" CHECK ((set_actor_kind IS NULL) = (set_actor_id IS NULL) AND (set_actor_kind IS NULL) = (set_via IS NULL) AND (set_actor_kind IS NOT NULL OR (set_client IS NULL AND set_credential_ref IS NULL)))
+);
+--> statement-breakpoint
+ALTER TABLE "service_secret_env" ADD CONSTRAINT "service_secret_env_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "service_secret_env" ADD CONSTRAINT "service_secret_env_environment_id_project_environments_id_fk" FOREIGN KEY ("environment_id") REFERENCES "public"."project_environments"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "uq_service_secret_env_variable" ON "service_secret_env" USING btree ("environment_id","service_name","env_name");--> statement-breakpoint
+CREATE INDEX "idx_service_secret_env_project" ON "service_secret_env" USING btree ("project_id","environment_id");

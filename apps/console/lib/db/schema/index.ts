@@ -85,3 +85,5 @@ export * from "./deployments";
 export * from "./upgrades";
 export * from "./backups";
 export * from "./previews";
+// Secret environment variables: references only, never a value (#10684).
+export * from "./service-secret-env";

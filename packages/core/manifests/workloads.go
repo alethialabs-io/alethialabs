@@ -38,6 +38,9 @@ type App struct {
 	// (if any) decides.
 	IngressClassName   string
 	IngressAnnotations map[string]string
+	// IngressTLSSecret is the Secret the Ingress serves its certificate from (cert-manager writes it
+	// on Azure and Hetzner). Empty → no `spec.tls`, as on AWS (the ALB holds the ACM certificate).
+	IngressTLSSecret string
 	// Optional ServiceAccount name (e.g. a workload-identity KSA).
 	ServiceAccount string
 	// When set (keyless-DB path, #722), a ServiceAccount object named ServiceAccount is EMITTED with
@@ -753,6 +756,12 @@ spec:
   {{- if .IngressClassName }}
   ingressClassName: {{ .IngressClassName }}
   {{- end }}
+  {{- if .IngressTLSSecret }}
+  tls:
+    - hosts:
+        - {{ printf "%q" .Host }}
+      secretName: {{ .IngressTLSSecret }}
+  {{- end }}
   rules:
     - host: {{ printf "%q" .Host }}
       http:
@@ -1005,7 +1014,11 @@ func FromServices(services []types.ProjectServiceConfig, opts Options) (apps []A
 			"%s: service names %s all normalize to the Kubernetes object name %q — they would render one Deployment and one Service between them, so none is deployed. Rename them so they differ by more than case, punctuation or their first %d characters.",
 			c.Label, strings.Join(quoteAll(c.Names), ", "), c.Label, dnsLabelMaxLen))
 	}
-	for _, s := range services {
+	// #10685: which services are public and at what host, decided for the list as a whole (two
+	// services on one host both go without), before any is rendered.
+	ingresses, ingressWarnings := planIngresses(services, opts.Domain)
+	skipped = append(skipped, ingressWarnings...)
+	for i, s := range services {
 		name := dns1123(s.Name)
 		if collided[s.Name] {
 			continue // already reported above, as a group
@@ -1042,10 +1055,17 @@ func FromServices(services []types.ProjectServiceConfig, opts Options) (apps []A
 			}
 			autoscale = s.Autoscale
 		}
-		ingClass, ingAnn := ingressExposure(opts)
-		host := ""
-		if opts.Domain != "" {
-			host = name + "." + opts.Domain
+		// A private service, a job, or one whose host another service also claims gets no Ingress:
+		// its Service stays ClusterIP, reachable only inside the cluster.
+		host, ingClass, ingTLS := "", "", ""
+		var ingAnn map[string]string
+		if ing, ok := ingresses[i]; ok {
+			host = ing.host
+			if keepsLegacyIngress(opts, s, name) {
+				ingClass, ingAnn = legacyIngressExposure(opts)
+			} else {
+				ingClass, ingAnn, ingTLS = ingressExposure(opts, name, ing.order)
+			}
 		}
 		// W3 — resolve the service's bindings into env: endpoint/port as values (from tofu
 		// outputs), credentials as secretKeyRef. User-authored env comes first, then binding env.
@@ -1075,6 +1095,7 @@ func FromServices(services []types.ProjectServiceConfig, opts Options) (apps []A
 			Host:                      host,
 			IngressClassName:          ingClass,
 			IngressAnnotations:        ingAnn,
+			IngressTLSSecret:          ingTLS,
 			ServiceAccount:            sa,
 			ServiceAccountAnnotations: binds.saAnnotations,
 			ServiceAccountLabels:      binds.saLabels,

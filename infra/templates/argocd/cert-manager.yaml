@@ -23,13 +23,14 @@
 
        It renders for either of TWO reasons, and they are different questions (#3228, #4990):
 
-         ISSUE   CertManagerIssuerEnabled — a managed certificate, a domain, and a DNS01 solver
-                 that can actually COMPLETE a challenge (CertManagerSolver(): aws/gcp/azure,
-                 native DNS only). Only then is a ClusterIssuer created and the solver's cloud
-                 identity bound to the ServiceAccount below. Alibaba and Hetzner never issue:
-                 cert-manager ships no in-box solver for either, and an issuer that cannot solve
-                 is worse than none — every Challenge sits `pending` forever and nothing in the
-                 cluster reports it as broken.
+         ISSUE   CertManagerIssuerEnabled — a managed certificate (or, on azure and hetzner, a
+                 public service whose Ingress asks for one), a domain, and a DNS01 solver that can
+                 actually COMPLETE a challenge (CertManagerSolver(): aws/gcp/azure with their
+                 cloud identity, hetzner with Hetzner's webhook and the Cloud API token; native
+                 DNS only). Only then is a ClusterIssuer created and, on aws/gcp/azure, the
+                 solver's cloud identity bound to the ServiceAccount below. Alibaba never issues:
+                 there is no solver for it, and an issuer that cannot solve is worse than none —
+                 every Challenge sits `pending` forever and nothing in the cluster reports it.
          INJECT  CertManagerWebhookCARequired — something on the deploy needs the controller for
                  an admission-webhook CA: an add-on that set RequiresCertManager (hetzner's
                  scylla-operator), or a project that declared webhook_ca_consumers (KServe from
@@ -84,7 +85,9 @@ spec:
                  no domain) has no solver and no identity output to name: rendering the arm
                  anyway would ship an annotation with an EMPTY value, which is exactly what the
                  real-pipeline test forbids on the issuing path. */}}
-          {{- if .CertManagerIssuerEnabled }}
+          {{- /* Hetzner has no cloud identity: its webhook reads a token Secret instead, so no
+                 annotation arm exists for it and the block is not rendered there. */}}
+          {{- if and .CertManagerIssuerEnabled (ne .Provider "hetzner") }}
           annotations:
             {{- if eq .Provider "aws" }}
             eks.amazonaws.com/role-arn: {{ .IRSAExternalDNSArn }}
@@ -111,5 +114,59 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+  revisionHistoryLimit: 3
+{{- end }}
+{{- /* Hetzner's DNS01 webhook (#10685). cert-manager ships no Hetzner solver, so the ClusterIssuer's
+       `webhook` solver (groupName acme.hetzner.com, solverName hetzner) is served by Hetzner's
+       official chart, installed beside the controller in its namespace. It authenticates with the
+       Hetzner Cloud API token the deploy already holds, which argocd.EnsureCertManagerHetznerToken
+       seeds into the `hetzner-secret` Secret of the cert-manager namespace before this syncs.
+
+       ONE PREDICATE again: .CertManagerHetznerWebhookEnabled is true exactly when the issuer renders
+       with the hetzner solver, so the webhook never exists without an issuer that uses it, and an
+       issuer never names a webhook that is absent.
+
+       Wave 2 and a retry, because the chart carries cert-manager Issuer and Certificate objects for
+       its own serving certificate: their CRDs come from the Application above (wave 1), and on a
+       fresh cluster they can still be registering when this first syncs. */}}
+{{- if .CertManagerHetznerWebhookEnabled }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager-webhook-hetzner
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: infra
+  source:
+    repoURL: https://charts.hetzner.cloud
+    chart: cert-manager-webhook-hetzner
+    targetRevision: "0.10.0"
+    helm:
+      values: |
+        groupName: acme.hetzner.com
+        certManager:
+          namespace: cert-manager
+          serviceAccountName: cert-manager
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
   revisionHistoryLimit: 3
 {{- end }}

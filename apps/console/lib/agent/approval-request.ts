@@ -19,7 +19,7 @@ import type { ApplyOperation } from "@/lib/approvals/types";
 import { destroyPlanFor } from "@/lib/ai/mcp/approval-store";
 import { currentActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
-import { withActorScope } from "@/lib/db";
+import { withApprovalRecord } from "@/lib/approvals/events";
 import type { InAppApprovalOutput } from "./approval-output";
 import { isInAppAgent } from "./in-app-credential";
 
@@ -80,8 +80,9 @@ async function record(
 ): Promise<InAppApprovalOutput> {
 	try {
 		const planId = typeof planJobId === "string" ? planJobId : await planJobId();
-		const view = await withActorScope(actor, async (tx) => {
-			const approval = await requestApproval(tx, actor, { planJobId: planId, operation, reason });
+		// The approval's Activity row is written once this transaction commits (#10688).
+		const view = await withApprovalRecord(actor, async (tx, outbox) => {
+			const approval = await requestApproval(tx, actor, { planJobId: planId, operation, reason }, outbox);
 			return viewOf(tx, approval);
 		});
 		return requested(view);

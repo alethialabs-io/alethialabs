@@ -69,7 +69,7 @@ describeIfDb("Activity log keyset walk (LST-10)", () => {
 		let cursor: string | null = null;
 		for (let pages = 0; pages < 20; pages++) {
 			const decoded = cursor === null ? undefined : (decodeKeysetCursor(cursor, "integer") ?? undefined);
-			const page = await queryActivityPage(orgId, query, { limit: LIMIT, cursor: decoded });
+			const page = await queryActivityPage({ orgId, retentionDays: 365 }, query, { limit: LIMIT, cursor: decoded });
 			ids.push(...page.rows.map((r) => r.id));
 			if (page.nextCursor === null) return ids;
 			cursor = page.nextCursor;
@@ -105,12 +105,12 @@ describeIfDb("Activity log keyset walk (LST-10)", () => {
 	});
 
 	it("answers universeEmpty on the first page only", async () => {
-		const first = await queryActivityPage(orgId, {}, { limit: LIMIT });
+		const first = await queryActivityPage({ orgId, retentionDays: 365 }, {}, { limit: LIMIT });
 		expect(first.universeEmpty).toBe(false);
-		const empty = await queryActivityPage(randomUUID(), {}, { limit: LIMIT });
+		const empty = await queryActivityPage({ orgId: randomUUID(), retentionDays: 365 }, {}, { limit: LIMIT });
 		expect(empty.universeEmpty).toBe(true);
 		const cursor = first.nextCursor === null ? undefined : (decodeKeysetCursor(first.nextCursor, "integer") ?? undefined);
-		const later = await queryActivityPage(orgId, {}, { limit: LIMIT, cursor });
+		const later = await queryActivityPage({ orgId, retentionDays: 365 }, {}, { limit: LIMIT, cursor });
 		expect(later.universeEmpty).toBeNull();
 	});
 });

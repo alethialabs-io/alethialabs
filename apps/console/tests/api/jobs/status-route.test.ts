@@ -73,6 +73,14 @@ vi.mock("@/lib/clusters/missing", () => ({
 	notifyIfClusterNewlyMissing: (...a: unknown[]) => notifyIfClusterNewlyMissing(...a),
 }));
 
+// #10688: the outcome row's writer stays REAL (tests/lib/events/job-outcome.test.ts holds its row and its
+// idempotency); here it is spied so what the route HANDS it can be asserted.
+vi.mock("@/lib/events/job-outcome", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/events/job-outcome")>();
+	return { ...actual, recordJobOutcome: vi.fn(async () => null) };
+});
+import { recordJobOutcome } from "@/lib/events/job-outcome";
+
 /**
  * Builds a drizzle-ish stub: `execute()` resolves the update_job_status RPC row, and the
  * select chain resolves the re-SELECTed job row the route reads execution_metadata from.
@@ -505,5 +513,61 @@ describe("PUT /api/jobs/[id]/status — a succeeded PLAN records its plan digest
 		const applyPlan = mockDb(true, { ...deployJob({ destroy_plan: true, plan_file_sha256: DIGEST }), job_type: "PLAN" });
 		await put("job-plan", { status: "SUCCESS" });
 		expect(applyPlan.updateSets).not.toContainEqual(expect.objectContaining({ plan_sha256: expect.anything() }));
+	});
+});
+
+// #10688 (GP-X-11): a terminal report writes the job's outcome as a system row. The runner's token and
+// update_job_status's ownership check are the only gate (a refused post records nothing), and the row is
+// read from the JOB — a body naming another org, project or environment changes nothing.
+describe("PUT /api/jobs/[id]/status — the job's outcome is an Activity row (#10688)", () => {
+	const ENV_JOB = { ...deployJob(null), environment_id: "env-1", approval_id: "appr-1" };
+
+	it("hands the outcome writer the job row and the terminal status", async () => {
+		mockDb(true, ENV_JOB);
+		const res = await put("job-9", {
+			status: "SUCCESS",
+			org_id: "org-evil",
+			project_id: "proj-evil",
+			environment_id: "env-evil",
+		});
+		expect(res.status).toBe(200);
+		expect(recordJobOutcome).toHaveBeenCalledTimes(1);
+		expect(recordJobOutcome).toHaveBeenCalledWith(
+			expect.objectContaining({
+				id: "job-9",
+				job_type: "DEPLOY",
+				org_id: "org-1",
+				project_id: "proj-1",
+				environment_id: "env-1",
+				approval_id: "appr-1",
+			}),
+			"SUCCESS",
+			null,
+		);
+	});
+
+	it("records nothing for a post update_job_status did not apply", async () => {
+		mockDb(false, ENV_JOB);
+		await put("job-9", { status: "FAILED", error_message: "x" });
+		expect(recordJobOutcome).not.toHaveBeenCalled();
+	});
+
+	it("records nothing for a runner whose token is refused", async () => {
+		verifyRunnerToken.mockResolvedValue({ runnerId: "", tokenHash: "", error: NextResponse.json({ error: "unauth" }, { status: 401 }) });
+		await put("job-9", { status: "SUCCESS" });
+		expect(recordJobOutcome).not.toHaveBeenCalled();
+	});
+
+	it("records nothing for a non-terminal report", async () => {
+		mockDb(true, ENV_JOB);
+		await put("job-9", { status: "PROCESSING" });
+		expect(recordJobOutcome).not.toHaveBeenCalled();
+	});
+
+	it("hands a succeeded PLAN's stamped digest through", async () => {
+		const DIGEST = "ab".repeat(32);
+		mockDb(true, { ...ENV_JOB, job_type: "PLAN", execution_metadata: { verify_receipt: { algorithm: "none", receipt: { plan_sha256: DIGEST } } } });
+		await put("job-p", { status: "SUCCESS" });
+		expect(recordJobOutcome).toHaveBeenCalledWith(expect.objectContaining({ job_type: "PLAN" }), "SUCCESS", DIGEST);
 	});
 });

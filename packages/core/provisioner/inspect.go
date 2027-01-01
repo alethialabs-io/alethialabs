@@ -80,6 +80,11 @@ func InspectCluster(
 	// GitOps snapshot (issue #574): day-2 refresh of the apps Application's revision +
 	// per-service health, same read the deploy's success path records.
 	gitops := readGitopsSnapshot(vc.Repositories.AppsDestinationRepo != "", vc.Repositories.AppsDestinationRepo, stdout, stderr)
+	// The day-2 re-read of why a public service's certificate is not issued (#10685), on the
+	// dedicated placements where the services run in appNamespace and cert-manager issues them.
+	if selectPlacementPath(vc.PlacementMode, providerSlug) == placementDedicated && (providerSlug == "azure" || providerSlug == "hetzner") {
+		gitops.Certificates = argocd.ReadServiceCertificates(appNamespace, stderr)
+	}
 	// The day-2 half of the stranded bootstrap-hook reconcile (#6413): between deploys this is the
 	// run that removes a bootstrap-only hook whose operation ended without running a delete policy.
 	// Dedicated placements only, matching the deploy path that renders the bootstrap.

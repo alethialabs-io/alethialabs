@@ -244,9 +244,8 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
             <RunnerSelectPopover
               trigger={
                 <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                  variant="destructive"
+                  size="xs"
                   disabled={destroying}
                 >
                   {destroying ? t("destroying") : t("destroy")}
@@ -287,9 +286,8 @@ export function RunnerActions({ runner }: { runner: RunnerRow }) {
         !(runner.provisioning === "deployed" && hasCloudResources) && (
           <>
             <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+              variant="destructive"
+              size="xs"
               onClick={() => setShowRemoveDialog(true)}
             >
               {t("remove")}

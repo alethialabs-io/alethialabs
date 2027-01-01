@@ -17,7 +17,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn() }));
+// #10688: one `authorize` mock that `authorizeDeferred` answers through, bound at hoist time. A
+// dynamic import of the mocked module inside the delegate could resolve to the REAL guard under
+// concurrent calls, which failed the concurrent-approval integration tests.
+const guardMocks = vi.hoisted(() => ({ authorize: vi.fn() }));
+vi.mock("@/lib/authz/guard", () => ({ authorize: guardMocks.authorize, authorizeDeferred: vi.fn((...a: unknown[]) => guardMocks.authorize(...a)) }));
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(), withScope: vi.fn(), getServiceDb: vi.fn() }));
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 vi.mock("@/lib/auth/owner", () => ({ requireOwner: vi.fn() }));
@@ -71,7 +75,7 @@ const validForm = {
 /** Columns the design never carries: scope, status and the build's write-back. */
 const BOOKKEEPING = new Set(["id", "project_id", "environment_id", "status", "status_message", "estimated_monthly_cost", "created_at", "updated_at", "resolved_image"]);
 
-/** The exposure columns (#10685): carried by the save and left out of the design read until offered (withoutServiceExposure). */
+/** The exposure columns (#10685): raw here, mapped by the design read (designServiceExposure: NULL hostname left out). */
 const EXPOSURE = new Set(["public", "hostname"]);
 
 const image = { kind: "image" as const, image: "ghcr.io/acme/app:1.0.0" };

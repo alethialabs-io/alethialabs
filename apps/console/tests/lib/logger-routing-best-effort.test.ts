@@ -90,7 +90,8 @@ describe("best-effort writers report a swallowed failure through the logger", ()
 		await settle();
 
 		expect(values).toHaveBeenCalled();
-		expect(error).toHaveBeenCalledWith("[authz] activity write failed", { err: failure });
+		// #10688: the lost write is reported by lib/events/lost-write.ts (counted and alerted), still under err.
+		expect(error).toHaveBeenCalledWith("[activity] an Activity-log write was lost", expect.objectContaining({ err: failure, path: "pdp" }));
 	});
 
 	it("mirrorHierarchyEdge logs a failed tuple write under err", async () => {

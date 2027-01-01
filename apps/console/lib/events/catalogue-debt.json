@@ -42,6 +42,12 @@
 			"count": 1,
 			"events": [],
 			"reason": "A forwarder: it hands the group-mapping module core's recordActivity. Its callers are scanned as sites."
+		},
+		{
+			"file": "apps/console/lib/events/job-outcome.ts",
+			"count": 1,
+			"events": ["plan.succeeded", "plan.failed", "plan.cancelled", "deploy.succeeded", "deploy.failed", "deploy.cancelled", "environment.destroyed", "environment.destroy_failed", "environment.destroy_cancelled", "drift.checked", "drift.found", "drift.failed"],
+			"reason": "One write records how a job ended: outcomeEventOf picks the event from the job type and status, so each (job, outcome) is written once, under one lock, by one statement."
 		}
 	],
 	"writers": [
@@ -77,23 +83,6 @@
 		}
 	],
 	"not_emitted": [
-		{ "event": "approval.requested", "lifts": "#10688" },
-		{ "event": "approval.approved", "lifts": "#10688" },
-		{ "event": "approval.denied", "lifts": "#10688" },
-		{ "event": "approval.expired", "lifts": "#10688" },
-		{ "event": "plan.queued", "lifts": "#10688" },
-		{ "event": "plan.succeeded", "lifts": "#10688" },
-		{ "event": "plan.failed", "lifts": "#10688" },
-		{ "event": "deploy.requested", "lifts": "#10688" },
-		{ "event": "deploy.succeeded", "lifts": "#10688" },
-		{ "event": "deploy.failed", "lifts": "#10688" },
-		{ "event": "drift.checked", "lifts": "#10688" },
-		{ "event": "drift.found", "lifts": "#10688" },
-		{ "event": "environment.created", "lifts": "#10688" },
-		{ "event": "environment.destroy_requested", "lifts": "#10688" },
-		{ "event": "environment.destroyed", "lifts": "#10688" },
-		{ "event": "promotion.approved", "lifts": "#10688" },
-		{ "event": "promotion.rejected", "lifts": "#10688" },
 		{ "event": "design.changed", "lifts": "#10694" },
 		{ "event": "staff.access_used", "lifts": "#10689" }
 	]

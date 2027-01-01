@@ -1,0 +1,30 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "metadata": { "resourceVersion": "" },
+  "items": [
+    {
+      "apiVersion": "acme.cert-manager.io/v1",
+      "kind": "Challenge",
+      "metadata": { "name": "web-tls-1-2817384617-3470195622", "namespace": "default" },
+      "spec": {
+        "dnsName": "web.shop.example.com",
+        "type": "DNS-01",
+        "solver": { "dns01": { "webhook": { "groupName": "acme.hetzner.com", "solverName": "hetzner" } } }
+      },
+      "status": {
+        "presented": true,
+        "processing": true,
+        "reason": "Waiting for DNS-01 challenge propagation: DNS record for \"web.shop.example.com\" not yet propagated",
+        "state": "pending"
+      }
+    },
+    {
+      "apiVersion": "acme.cert-manager.io/v1",
+      "kind": "Challenge",
+      "metadata": { "name": "api-tls-1-1-1", "namespace": "default" },
+      "spec": { "dnsName": "api.shop.example.com", "type": "DNS-01" },
+      "status": { "presented": false, "processing": false, "reason": "Successfully authorized domain", "state": "valid" }
+    }
+  ]
+}

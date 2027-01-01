@@ -13,6 +13,7 @@
 import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
+import { recordActivity } from "@/lib/authz/activity";
 import type { Actor } from "@/lib/authz/types";
 import { toEnvironmentWire } from "@/lib/cli/project-reads";
 import { getServiceDb } from "@/lib/db";
@@ -189,6 +190,13 @@ export async function addProjectEnvironment(
 		return { ok: false, reason: "namespace_taken", message: `namespace: ${outcome.refusal}` };
 	}
 	if (!outcome.row) throw new Error("Failed to create environment");
+
+	// Committed: "created environment staging" (#10688, A-34), as the actor the CLI or MCP request
+	// stands for. Fire-and-forget; a lost write is counted and alerts (lib/authz/activity.ts).
+	recordActivity(actor, "environment.created", { type: "project", id: projectId }, {
+		resourceName: outcome.row.name,
+		place: { projectId, environmentId: outcome.row.id },
+	});
 
 	// The Fabric's NAME, not necessarily the one the caller typed: a shared placement with no `fabric`
 	// lands on the project's default Fabric, and echoing back which one is the confirmation that matters.

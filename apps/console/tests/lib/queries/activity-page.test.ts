@@ -31,6 +31,8 @@ import { decodeKeysetCursor, encodeKeysetCursor } from "@/lib/queries/keyset";
 import { activityRouter } from "@/lib/rpc/procedures/activity";
 
 const ORG = "org-1";
+/** The read scope: the org and a retention wide enough that the window under test is inside it. */
+const READ = { orgId: ORG, retentionDays: 365 };
 const dialect = new PgDialect();
 
 /** A rows-pass row as the select returns it (bigint id as a number, `ts` as a Date). */
@@ -101,7 +103,7 @@ beforeEach(() => {
 describe("queryActivityPage — the keyset order and cursor", () => {
 	it("orders on ts truncated to the millisecond in the indexable UTC form, then the id, both descending", async () => {
 		const chains = seedFirst([], []);
-		await queryActivityPage(ORG);
+		await queryActivityPage(READ);
 		// The exact expression idx_authz_activity_org_ts_ms_id holds (#7539): another spelling of
 		// the same order would read correctly and quietly sort in memory.
 		expect(rendered(rowsPass(chains).argsOf("orderBy"))).toBe(
@@ -111,7 +113,7 @@ describe("queryActivityPage — the keyset order and cursor", () => {
 
 	it("applies the cursor as one row-value predicate over the same expression, with a bigint cast", async () => {
 		const chains = seedLater([]);
-		await queryActivityPage(ORG, {}, { limit: 50, cursor: { at: "2026-06-20T10:00:00.123Z", id: "42" } });
+		await queryActivityPage(READ, {}, { limit: 50, cursor: { at: "2026-06-20T10:00:00.123Z", id: "42" } });
 		const query = whereOf(rowsPass(chains));
 		expect(query.sql).toContain(
 			`(date_trunc('milliseconds', ("authz_activity_log"."ts" at time zone 'UTC')), "authz_activity_log"."id") < (($`,
@@ -122,7 +124,7 @@ describe("queryActivityPage — the keyset order and cursor", () => {
 
 	it("page one carries no cursor predicate", async () => {
 		const chains = seedFirst([], []);
-		await queryActivityPage(ORG);
+		await queryActivityPage(READ);
 		expect(whereOf(rowsPass(chains)).sql).not.toContain("date_trunc");
 	});
 
@@ -134,7 +136,7 @@ describe("queryActivityPage — the keyset order and cursor", () => {
 			dbRow(7, "2026-06-20T10:00:02.000Z"),
 		];
 		const chains = seedLater(rows);
-		const page = await queryActivityPage(ORG, {}, { limit: 2, cursor: { at: "2026-06-20T10:00:04.000Z", id: "10" } });
+		const page = await queryActivityPage(READ, {}, { limit: 2, cursor: { at: "2026-06-20T10:00:04.000Z", id: "10" } });
 		expect(rowsPass(chains).argsOf("limit")).toEqual([3]);
 		expect(page.rows.map((r) => r.id)).toEqual(["9", "8"]);
 		expect(page.nextCursor).toBe(encodeKeysetCursor({ at: "2026-06-20T10:00:02.000Z", id: 8 }));
@@ -143,7 +145,7 @@ describe("queryActivityPage — the keyset order and cursor", () => {
 
 	it("the last page carries no cursor", async () => {
 		seedLater([dbRow(1, "2026-06-20T10:00:00.000Z")]);
-		const page = await queryActivityPage(ORG, {}, { limit: 2, cursor: { at: "2026-06-20T10:00:04.000Z", id: "10" } });
+		const page = await queryActivityPage(READ, {}, { limit: 2, cursor: { at: "2026-06-20T10:00:04.000Z", id: "10" } });
 		expect(page.nextCursor).toBeNull();
 	});
 });
@@ -151,19 +153,19 @@ describe("queryActivityPage — the keyset order and cursor", () => {
 describe("queryActivityPage — universeEmpty", () => {
 	it("is false on the first page while the scope holds anything, even when the window shows nothing", async () => {
 		seedFirst([{ resourceType: "project", decision: false, count: 3 }], []);
-		const page = await queryActivityPage(ORG);
+		const page = await queryActivityPage(READ);
 		expect(page.rows).toEqual([]);
 		expect(page.universeEmpty).toBe(false);
 	});
 
 	it("is true on the first page when the scope's log is empty", async () => {
 		seedFirst([], []);
-		expect((await queryActivityPage(ORG)).universeEmpty).toBe(true);
+		expect((await queryActivityPage(READ)).universeEmpty).toBe(true);
 	});
 
 	it("is null on a later page", async () => {
 		seedLater([]);
-		const page = await queryActivityPage(ORG, {}, { limit: 2, cursor: { at: "2026-06-20T10:00:04.000Z", id: "10" } });
+		const page = await queryActivityPage(READ, {}, { limit: 2, cursor: { at: "2026-06-20T10:00:04.000Z", id: "10" } });
 		expect(page.universeEmpty).toBeNull();
 		expect(page.facets).toBeNull();
 	});

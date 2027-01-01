@@ -68,7 +68,7 @@ export function MissingClusterActions({
 						</Button>
 					</>
 				)}
-				<Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
+				<Button variant="destructive" size="sm" onClick={() => setConfirming(true)}>
 					{t("mark")}
 				</Button>
 			</div>
