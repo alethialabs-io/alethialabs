@@ -387,20 +387,79 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 
 **A3: ? not measured** — 0 run(s) recorded, 0 passed, median minutes to first plan none; A3 needs 5 runs. Not one of B1–B9 and in no count above. Read from the A3 records in `docs/beta/evidence/a3/` (docs/beta/README.md, "Where records live").
 
+## Beta exit predicates — B10 to B19 (proposed)
+
+**0 of 10 exit predicates are met.** 10 not met · 0 not measured. Proposed additions to B1–B9, one per line of the final-beta exit checklist; not in the B1–B9 count above. B10 and B18 are read from proof bundles accepted by `demos/proofs/check-proof-integrity.sh`, B14 from the A3 records, the rest from records in `docs/beta/evidence/`, one directory per predicate (b11, b12, …). Exit records read: **0**.
+
+| # | line | predicate | state |
+|---|---|---|:---:|
+| B10 | E2 | The golden run passed on every beta cloud, on main, within 31 days | ❌ not met |
+| B11 | E3 | The golden run passed through MCP and the CLI alone, approved by a person | ❌ not met |
+| B12 | E5 | A 30-day soak passed on every beta cloud | ❌ not met |
+| B13 | E6 | Nothing offered is unbuilt or unproven without saying so | ❌ not met |
+| B14 | E13 | Five outside developers reached a running app unaided | ❌ not met |
+| B15 | E16 | A cold agent and a shell-only agent each reached a running app without getting stuck | ❌ not met |
+| B16 | E17 | Every change is recorded once, with who asked, who acted and who approved | ❌ not met |
+| B17 | E18 | The release rule is a safe default the team controls | ❌ not met |
+| B18 | E19 | Hetzner production keeps serving with one control-plane node down | ❌ not met |
+| B19 | E20 | A second delivery engine is an integration, not a rewrite | ❌ not met |
+
+| cloud | B10 | B11 | B12 |
+|---|:---:|:---:|:---:|
+| **aws** | ❌ not met | ❌ not met | ❌ not met |
+| **gcp** | ❌ not met | ❌ not met | ❌ not met |
+| **azure** | ❌ not met | ❌ not met | ❌ not met |
+| **hetzner** | ❌ not met | ❌ not met | ❌ not met |
+
+<details><summary>Why, per exit predicate</summary>
+
+- **B10** (E2, the `golden` dimension of e2e-nightly.yml) ❌ not met
+  - aws: ❌ not met — no successful bundle with `dimension: golden`
+  - gcp: ❌ not met — the golden dimension does not run on gcp (it runs on aws, azure, hetzner); gcp is not a beta cloud until it is parked in `docs/beta/parked-clouds.json` or its golden run passes
+  - azure: ❌ not met — no successful bundle with `dimension: golden`
+  - hetzner: ❌ not met — no successful bundle with `dimension: golden`
+- **B11** (E3, R-GOLDEN-AGENT records (#10730)) ❌ not met
+  - aws: ❌ not met — no B11 record — R-GOLDEN-AGENT records (#10730)
+  - gcp: ❌ not met — no B11 record — R-GOLDEN-AGENT records (#10730)
+  - azure: ❌ not met — no B11 record — R-GOLDEN-AGENT records (#10730)
+  - hetzner: ❌ not met — no B11 record — R-GOLDEN-AGENT records (#10730)
+- **B12** (E5, R-SOAK records (#10734)) ❌ not met
+  - aws: ❌ not met — no B12 record — R-SOAK records (#10734)
+  - gcp: ❌ not met — no B12 record — R-SOAK records (#10734)
+  - azure: ❌ not met — no B12 record — R-SOAK records (#10734)
+  - hetzner: ❌ not met — no B12 record — R-SOAK records (#10734)
+- **B13** (E6, the offer gate (#10732)) ❌ not met
+  - offer gate: ❌ not met — no B13 record — the offer gate (#10732)
+- **B14** (E13, A3 records with `minutesToApp`) ❌ not met
+  - outside developers: ❌ not met — 0 A3 run(s), 0 reached a running app, median minutes to first plan none; B14 needs 5 runs
+- **B15** (E16, R-COLD-AGENT records (#10730)) ❌ not met
+  - cold-agent: ❌ not met — no B15 record — R-COLD-AGENT records (#10730)
+  - shell-only: ❌ not met — no B15 record — R-COLD-AGENT records (#10730)
+- **B16** (E17, the event census (#10665)) ❌ not met
+  - event census: ❌ not met — no B16 record — the event census (#10665)
+- **B17** (E18, release-rule tests (#10676)) ❌ not met
+  - release rule: ❌ not met — no B17 record — release-rule tests (#10676)
+- **B18** (E19, the Hetzner golden bundle's G-HA step (#10731)) ❌ not met
+  - hetzner: ❌ not met — no successful bundle with `dimension: golden`
+- **B19** (E20, the delivery conformance suite (#10703)) ❌ not met
+  - delivery conformance: ❌ not met — no B19 record — the delivery conformance suite (#10703)
+
+</details>
+
 ## Where the programme actually is
 
-**29 of 29 proof cells are proven.** 0 failing · 0 contested (the ledger and the board disagree) · 0 stale (cause fixed, needs a re-run) · 0 blocked · 0 never run.
+**29 of 32 proof cells are proven.** 0 failing · 0 contested (the ledger and the board disagree) · 0 stale (cause fixed, needs a re-run) · 0 blocked · 3 never run.
 
 A cell is `proven` only when the proof ledger's surviving claim is PASS **and** its bundle is a committed path that exists. A PASS carrying an expiring CI run tag is not a proof — that is why every 2026-07-22 row was retracted, and the rule is enforced here rather than remembered.
 
 ### Proof grid — cloud × dimension
 
-| cloud | floor | all kinds | 18 add-ons | GitOps repos | BYO-IaC | day-2 | Starter templates | CLI-driven |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **aws** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
-| **gcp** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
-| **azure** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
-| **hetzner** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| cloud | floor | all kinds | 18 add-ons | GitOps repos | BYO-IaC | access | Starter templates | golden app | CLI-driven |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| **aws** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | · | ✅ |
+| **gcp** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | — | ✅ |
+| **azure** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | · | ✅ |
+| **hetzner** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 
 Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale · ⚠️ contested · — ceiling · 🔶 deferred · 💰 cost
 
@@ -423,6 +482,7 @@ Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale
 - `gcp/byo-iac` **proven** — ledger 2026-08-28, bundle `demos/proofs/gcp/20260828T110456Z`
 - `gcp/day2` **proven** — ledger 2026-08-26, bundle `demos/proofs/gcp/20260825T210602Z`
 - `gcp/templates` **ceiling** — Starter templates runs on hetzner only — proven once, as cheaply as possible, by #4113's decision — the tutorial does not change per cloud
+- `gcp/golden` **ceiling** — golden app runs on aws, azure, hetzner only — the beta clouds; Google Cloud is shown as coming until its golden run can pass
 - `gcp/cli-demo` **proven** — ledger 2026-09-30, bundle `demos/proofs/gcp/20260930T065516Z`
 - `azure/floor` **proven** — ledger 2026-09-29, bundle `demos/proofs/azure/20260929T103904Z`
 - `azure/maxconfig` **proven** — ledger 2026-08-27, bundle `demos/proofs/azure/20260827T211849Z`
@@ -445,7 +505,17 @@ Legend: ✅ proven · ❌ failing · ⛔ blocked · · never-run · ♻️ stale
 
 ### The mechanical next
 
-Nothing is actionable from the tree — every cell is proven, a ceiling, or blocked on a human.
+**`aws/golden`** — never_run. no surviving ledger claim — `full` does not compose this dimension (FULL_EXCLUDES in scripts/e2e/resolve-dimension.sh), so its run counts neither for nor against it
+
+Failing cells rank above never-run ones: a red cell already has a diagnosed cause and costs nothing new to re-drive, where a never-run cell needs its gate enabled first. This RANKS; it never claims — `scripts/claim-work.sh` claims.
+
+<details><summary>The next 10</summary>
+
+1. `aws/golden` — never_run
+1. `azure/golden` — never_run
+1. `hetzner/golden` — never_run
+
+</details>
 
 ### Capability surface
 
@@ -489,8 +559,9 @@ Whether a dimension can run at all. A gate the workflow never mentions cannot be
 | 18 add-ons | `ALETHIA_E2E_ALL_ADDONS` | ✅ by dimension: `ALETHIA_E2E_ALL_ADDONS` | all 18 marketplace add-ons Healthy+Synced |
 | GitOps repos | `E2E_ARGO_APPS_REPO + E2E_GIT_APP_CLIENT_ID + E2E_GIT_APP_PRIVATE_KEY` | ? unknown: `E2E_ARGO_APPS_REPO`<br>? unknown: `E2E_GIT_APP_CLIENT_ID`<br>? unknown: `E2E_GIT_APP_PRIVATE_KEY` | a customer apps-destination repo and a BYO Helm chart converge, and each manages at least one real resource |
 | BYO-IaC | `ALETHIA_E2E_BYO_IAC` | ✅ by dimension: `ALETHIA_E2E_BYO_IAC` | a customer OpenTofu root module is refused when unsafe, applied through the state proxy, drifts, heals and destroys — with state cleared |
-| day-2 | `ALETHIA_E2E_SOAK (dimension) / E2E_DAY2_ACCESS` | ✅ by dimension: `ALETHIA_E2E_SOAK`<br>? unknown: `E2E_DAY2_ACCESS` | a real access path beyond the soak — kubeconfig / ArgoCD surface |
+| access | `ALETHIA_E2E_SOAK (dimension) / E2E_DAY2_ACCESS` | ✅ by dimension: `ALETHIA_E2E_SOAK`<br>? unknown: `E2E_DAY2_ACCESS` | a real access path beyond the soak — kubeconfig / ArgoCD surface |
 | Starter templates | `ALETHIA_E2E_TEMPLATES` | ✅ by dimension: `ALETHIA_E2E_TEMPLATES` | alethia-starter-apps, -chart and -ai each converge at their template commit through the documented path, on one cluster |
+| golden app | `ALETHIA_E2E_GOLDEN` | ✅ by dimension: `ALETHIA_E2E_GOLDEN` | the golden app from its repository to https://web.<domain> through the product — scanned, priced, approved, applied, built, delivered, reached, shipped — every step passed |
 | CLI-driven | `ALETHIA_E2E_CLI_DEMO_PROVISION` | ✅ by dimension: `ALETHIA_E2E_CLI_DEMO_PROVISION` | a floor-shaped cluster provisioned through the real `alethia` binary rather than a seeded job row — the ACTOR, not the surface area |
 
 ⚠️ **The gate inventory is stale.** It was observed **2026-09-08T16:35:27Z**, more than 7 days before this snapshot was derived, so every **declared** gate above reads `unknown` rather than asserting a variable that may since have been deleted. An **observed** gate — a leg that actually got past it — still wins in both directions. The nightly's token cannot list repo variables or secrets at all, so the inventory only refreshes on a run carrying a PAT.
