@@ -8,7 +8,7 @@
 //              and a deployment with split probes, a disruption budget and autoscale;
 //   save     — the REAL component writer (writeComponents) inserts them into project_services;
 //   read     — the inserted payload, as Postgres returns it (an unset column reads NULL), comes back
-//              through the design read (withServiceContractFields) and validates again unchanged;
+//              the way the design read returns it (NULL contract column → absent) and validates again;
 //   snapshot — the REAL buildConfigSnapshot (via provisionProject) puts each on the runner's wire
 //              under the Go json name (ProjectServiceConfig), with the value that was validated.
 //
@@ -41,7 +41,6 @@ import {
 	projectServices,
 	projects,
 } from "@/lib/db/schema";
-import { withServiceContractFields } from "@/lib/projects/service-contract-columns";
 import { writeComponents } from "@/lib/projects/write-components";
 import { designSaveSchema } from "@/lib/validations/project-form.schema";
 
@@ -68,6 +67,9 @@ const validForm = {
 	dns: { enabled: false },
 	repositories: {},
 };
+
+/** Columns the design never carries: scope, status and the build's write-back. */
+const BOOKKEEPING = new Set(["id", "project_id", "environment_id", "status", "status_message", "estimated_monthly_cost", "created_at", "updated_at", "resolved_image"]);
 
 const image = { kind: "image" as const, image: "ghcr.io/acme/app:1.0.0" };
 const probe = { type: "http" as const, path: "/ready", port: 8080, initial_delay_seconds: 5, period_seconds: 10, failure_threshold: 3 };
@@ -185,9 +187,13 @@ describe("the offered service contract fields round-trip (#10808)", () => {
 			...r,
 			id: `svc-${String(r.name)}`,
 		}));
-		const designAgain = rows.map(
-			({ id: _i, project_id: _p, environment_id: _e, status: _s, status_message: _m, estimated_monthly_cost: _c, created_at: _a, updated_at: _u, resolved_image: _r, ...rest }) =>
-				withServiceContractFields(rest),
+		// The design read drops the scope and bookkeeping columns and reads a NULL contract column as
+		// absent (withServiceContractFields, unit-tested in tests/lib/projects/service-contract-columns.test.ts).
+		// The rows here are untyped records, so the same rule is applied by key.
+		const designAgain = rows.map((row) =>
+			Object.fromEntries(
+				Object.entries(row).filter(([key, value]) => !BOOKKEEPING.has(key) && !(value === null && FIELDS.some((f) => f === key))),
+			),
 		);
 		const reparsed = designSaveSchema.safeParse({ ...validForm, services: designAgain });
 		expect(reparsed.success, `${JSON.stringify(reparsed.error?.issues)}`).toBe(true);
