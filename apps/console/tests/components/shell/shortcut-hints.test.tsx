@@ -27,6 +27,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SwitcherEnv } from "@/app/server/actions/resolve";
 
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
@@ -126,8 +127,8 @@ describe("ariaKeyShortcuts", () => {
 
 describe("the environment switcher's key hint", () => {
 	/** One environment row, as the `[project]` layout's prefetch hydrates it. */
-	function env(id: string, name: string, isDefault: boolean) {
-		return { id, project_id: "proj_1", name, stage: name, is_default: isDefault };
+	function env(id: string, name: string, isDefault: boolean): SwitcherEnv {
+		return { id, project_id: "proj_1", name, stage: name, is_default: isDefault, fabric_id: null, placement_mode: "dedicated" };
 	}
 
 	/** Renders the switcher over `envs` and opens it. */

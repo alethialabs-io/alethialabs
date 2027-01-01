@@ -366,6 +366,20 @@ test.describe("Projects — Environments view", () => {
 			name: `e2e-envs-${Date.now()}`,
 			status: "DRAFT",
 		});
+		// A project made by Create project owns a Fabric its default environment is placed on
+		// (`insertProjectWithDefaultFabric`); `seedProject` inserts the rows without one. A new
+		// environment now defaults to a namespace on that cluster, and a project with no cluster to
+		// share refuses it, so this describe gives the seeded project the Fabric a real one has.
+		const sql = db();
+		const [fabric] = await sql<{ id: string }[]>`
+			insert into project_fabrics ${sql({
+				project_id: project.projectId,
+				user_id: ownerId(owner).userId,
+				org_id: ownerId(owner).orgId,
+				name: "production",
+			})}
+			returning id`;
+		await sql`update project_environments set fabric_id = ${fabric.id} where id = ${project.envId}`;
 	});
 
 	/**

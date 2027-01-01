@@ -25,7 +25,15 @@ import {
 	assertDataServiceLimits,
 	DataServiceLimitRefusedError,
 } from "@/lib/cloud-providers/data-service-limits-store";
+import {
+	type AddedEnvironmentPlacement,
+	addedEnvironmentPlacementSchema,
+	defaultAddedPlacement,
+	placementHost,
+} from "@/lib/validations/added-environment-placement";
 import { deriveDuplicateName } from "@/lib/validations/project-form.schema";
+import { claimPlacementNamespace } from "@/lib/projects/placement-namespace-claim";
+import { effectivePlacementNamespace } from "@/lib/validations/placement-namespace";
 import { signedJob } from "@/lib/db/signed-job";
 import { DELETE_BLOCKED_CODE, deleteBlockedMessage } from "@/lib/deletion/blockers";
 import { listDeleteBlockers } from "@/lib/deletion/list";
@@ -368,7 +376,8 @@ export type DeleteProjectResult = { ok: true } | ProjectRefusal;
  */
 export type AddEnvironmentResult =
 	| { ok: true; environment: ProjectEnvironment }
-	| ProjectRefusal;
+	| ProjectRefusal
+	| PlacementRefusal;
 
 /** The sentence for an environment name this project already has. */
 function environmentNameTakenRefusal(name: string): ProjectRefusal {
@@ -376,6 +385,66 @@ function environmentNameTakenRefusal(name: string): ProjectRefusal {
 		ok: false,
 		error: `This project already has an environment named "${name}". Choose another name.`,
 	};
+}
+
+/**
+ * A refusal about where an environment runs, answered beside the "Runs on" control rather than the
+ * name: a project with no cluster to share, or a namespace the shared cluster already uses.
+ */
+type PlacementRefusal = { ok: false; error: string; field: "placement" };
+
+/**
+ * The placement columns of an environment added to project `projectId` as `name`, or the refusal
+ * the person can act on.
+ *
+ * The host cluster is {@link placementHost} over the project's environments — the same rule the
+ * dialog reads to decide what it offers, so what it offers is what this accepts. With no placement
+ * given, the environment gets the one that works here ({@link defaultAddedPlacement}): a namespace
+ * on the host when there is one, else a cluster of its own.
+ *
+ * `dedicated` owns a new cluster, which the provisioner creates, so it takes no Fabric here — the
+ * same answer `alethia project env add` gives (lib/environments/add-environment.ts). `namespace`
+ * takes the project's namespace lock and checks the namespace it would deploy into — reserved on the
+ * host cluster, a host BYO chart's, or another placement's (#6551) — so the caller must insert in
+ * the same `tx`.
+ */
+async function placeAddedEnvironment(
+	tx: Tx,
+	projectId: string,
+	name: string,
+	requested: AddedEnvironmentPlacement | undefined,
+): Promise<
+	| { ok: true; fabric_id: string | null; placement_mode: AddedEnvironmentPlacement }
+	| PlacementRefusal
+> {
+	const envs = await tx
+		.select({
+			name: projectEnvironments.name,
+			is_default: projectEnvironments.is_default,
+			fabric_id: projectEnvironments.fabric_id,
+			placement_mode: projectEnvironments.placement_mode,
+		})
+		.from(projectEnvironments)
+		.where(eq(projectEnvironments.project_id, projectId))
+		.orderBy(projectEnvironments.created_at);
+	const host = placementHost(envs);
+	const placement = requested ?? defaultAddedPlacement(host);
+	if (placement === "dedicated") return { ok: true, fabric_id: null, placement_mode: "dedicated" };
+	if (!host) {
+		return {
+			ok: false,
+			field: "placement",
+			error: "This project has no shared cluster yet, so a namespace has nowhere to run. Choose “Its own cluster”.",
+		};
+	}
+	const refusal = await claimPlacementNamespace(
+		tx,
+		projectId,
+		host.fabricId,
+		effectivePlacementNamespace({ name }),
+	);
+	if (refusal) return { ok: false, field: "placement", error: refusal };
+	return { ok: true, fabric_id: host.fabricId, placement_mode: "namespace" };
 }
 
 /**
@@ -3637,12 +3706,22 @@ export async function getProjectEnvironments(projectId: string) {
  * Adds an environment to a project. The `name` is slugified (it feeds the tofu state
  * path + the URL); it inherits the project's region unless one is given. Never default.
  *
+ * `placement` says where it runs ({@link placeAddedEnvironment}): in its own namespace on the
+ * project's cluster, or on a cluster of its own; absent, the one that works for this project. It
+ * used to take no placement, so every environment the console added was `dedicated` — a whole new
+ * cluster.
+ *
  * A name the user can fix is RETURNED as a refusal ({@link AddEnvironmentResult}), not thrown —
  * a thrown message does not survive a production build's server-action boundary.
  */
 export async function addEnvironment(
 	projectId: string,
-	input: { name: string; stage: EnvironmentStage; region?: string | null },
+	input: {
+		name: string;
+		stage: EnvironmentStage;
+		region?: string | null;
+		placement?: AddedEnvironmentPlacement;
+	},
 ): Promise<AddEnvironmentResult> {
 	// Bound to the addressed organization BEFORE the PDP (lib/promotions/org-binding.ts): RLS alone
 	// would let a team-org address reach the caller's personal-workspace project.
@@ -3655,6 +3734,7 @@ export async function addEnvironment(
 	const problem = environmentNameProblem(input.name);
 	if (problem) return { ok: false, error: problem };
 	const name = normalizeEnvironmentName(input.name);
+	const placement = addedEnvironmentPlacementSchema.optional().parse(input.placement);
 	return insertEnvironmentOrRefuse(name, () => withActorScope(actor, async (tx): Promise<AddEnvironmentResult> => {
 		const [project] = await tx
 			.select({ org_id: projects.org_id })
@@ -3665,6 +3745,8 @@ export async function addEnvironment(
 		if (await environmentNameExists(tx, projectId, name)) {
 			return environmentNameTakenRefusal(name);
 		}
+		const placed = await placeAddedEnvironment(tx, projectId, name, placement);
+		if (!placed.ok) return placed;
 		const [env] = await tx
 			.insert(projectEnvironments)
 			.values({
@@ -3691,6 +3773,8 @@ export async function addEnvironment(
 					 WHERE e.project_id = ${projectId}::uuid AND e.is_default
 				)`,
 				region: input.region ?? null,
+				fabric_id: placed.fabric_id,
+				placement_mode: placed.placement_mode,
 			})
 			.returning();
 		return { ok: true, environment: env };
@@ -3702,11 +3786,15 @@ export async function addEnvironment(
  * stage + region AND a fresh copy of all the base env's components (services/variables/config).
  * The copy is config-only — `getProjectAsFormData` strips provisioned outputs, and the new rows
  * start `status:"PENDING"` — so the duplicate is undeployed until its own Deploy.
+ *
+ * Its placement is chosen, not copied ({@link placeAddedEnvironment}; absent, the one that works
+ * here): a copy of production is usually the cheap tier beside it, not a second production cluster.
  */
 export async function duplicateEnvironment(
 	projectId: string,
 	baseEnvironmentId: string,
 	name: string,
+	placementInput?: AddedEnvironmentPlacement,
 ): Promise<AddEnvironmentResult> {
 	// Bound to the addressed organization BEFORE the PDP (lib/promotions/org-binding.ts): RLS alone
 	// would let a team-org address reach the caller's personal-workspace project.
@@ -3716,6 +3804,7 @@ export async function duplicateEnvironment(
 	const problem = environmentNameProblem(name);
 	if (problem) return { ok: false, error: problem };
 	const slug = normalizeEnvironmentName(name);
+	const placement = addedEnvironmentPlacementSchema.optional().parse(placementInput);
 	// The base env's design (form shape = config only; provisioned outputs already stripped). Null
 	// when the base env has no design yet (an empty env) → the duplicate is created empty too.
 	const baseConfig = await getProjectAsFormData(projectId, baseEnvironmentId)
@@ -3748,6 +3837,8 @@ export async function duplicateEnvironment(
 			if (err instanceof GitManagedWriteRefusedError) return { ok: false, error: err.message };
 			throw err;
 		}
+		const placed = await placeAddedEnvironment(tx, projectId, slug, placement);
+		if (!placed.ok) return placed;
 		const [env] = await tx
 			.insert(projectEnvironments)
 			.values({
@@ -3774,6 +3865,8 @@ export async function duplicateEnvironment(
 					 WHERE e.project_id = ${projectId}::uuid AND e.is_default
 				)`,
 				region: base.region,
+				fabric_id: placed.fabric_id,
+				placement_mode: placed.placement_mode,
 			})
 			.returning();
 		if (!env) throw new Error("Failed to create environment");

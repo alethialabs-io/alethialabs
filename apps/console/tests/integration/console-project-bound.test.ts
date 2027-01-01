@@ -599,9 +599,14 @@ describeIfDb("org-level reads and writes follow the project their rows name", ()
 
 		it("the same writes go through on Q for that member, and on P for a member without the deny", async () => {
 			const q = fresh("q");
-			expect(await actingAs(EDIT_DENIED, () => addEnvironment(Q, { name: q, stage: "development" }))).toMatchObject({
-				ok: true,
-			});
+			// `dedicated`: these fixture projects own no Fabric, so a namespace placement (the default)
+			// is refused for want of a cluster to share — a placement answer, not the authorization one
+			// this test is about.
+			expect(
+				await actingAs(EDIT_DENIED, () =>
+					addEnvironment(Q, { name: q, stage: "development", placement: "dedicated" }),
+				),
+			).toMatchObject({ ok: true });
 			expect(await envNames(Q)).toContain(q);
 			await actingAs(OPERATOR, () => setAutoHeal(P, ENV[P] ?? "", true));
 			expect(await autoHeal(ENV[P] ?? "")).toBe(true);
