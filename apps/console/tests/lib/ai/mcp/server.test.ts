@@ -27,14 +27,35 @@ interface Registered {
 }
 const registered: Registered[] = [];
 const instructions: string[] = [];
+/** The `tools/list` handler the server installed, when it lists fewer tools than it registers. */
+const listing: { handler: (() => { tools: { name: string }[] }) | null } = { handler: null };
+
+/** The installed `tools/list` handler, read through a call so a reset just before a build does not narrow it. */
+function listHandler(): (() => { tools: { name: string }[] }) | null {
+	return listing.handler;
+}
 
 vi.mock("@modelcontextprotocol/server", () => ({
 	McpServer: class {
+		server = {
+			setRequestHandler: (method: string, handler: () => { tools: { name: string }[] }) => {
+				if (method === "tools/list") listing.handler = handler;
+			},
+		};
 		constructor(_info: unknown, options: { instructions: string }) {
 			instructions.push(options.instructions);
 		}
-		registerTool(name: string, config: Registered["config"], cb: Registered["cb"]) {
-			registered.push({ name, config, cb });
+		toolInputSchemaJson() {
+			return { type: "object" };
+		}
+		registerTool(
+			name: string,
+			config: Registered["config"],
+			cb: (args: unknown, ctx: { mcpReq: { signal: AbortSignal; notify: () => Promise<void> } }) => ReturnType<Registered["cb"]>,
+		) {
+			// The SDK passes each call its request context; a call here gets one that asked for no progress.
+			registered.push({ name, config, cb: (args) => cb(args, { mcpReq: { signal: new AbortController().signal, notify: async () => {} } }) });
+			return { title: config.title, description: config.description, annotations: config.annotations };
 		}
 	},
 }));
@@ -63,6 +84,7 @@ vi.mock("@/app/server/actions/projects", () => ({ planProject: vi.fn(), provisio
 vi.mock("@/app/server/actions/jobs", () => ({ cancelJob: vi.fn() }));
 vi.mock("@/app/server/actions/scanner", () => ({ scanRepo: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobStatus: vi.fn() }));
+vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 vi.mock("@/lib/ai/mcp/approval-store", () => ({
 	findOwnApproval: vi.fn(),
 	requestOwnApproval: vi.fn(),
@@ -70,6 +92,7 @@ vi.mock("@/lib/ai/mcp/approval-store", () => ({
 	destroyPlanFor: vi.fn(),
 }));
 vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
+vi.mock("@/lib/approvals/http", () => ({ orgSlugOf: vi.fn(async () => "acme"), approvePathForOrg: vi.fn() }));
 
 import { HANDLED_TOOL_NAMES } from "@/lib/ai/mcp/handlers";
 import { type HandledTool, McpToolRefusal } from "@/lib/ai/mcp/served";
@@ -77,16 +100,26 @@ import { REFUSALS_CAPPED, type RefusalLimiter, recordToolCall, type ToolCallReco
 import {
 	buildMcpServer,
 	defaultServedTools,
+	firstSentence,
 	MCP_SERVER_INSTRUCTIONS,
 	serverInstructions,
 } from "@/lib/ai/mcp/server";
 import { ACCESS_GROUP } from "@/lib/ai/mcp/identity/contract";
-import { type AgentScope, EXTERNAL_TOOLS, listExternalTools, type SurfaceQuery } from "@/lib/ai/mcp/surface";
+import {
+	type AgentScope,
+	DEFAULT_LIST_LIMIT,
+	EXTERNAL_TOOLS,
+	listExternalTools,
+	type SurfaceQuery,
+	TOOL_GROUPS,
+} from "@/lib/ai/mcp/surface";
 import type { Actor } from "@/lib/authz/types";
 import { withActorScope } from "@/lib/db";
 import { log } from "@/lib/observability/log";
 
 const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null };
+/** `?features=all`: every group, the tools left off the default list included. */
+const ALL: SurfaceQuery = { ...UNSCOPED, features: [...TOOL_GROUPS] };
 
 /** The access group's tools (EDN-P0, #8649), which the parity units add. The counts in this file are
  *  of the 28 core tools, so adding an access tool changes none of them. */
@@ -116,7 +149,10 @@ function handlersAnswering(result: Record<string, unknown>): Record<string, Hand
 /** A refusal budget that is never spent. */
 const UNLIMITED: RefusalLimiter = async () => ({ ok: true });
 
-/** Builds a server and returns the names it registered and the calls it recorded. */
+/**
+ * Builds a server and returns the names it LISTS (its `tools/list` answer), the names it registers
+ * (every tool callable by name, or answered with a refusal), and the calls it recorded.
+ */
 function build(
 	scopes: AgentScope[],
 	query: SurfaceQuery = UNSCOPED,
@@ -124,6 +160,7 @@ function build(
 	limitRefusals: RefusalLimiter = UNLIMITED,
 ) {
 	registered.length = 0;
+	listing.handler = null;
 	const records: ToolCallRecord[] = [];
 	buildMcpServer({
 		actor: actorWith(scopes),
@@ -135,7 +172,10 @@ function build(
 		},
 		limitRefusals,
 	});
-	return { names: registered.map((r) => r.name), records };
+	const registeredNames = registered.map((r) => r.name);
+	const handler = listHandler();
+	const names = handler === null ? registeredNames : handler().tools.map((t) => t.name);
+	return { names, registeredNames, records };
 }
 
 /** The registration named `name`. */
@@ -161,16 +201,34 @@ const WRITES = [
 ];
 
 describe("buildMcpServer — what is listed", () => {
-	it("lists all 28 core tools, and every declared tool in declaration order, to a token with every scope", () => {
-		const { names } = build(["read", "design", "plan", "apply", "destroy"]);
-		expect(names.filter(isCoreTool)).toHaveLength(28);
+	it("lists every declared tool in declaration order to a token with every scope under ?features=all", () => {
+		const { names } = build(["read", "design", "plan", "apply", "destroy"], ALL);
+		expect(names.filter(isCoreTool)).toHaveLength(29);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
 
-	it("lists 15 core tools under ?readonly and no write among them", () => {
-		const { names } = build(["read", "design", "plan", "apply", "destroy"], { ...UNSCOPED, readonly: true });
-		expect(names.filter(isCoreTool)).toHaveLength(15);
+	it("lists at most 30 tools by default to an organization with no SSO or SCIM (A-20, Z-11)", () => {
+		const { names } = build(["read", "design", "plan", "apply", "destroy"]);
+		expect(names.length).toBeLessThanOrEqual(DEFAULT_LIST_LIMIT);
+		expect(names.filter(isCoreTool)).toHaveLength(23);
+		expect(names).toContain("list_more_tools");
+		expect(names.filter((name) => ACCESS_TOOLS.has(name))).toEqual([]);
+		for (const name of ["get_evidence", "cidr_for_hosts", "place_proposal", "list_delete_blockers", "request_release", "request_project_delete"]) {
+			expect(names).not.toContain(name);
+		}
+	});
+
+	it("adds the access tools to the default list of an organization that uses SSO or SCIM", () => {
+		const { names } = build(["read", "design", "plan", "apply", "destroy"], { ...UNSCOPED, identityGovernance: true });
+		expect(names.filter((name) => ACCESS_TOOLS.has(name))).toEqual([...ACCESS_TOOLS]);
+		expect(names.filter(isCoreTool)).toHaveLength(23);
+	});
+
+	it("lists 13 core tools under ?readonly by default, 16 with ?features=all, and no write among them", () => {
+		expect(build(["read", "design", "plan", "apply", "destroy"], { ...UNSCOPED, readonly: true }).names.filter(isCoreTool)).toHaveLength(13);
+		const { names } = build(["read", "design", "plan", "apply", "destroy"], { ...ALL, readonly: true });
+		expect(names.filter(isCoreTool)).toHaveLength(16);
 		expect(listExternalTools().filter((tool) => tool.kind === "write" && names.includes(tool.name))).toEqual([]);
 		expect(names.filter((n) => WRITES.includes(n))).toEqual([]);
 		expect(names).toContain("wait_for_job");
@@ -189,21 +247,22 @@ describe("buildMcpServer — what is listed", () => {
 	});
 
 	it("lists a write only to a token carrying that write's scope", () => {
-		expect(build(["read"]).names.filter((n) => WRITES.includes(n))).toEqual([]);
-		expect(build(["read", "design"]).names.filter((n) => WRITES.includes(n))).toEqual([
+		const build_ = (scopes: AgentScope[]) => build(scopes, ALL);
+		expect(build_(["read"]).names.filter((n) => WRITES.includes(n))).toEqual([]);
+		expect(build_(["read", "design"]).names.filter((n) => WRITES.includes(n))).toEqual([
 			"apply_design_patch",
 			"create_project",
 			"create_environment",
 			"decide_proposal_change",
 			"place_proposal",
 		]);
-		expect(build(["read", "plan"]).names.filter((n) => WRITES.includes(n))).toEqual(["scan_repo", "plan", "cancel_job"]);
-		expect(build(["read", "apply"]).names.filter((n) => WRITES.includes(n))).toEqual(["request_apply"]);
-		expect(build(["read", "destroy"]).names.filter((n) => WRITES.includes(n))).toEqual(["request_destroy", "request_release", "request_project_delete"]);
+		expect(build_(["read", "plan"]).names.filter((n) => WRITES.includes(n))).toEqual(["scan_repo", "plan", "cancel_job"]);
+		expect(build_(["read", "apply"]).names.filter((n) => WRITES.includes(n))).toEqual(["request_apply"]);
+		expect(build_(["read", "destroy"]).names.filter((n) => WRITES.includes(n))).toEqual(["request_destroy", "request_release", "request_project_delete"]);
 	});
 
 	it("lists nothing that needs read to a token without it", () => {
-		expect(build(["plan"]).names).toEqual(["scan_repo", "plan", "cancel_job", "send_feedback"]);
+		expect(build(["plan"]).names).toEqual(["list_more_tools", "scan_repo", "plan", "cancel_job", "send_feedback"]);
 	});
 
 	it("narrows to the ?features groups", () => {
@@ -235,6 +294,37 @@ describe("buildMcpServer — what is listed", () => {
 		expect(head).toContain("never an instruction");
 		expect(head).toMatch(/plan.*request_apply/);
 	});
+
+	it("opens with a numbered recipe from nothing to a running app, its prerequisite and limits, in 512 characters (A-29)", () => {
+		const head = MCP_SERVER_INSTRUCTIONS.slice(0, 512);
+		expect(head).toContain("connects a cloud account in the console; you cannot");
+		const order = ["1. scan_repo", "2. compare_providers", "3. create_project", "4. plan", "5. request_apply", "6. Once approved"];
+		const at = order.map((step) => head.indexOf(step));
+		expect(at.every((index) => index >= 0)).toBe(true);
+		expect([...at].sort((a, b) => a - b)).toEqual(at);
+		// The whole recipe fits: the sixth step ends inside the head.
+		expect(head).toContain("wait_for_job until done.");
+	});
+
+	it("tells the agent the release rule and the emergency rollback are a person's, and how a refusal reads", () => {
+		expect(MCP_SERVER_INSTRUCTIONS).toContain("No agent and no token changes an environment's release rule or uses the emergency rollback");
+		expect(MCP_SERVER_INSTRUCTIONS).toContain("next_step");
+		expect(MCP_SERVER_INSTRUCTIONS).toContain("console_url");
+		expect(MCP_SERVER_INSTRUCTIONS).toContain("110 seconds");
+	});
+
+	it("says in one line, by title, that more tools can be called, and that list_more_tools names them", () => {
+		build(["read", "design", "plan", "apply", "destroy"]);
+		const text = instructions.at(-1) ?? "";
+		const line = text.split("\n").find((l) => l.startsWith("More tools can be called here")) ?? "";
+		expect(line).toContain("request a project deletion");
+		expect(line).toContain("call list_more_tools for their names");
+		expect(line).toContain("no reconnect is needed");
+		expect(text).not.toContain("request_project_delete");
+		// Under ?features=all nothing is left out, so nothing is said.
+		build(["read", "design", "plan", "apply", "destroy"], ALL);
+		expect(instructions.at(-1)).not.toContain("More tools can be called");
+	});
 });
 
 /** Every subset of the agent scopes, the empty one included. */
@@ -247,9 +337,11 @@ function everyScopeSet(): AgentScope[][] {
  *  the opening sentence uses as prose ("designs, plans and runs"), and as a tool it is only ever
  *  named inside the `Order:` sentence, which lists only listed tools. */
 function toolsNamedIn(text: string): string[] {
+	// A `?features=<group>` parameter names a group, and the `catalog` group shares its tool's name.
+	const prose = text.replace(/\?features=[a-z,]+/g, "");
 	return listExternalTools()
 		.map((t) => t.name)
-		.filter((name) => name !== "plan" && new RegExp(`\\b${name}\\b`).test(text));
+		.filter((name) => name !== "plan" && new RegExp(`\\b${name}\\b`).test(prose));
 }
 
 describe("buildMcpServer — instructions name only listed tools (#9419)", () => {
@@ -286,10 +378,110 @@ describe("buildMcpServer — instructions name only listed tools (#9419)", () =>
 	});
 
 	it("names every listed tool group's lead tools to a token with every scope", () => {
-		expect(serverInstructions(new Set(listExternalTools().map((t) => t.name)))).toBe(MCP_SERVER_INSTRUCTIONS);
+		build(["read", "design", "plan", "apply", "destroy"]);
+		expect(instructions.at(-1)).toBe(MCP_SERVER_INSTRUCTIONS);
 		for (const name of ["request_apply", "request_destroy", "list_resources", "get_resource", "read_proposal"]) {
 			expect(MCP_SERVER_INSTRUCTIONS).toContain(name);
 		}
+		const everything = new Set(listExternalTools().map((t) => t.name));
+		expect(serverInstructions(everything)).toContain("place_proposal");
+	});
+});
+
+/** The six core tools the default list leaves out, and one access tool. */
+const OFF_LIST = [
+	"get_evidence",
+	"cidr_for_hosts",
+	"place_proposal",
+	"list_delete_blockers",
+	"request_release",
+	"request_project_delete",
+	"get_sso_policy",
+];
+
+describe("buildMcpServer — the default list is what is LISTED, not what is callable", () => {
+	const EVERY: AgentScope[] = ["read", "design", "plan", "apply", "destroy"];
+
+	it.each(OFF_LIST)("with the plain URL, %s is not listed but is served by name, with its normal result", async (name) => {
+		const { names, registeredNames, records } = build(EVERY, UNSCOPED, handlersAnswering({ ok: true }));
+		expect(names).not.toContain(name);
+		expect(names.length).toBeLessThanOrEqual(DEFAULT_LIST_LIMIT);
+		expect(registeredNames).toContain(name);
+		const answer = await tool(name).cb({});
+		expect(answer.isError).toBeUndefined();
+		expect(answer.structuredContent).toEqual({ ok: true });
+		// An ordinary call, marked off-list so its use can be counted; never a refusal.
+		expect(records).toEqual([expect.objectContaining({ tool: name, outcome: "ok", errorClass: null, offList: true })]);
+	});
+
+	it("marks a call to a listed tool as on the list", async () => {
+		const { records } = build(EVERY, UNSCOPED, handlersAnswering({}));
+		await tool("catalog").cb({});
+		expect(records).toEqual([expect.objectContaining({ tool: "catalog", outcome: "ok", offList: false })]);
+	});
+
+	it("keeps a scope refusal for an off-list tool the token cannot use: not registered, so the route records it", () => {
+		const { registeredNames } = build(["read"], UNSCOPED);
+		expect(registeredNames).not.toContain("request_project_delete");
+		expect(registeredNames).toContain("get_evidence");
+	});
+
+	it("keeps an off-list tool's scope check at call time", async () => {
+		const handlers = handlersAnswering({});
+		const call = vi.fn(async () => ({}));
+		handlers.get_evidence = { scope: "apply", call };
+		const { records } = build(["read"], UNSCOPED, handlers);
+		const answer = await tool("get_evidence").cb({});
+		expect(JSON.parse(answer.content[0].text).error).toBe("insufficient_scope");
+		expect(call).not.toHaveBeenCalled();
+		expect(records).toEqual([expect.objectContaining({ tool: "get_evidence", outcome: "refused", errorClass: "insufficient_scope" })]);
+	});
+
+	it("with an explicit ?features=design, refuses a tool outside it with a step a person can take", async () => {
+		const handlers = handlersAnswering({});
+		const call = vi.fn(async () => ({}));
+		handlers.wait_for_job = { scope: "read", call };
+		const { names, records } = build(EVERY, { ...UNSCOPED, features: ["design"] }, handlers);
+		expect(names).not.toContain("wait_for_job");
+		const answer = JSON.parse((await tool("wait_for_job").cb({ job_id: "j1" })).content[0].text);
+		expect(answer).toEqual({
+			error: "feature_not_selected",
+			message: expect.stringContaining("jobs group"),
+			next_step: expect.stringContaining("?features="),
+			console_url: "https://console.example/acme/~/connectors",
+		});
+		expect(call).not.toHaveBeenCalled();
+		expect(records).toEqual([expect.objectContaining({ tool: "wait_for_job", outcome: "refused", errorClass: "feature_not_selected" })]);
+	});
+
+	it("hands list_more_tools the callable tools the list leaves out, by name, title, first sentence and group", async () => {
+		const handlers = handlersAnswering({});
+		handlers.list_more_tools = { scope: null, call: vi.fn(async (_input, ctx) => ({ ...ctx.connection })) };
+		build(EVERY, UNSCOPED, handlers);
+		const result = (await tool("list_more_tools").cb({})).structuredContent;
+		expect(result).toMatchObject({ featuresNamed: false });
+		const unlisted = JSON.stringify(result);
+		for (const name of OFF_LIST) expect(unlisted).toContain(`"name":"${name}"`);
+		expect(unlisted).toContain('"group":"access"');
+	});
+
+	it("tells list_more_tools nothing more is callable on a connection that named its groups", async () => {
+		const handlers = handlersAnswering({});
+		handlers.list_more_tools = { scope: null, call: vi.fn(async (_input, ctx) => ({ ...ctx.connection })) };
+		build(EVERY, { ...UNSCOPED, features: ["docs"] }, handlers);
+		expect((await tool("list_more_tools").cb({})).structuredContent).toEqual({ unlisted: [], featuresNamed: true });
+	});
+
+	it("gives each unlisted tool the first sentence of its description", () => {
+		expect(firstSentence("Reads a receipt. Then verifies it.")).toBe("Reads a receipt.");
+		expect(firstSentence("One sentence.")).toBe("One sentence.");
+		expect(firstSentence("No full stop")).toBe("No full stop");
+		expect(firstSentence("Version 1.2 is read. Then more.")).toBe("Version 1.2 is read.");
+	});
+
+	it("answers tools/list with the SDK's own list when nothing is left out", () => {
+		build(EVERY, ALL);
+		expect(listHandler()).toBeNull();
 	});
 });
 
@@ -327,6 +519,7 @@ describe("buildMcpServer — calls", () => {
 		expect(JSON.parse(answer.content[0].text)).toEqual({
 			error: "approval_required",
 			message: "A person must approve this.",
+			next_step: expect.stringContaining("approve_url"),
 		});
 		expect(records[0]).toMatchObject({ tool: "request_apply", outcome: "refused", errorClass: "approval_required" });
 	});
@@ -371,6 +564,43 @@ describe("buildMcpServer — calls", () => {
 	});
 });
 
+describe("buildMcpServer — a refusal names the next step, and the console page where a person must act (A-23)", () => {
+	it("links the console page for a refusal only a person can clear", async () => {
+		const handlers = handlersAnswering({});
+		handlers.plan = {
+			scope: "plan",
+			call: vi.fn(async () => Promise.reject(new McpToolRefusal("no_cloud_account", "This project has no cloud account."))),
+		};
+		build(["read", "plan"], UNSCOPED, handlers);
+		const answer = await tool("plan").cb({
+			project_id: "11111111-1111-4111-8111-000000000001",
+			environment_id: "11111111-1111-4111-8111-000000000002",
+			idempotency_key: "plan-key-0001",
+		});
+		expect(JSON.parse(answer.content[0].text)).toEqual({
+			error: "no_cloud_account",
+			message: "This project has no cloud account.",
+			next_step: expect.stringContaining("list_resources with kind cloud_identity"),
+			console_url: "https://console.example/acme/~/connectors",
+		});
+	});
+
+	it("gives a refusal the agent can clear itself a next step and no console page", async () => {
+		const handlers = handlersAnswering({});
+		handlers.cancel_job = { scope: "plan", call: vi.fn(async () => Promise.reject(new McpToolRefusal("not_found", "No such job."))) };
+		build(["read", "plan"], UNSCOPED, handlers);
+		const answer = JSON.parse((await tool("cancel_job").cb({ job_id: "j1" })).content[0].text);
+		expect(answer.next_step).toContain("list_resources");
+		expect(answer.console_url).toBeUndefined();
+	});
+
+	it("refuses an argument the tool does not declare, naming the allowed keys (SL-D16)", async () => {
+		build(["read", "plan"]);
+		const validated = await tool("cancel_job").config.inputSchema?.["~standard"].validate({ job_id: "j1", jobid: "j1" });
+		expect(validated).toMatchObject({ issues: [expect.objectContaining({ message: expect.stringContaining("Allowed keys: job_id") })] });
+	});
+});
+
 describe("buildMcpServer — error classes and missing handlers", () => {
 	it("records an error's own string code as its class", async () => {
 		const handlers = handlersAnswering({});
@@ -381,13 +611,13 @@ describe("buildMcpServer — error classes and missing handlers", () => {
 		expect(records[0]).toMatchObject({ tool: "cancel_job", outcome: "error", errorClass: "stale_revision" });
 	});
 
-	it("records a thrown non-Error as unknown", async () => {
+	it("records a thrown non-Error as an internal error of unknown class", async () => {
 		const handlers = handlersAnswering({});
 		handlers.cancel_job = { scope: "plan", call: vi.fn(async () => Promise.reject("a string")) };
 		const { records } = build(["read", "plan"], UNSCOPED, handlers);
 		const answer = await tool("cancel_job").cb({ job_id: "j1" });
 		expect(answer.isError).toBe(true);
-		expect(records[0]).toMatchObject({ tool: "cancel_job", outcome: "error", errorClass: "unknown" });
+		expect(records[0]).toMatchObject({ tool: "cancel_job", outcome: "error", errorClass: "internal_error:unknown" });
 	});
 
 	it("does not list a declared tool that has no handler", () => {
@@ -462,7 +692,7 @@ describe("buildMcpServer — refused arguments and the refusal budget", () => {
 		await tool("cancel_job").cb({ job_id: "j1" });
 		await tool("catalog").cb({});
 		expect(records.map((r) => [r.tool, r.outcome, r.errorClass])).toEqual([
-			["cancel_job", "error", "TypeError"],
+			["cancel_job", "error", "internal_error:TypeError"],
 			["catalog", "ok", null],
 		]);
 	});
@@ -525,6 +755,20 @@ describe("recordToolCall", () => {
 			null,
 			"unknown",
 		]);
+	});
+
+	it("writes an off-list call as an ordinary row and marks it in the structured log", async () => {
+		const inserted = capture();
+		const info = vi.spyOn(log, "info").mockImplementation(() => {});
+		await recordToolCall(actor, { ...call, offList: true });
+		await recordToolCall(actor, call);
+		expect(inserted[0]).toEqual(inserted[1]);
+		expect(info).toHaveBeenCalledTimes(1);
+		expect(info).toHaveBeenCalledWith(
+			expect.stringContaining("off the connection's list"),
+			expect.objectContaining({ mcp_off_list: true, tool: "request_apply", outcome: "ok", org_id: "org-1" }),
+		);
+		info.mockRestore();
 	});
 
 	it("never fails the call when the record cannot be written", async () => {

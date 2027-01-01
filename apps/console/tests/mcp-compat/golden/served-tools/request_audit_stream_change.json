@@ -290,7 +290,8 @@
     "required": [
       "change",
       "idempotency_key"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Request an audit-stream change",

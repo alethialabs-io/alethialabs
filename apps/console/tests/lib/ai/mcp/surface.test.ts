@@ -5,7 +5,7 @@
 // part of it. The tests here are what stop it from drifting away from the things it describes:
 //
 //   1. THE LIVE SURFACE. Every declared tool has a handler (`HANDLED_TOOL_NAMES`), so the server lists
-//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 28 tools, 15
+//      exactly the declared tools (tests/lib/ai/mcp/server.test.ts asserts the listing: 29 tools, 16
 //      under `?readonly`). Each declared read answers through the in-app tools it `replaces`, and
 //      those are exactly the tools of the external in-app projection (`buildExternalAgentTools()`).
 //   2. THE RULES. Every declared tool passes `toolContractViolations`, and a tool missing a scope
@@ -14,7 +14,7 @@
 //      per-kind shape survives its tool's output schema unchanged.
 //   4. THE DOCUMENT. `lib/ai/TOOLS.md` carries exactly the table the contract renders.
 //   5. THE ACCESS GROUP (EDN-P0, #8649). The identity-governance tools are declared by five feature
-//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 28 CORE
+//      modules under lib/ai/mcp/identity/, one per parity unit. The counts above are of the 29 CORE
 //      tools, so a unit that adds an access tool changes none of them; every access tool is held to
 //      `accessContractViolations` (reads need `read`; a write only requests a change a person
 //      approves; no secret either way), and the change-request plumbing is exercised here directly.
@@ -31,6 +31,7 @@ vi.mock("@/app/server/actions/clusters");
 vi.mock("@/app/server/actions/connectors");
 vi.mock("@/app/server/actions/jobs");
 vi.mock("@/lib/rpc/procedures/jobs");
+vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 vi.mock("@/lib/pricing/region-prices");
 vi.mock("@/app/server/actions/projects");
 vi.mock("@/app/server/actions/runners");
@@ -63,7 +64,11 @@ import { McpToolRefusal } from "@/lib/ai/mcp/served";
 import { provisionJobStatus } from "@/lib/db/schema/enums";
 import {
 	AGENT_SCOPES,
+	DEFAULT_LIST_LIMIT,
 	EXTERNAL_TOOLS,
+	callableExternalTools,
+	inDefaultList,
+	registeredExternalTools,
 	LIST_ITEM_SCHEMAS,
 	RESOURCE_SCHEMAS,
 	TOOL_GROUPS,
@@ -105,6 +110,8 @@ const WRITE_TOOLS: ExternalToolName[] = [
 
 /** The query a URL with no scoping parameters parses to. */
 const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null };
+/** `?features=all`: every group, the tools left off the default list included. */
+const ALL: SurfaceQuery = { ...UNSCOPED, features: [...TOOL_GROUPS] };
 
 /** Parses a query string and returns the query, failing the test if it was refused. */
 function parsed(search: string): SurfaceQuery {
@@ -125,12 +132,12 @@ function names(tools: { name: string }[]): string[] {
 	return tools.map((tool) => tool.name);
 }
 
-/** True when a tool is one of the 28 core tools, i.e. not in the `access` group. */
+/** True when a tool is one of the 29 core tools, i.e. not in the `access` group. */
 function isCore(tool: { group: string }): boolean {
 	return tool.group !== ACCESS_GROUP;
 }
 
-/** The 28 core tools, in listing order. */
+/** The 29 core tools, in listing order. */
 function coreTools(): NamedExternalTool[] {
 	return listExternalTools().filter(isCore);
 }
@@ -175,7 +182,7 @@ const ALERT_SAMPLE = {
 describe("external tool contract — the live surface", () => {
 	it("has a handler for every declared tool, and none for anything undeclared", () => {
 		const access: readonly string[] = ACCESS_TOOL_NAMES;
-		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(28);
+		expect(HANDLED_TOOL_NAMES.filter((name) => !access.includes(name))).toHaveLength(29);
 		expect([...HANDLED_TOOL_NAMES].sort()).toEqual(Object.keys(EXTERNAL_TOOLS).sort());
 	});
 
@@ -199,12 +206,12 @@ describe("external tool contract — the live surface", () => {
 });
 
 describe("external tool contract — the declared tools", () => {
-	it("declares 28 core tools: 14 reads, 13 writes and feedback", () => {
+	it("declares 29 core tools: 14 reads, 13 writes, tool discovery and feedback", () => {
 		const tools = coreTools();
-		expect(tools).toHaveLength(28);
-		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 28));
+		expect(tools).toHaveLength(29);
+		expect(names(tools)).toEqual(Object.keys(EXTERNAL_TOOLS).slice(0, 29));
 		expect(names(tools.filter((tool) => tool.kind === "write"))).toEqual(WRITE_TOOLS);
-		expect(names(tools.filter((tool) => tool.kind === "meta"))).toEqual(["send_feedback"]);
+		expect(names(tools.filter((tool) => tool.kind === "meta"))).toEqual(["list_more_tools", "send_feedback"]);
 		expect(tools.filter((tool) => tool.kind === "read")).toHaveLength(14);
 	});
 
@@ -272,7 +279,8 @@ describe("external tool contract — the declared tools", () => {
 		const additive = coreTools()
 			.filter((tool) => tool.kind !== "read" && !tool.annotations.destructiveHint)
 			.map((tool) => tool.name);
-		expect(additive).toEqual(["create_project", "create_environment", "scan_repo", "plan", "send_feedback"]);
+		// `list_more_tools` is a read-only meta tool (readOnlyHint), not a write.
+		expect(additive).toEqual(["list_more_tools", "create_project", "create_environment", "scan_repo", "plan", "send_feedback"]);
 	});
 
 	it("requires an idempotency key on every write that creates something", () => {
@@ -444,13 +452,13 @@ describe("external tool contract — schemas", () => {
 		expect(badArguments).toEqual([]);
 	});
 
-	it("wait_for_job takes exactly one of job_id and approval_id, and at most 50 seconds", () => {
+	it("wait_for_job takes exactly one of job_id and approval_id, and at most 110 seconds (A-22)", () => {
 		const input = EXTERNAL_TOOLS.wait_for_job.inputSchema;
 		expect(input.safeParse({ job_id: "j1" }).success).toBe(true);
-		expect(input.safeParse({ approval_id: "a1", timeout_s: 50 }).success).toBe(true);
+		expect(input.safeParse({ approval_id: "a1", timeout_s: 110 }).success).toBe(true);
 		expect(input.safeParse({}).success).toBe(false);
 		expect(input.safeParse({ job_id: "j1", approval_id: "a1" }).success).toBe(false);
-		expect(input.safeParse({ job_id: "j1", timeout_s: 51 }).success).toBe(false);
+		expect(input.safeParse({ job_id: "j1", timeout_s: 111 }).success).toBe(false);
 	});
 
 	it("an approval request returns its status, an 8-character digest prefix, and a job only once consumed", () => {
@@ -756,6 +764,15 @@ describe("external tool contract — URL scoping", () => {
 		});
 	});
 
+	it("reads ?features=all as every group", () => {
+		expect(parsed("features=all").features).toEqual([...TOOL_GROUPS]);
+		expect(parsed("features=jobs,all").features).toEqual([...TOOL_GROUPS]);
+	});
+
+	it("leaves identity governance to the route: the URL cannot ask for the access tools by default", () => {
+		expect(parsed("identityGovernance=true").identityGovernance).toBeUndefined();
+	});
+
 	it("refuses an unknown or empty feature list and an empty project", () => {
 		expect(refusal("features=design,nope")).toContain("features must be");
 		expect(refusal("features=")).toContain("features must be");
@@ -763,25 +780,65 @@ describe("external tool contract — URL scoping", () => {
 		expect(refusal("project=%20")).toBe("project must name a project id.");
 	});
 
-	it("lists all 28 core tools to a token with every scope", () => {
-		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(28);
+	it("lists all 29 core tools to a token with every scope under ?features=all", () => {
+		expect(selectExternalTools({ query: ALL, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(29);
 	});
 
-	it("lists 15 core tools under readonly, none of them a write", () => {
+	it("lists 23 core tools by default, and no more than 30 in all to an organization with no SSO or SCIM (A-20)", () => {
+		const listed = selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES });
+		expect(listed.filter(isCore)).toHaveLength(23);
+		expect(names(listed)).toContain("list_more_tools");
+		expect(listed.length).toBeLessThanOrEqual(DEFAULT_LIST_LIMIT);
+		expect(listed.filter((tool) => !isCore(tool))).toEqual([]);
+	});
+
+	it("with no ?features=, can call every tool the scopes allow, listed or not; with ?features=, only the named groups", () => {
+		const every = names(listExternalTools());
+		expect(names(callableExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }))).toEqual(every);
+		expect(names(registeredExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }))).toEqual(every);
+		const design = { ...UNSCOPED, features: ["design" as const] };
+		expect(names(callableExternalTools({ query: design, scopes: AGENT_SCOPES }))).toEqual(
+			names(selectExternalTools({ query: design, scopes: AGENT_SCOPES })),
+		);
+		// Registered still, so a call outside the named groups is answered with what a person changes.
+		expect(names(registeredExternalTools({ query: design, scopes: AGENT_SCOPES }))).toEqual(every);
+		// The scopes and ?readonly narrow what is callable exactly as they narrow what is listed.
+		const readOnly = names(callableExternalTools({ query: { ...UNSCOPED, readonly: true }, scopes: AGENT_SCOPES }));
+		expect(readOnly).toEqual(names(selectExternalTools({ query: { ...ALL, readonly: true }, scopes: AGENT_SCOPES })));
+		expect(names(callableExternalTools({ query: UNSCOPED, scopes: ["read"] }))).toEqual(
+			names(selectExternalTools({ query: ALL, scopes: ["read"] })),
+		);
+	});
+
+	it("keeps the default list at 30 or fewer whatever the other domains declare", () => {
+		// Every tool any domain adds is counted here: a new default tool past the limit fails this.
+		const defaults = listExternalTools().filter((tool) => inDefaultList(tool, false));
+		expect(defaults.length).toBeLessThanOrEqual(DEFAULT_LIST_LIMIT);
+	});
+
+	it("adds the access group to the default list only for an organization that uses SSO or SCIM", () => {
+		const governed = selectExternalTools({ query: { ...UNSCOPED, identityGovernance: true }, scopes: AGENT_SCOPES });
+		expect(governed.filter((tool) => !isCore(tool)).length).toBeGreaterThan(0);
+	});
+
+	it("lists 16 core tools under readonly with ?features=all, none of them a write", () => {
 		const listed = selectExternalTools({
-			query: { ...UNSCOPED, readonly: true },
+			query: { ...ALL, readonly: true },
 			scopes: AGENT_SCOPES,
 		});
-		expect(listed.filter(isCore)).toHaveLength(15);
+		expect(listed.filter(isCore)).toHaveLength(16);
 		expect(listed.filter((tool) => tool.kind === "write")).toEqual([]);
 		expect(names(listed).filter((name) => WRITE_TOOLS.some((write) => write === name))).toEqual([]);
 		expect(names(listed)).toContain("send_feedback");
 	});
 
-	it("lists a read-scoped token the same 15 tools without readonly", () => {
+	it("lists a read-scoped token the same tools without readonly as readonly lists", () => {
 		const readScope: AgentScope[] = ["read"];
 		expect(names(selectExternalTools({ query: UNSCOPED, scopes: readScope }))).toEqual(
 			names(selectExternalTools({ query: { ...UNSCOPED, readonly: true }, scopes: AGENT_SCOPES })),
+		);
+		expect(names(selectExternalTools({ query: ALL, scopes: readScope }))).toEqual(
+			names(selectExternalTools({ query: { ...ALL, readonly: true }, scopes: AGENT_SCOPES })),
 		);
 	});
 
@@ -796,7 +853,7 @@ describe("external tool contract — URL scoping", () => {
 		expect(planOnly).not.toContain("create_project");
 
 		const noScopes = names(selectExternalTools({ query: UNSCOPED, scopes: [] }));
-		expect(noScopes).toEqual(["send_feedback"]);
+		expect(noScopes).toEqual(["list_more_tools", "send_feedback"]);
 
 		// An access change request needs the apply scope, so a read-and-plan token is offered none.
 		const access: readonly string[] = ACCESS_TOOL_NAMES;
@@ -809,7 +866,7 @@ describe("external tool contract — URL scoping", () => {
 			query: { ...UNSCOPED, features: ["jobs", "docs"] },
 			scopes: AGENT_SCOPES,
 		});
-		expect(names(listed)).toEqual(["search_docs", "wait_for_job", "get_job_logs", "cancel_job"]);
+		expect(names(listed)).toEqual(["search_docs", "list_more_tools", "wait_for_job", "get_job_logs", "cancel_job"]);
 	});
 });
 
@@ -1029,8 +1086,11 @@ describe("the descriptions a model decides from", () => {
 		}
 	});
 
-	it("does not promise a stage wait_for_job never reports", () => {
-		expect(EXTERNAL_TOOLS.wait_for_job.outputSchema.shape.stage.description).toContain("always null");
+	it("reports a stage that is never empty (A-22)", () => {
+		const stage = EXTERNAL_TOOLS.wait_for_job.outputSchema.shape.stage;
+		expect(stage.safeParse(null).success).toBe(false);
+		expect(stage.safeParse("").success).toBe(false);
+		expect(stage.description).toContain("never empty");
 	});
 
 	it("tells a model how to reach items past a truncated list: the next page's cursor", () => {

@@ -92,6 +92,9 @@ func (p *hetznerProvider) ValidateConfig(config *types.ProjectConfig) error {
 	if err := validateServices(config); err != nil {
 		return err
 	}
+	if err := validateCloudGates(config, "hetzner"); err != nil {
+		return err
+	}
 	if err := validateNodeSizing(config); err != nil {
 		return err
 	}

@@ -1,0 +1,63 @@
+{
+  "name": "list_more_tools",
+  "title": "List more tools",
+  "description": "The tools this connection can call that its tool list leaves out, each with one line on what it does. Call any of them by name, as listed here; no reconnect is needed.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "annotations": {
+    "title": "List more tools",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "tools": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string",
+              "description": "The first sentence of the tool's description."
+            },
+            "group": {
+              "type": "string",
+              "description": "The `?features=` group the tool belongs to."
+            }
+          },
+          "required": [
+            "name",
+            "title",
+            "description",
+            "group"
+          ]
+        }
+      },
+      "note": {
+        "description": "Set when the connection named its groups: only a person can change them.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "tools",
+      "note"
+    ]
+  }
+}

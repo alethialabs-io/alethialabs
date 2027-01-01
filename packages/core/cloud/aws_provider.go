@@ -63,6 +63,12 @@ func (p *awsProvider) ValidateConfig(config *types.ProjectConfig) error {
 	if err := validateServices(config); err != nil {
 		return err
 	}
+	if err := validateCloudGates(config, "aws"); err != nil {
+		return err
+	}
+	if err := validateSQSDeadLetterQueues(config); err != nil {
+		return err
+	}
 	if err := validateSingleDataServices(config, "aws"); err != nil {
 		return err
 	}
@@ -721,6 +727,10 @@ func derefBoolOr(p *bool, def bool) bool {
 // `content_based_deduplication` follows `fifo_queue` rather than standing on its own switch: SQS
 // refuses it on a standard queue, so the two can never be set independently from one canvas
 // boolean.
+//
+// The dead-letter queue is carried from the queue's own settings (aws_queue_dlq.go): `dlq_enable` is
+// written on every entry (off unless the queue asks for it), and `dlq_max_receive_count` only when the
+// queue sets a valid one, so the template's default of 10 applies otherwise.
 func buildSQSQueues(queues []types.ProjectQueueConfig, topics []types.ProjectTopicConfig) map[string]interface{} {
 	result := make(map[string]interface{})
 	for _, q := range queues {
@@ -728,7 +738,10 @@ func buildSQSQueues(queues []types.ProjectQueueConfig, topics []types.ProjectTop
 		cfg := map[string]interface{}{
 			"fifo_queue":                  ordered,
 			"content_based_deduplication": ordered,
-			"dlq_enable":                  false,
+			"dlq_enable":                  sqsDLQEnabled(q),
+		}
+		if n, ok := sqsDLQMaxReceiveCount(q); ok {
+			cfg["dlq_max_receive_count"] = n
 		}
 		if q.VisibilityTimeout != nil {
 			cfg["visibility_timeout_seconds"] = *q.VisibilityTimeout
@@ -739,10 +752,11 @@ func buildSQSQueues(queues []types.ProjectQueueConfig, topics []types.ProjectTop
 		if d, ok := providerInt(q.ProviderConfig, "delay_seconds"); ok {
 			cfg["delay_seconds"] = d
 		}
-		// `delay_seconds` is reserved even though it is consumed just above: providerInt refuses a
-		// non-numeric value, and without the reservation that refused value would be re-injected raw.
+		// `delay_seconds` and the two dead-letter keys are reserved even though they are consumed just
+		// above: each reader refuses a malformed value, and without the reservation that refused value
+		// would be re-injected raw.
 		mergeItemProviderConfig(cfg, q.ProviderConfig,
-			"fifo_queue", "content_based_deduplication", "dlq_enable",
+			"fifo_queue", "content_based_deduplication", "dlq_enable", "dlq_max_receive_count",
 			"visibility_timeout_seconds", "message_retention_seconds", "delay_seconds")
 		result[q.Name] = cfg
 	}

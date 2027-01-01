@@ -19,7 +19,8 @@
     },
     "required": [
       "plan_job_id"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Request an apply",
