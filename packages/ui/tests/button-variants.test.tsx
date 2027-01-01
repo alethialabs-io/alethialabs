@@ -34,6 +34,7 @@ import {
 	AlertDialogDescription,
 	AlertDialogTitle,
 } from "../src/alert-dialog";
+import { buttonVariants } from "../src/button";
 
 const TOKENS = join(dirname(fileURLToPath(import.meta.url)), "../../brand/src/tokens.css");
 const CSS = readFileSync(TOKENS, "utf8");
@@ -152,10 +153,64 @@ describe("the destructive confirm (AlertDialogAction variant=destructive)", () =
 		},
 	);
 
+	it.each(["light", "dark"] as const)(
+		"labels the destructive action in the critical signal, ≥ 4.5:1 on the page, card and popover, in the %s theme",
+		(theme) => {
+			const classes = confirmClasses({ variant: "destructive" });
+			const fg = colour(classes.action, "text", theme);
+			expect(fg).toBe(resolveVars("var(--signal-critical)", THEMES[theme]));
+			for (const surface of ["--background", "--card", "--popover"]) {
+				const bg = resolveVars(`var(${surface})`, THEMES[theme]);
+				expect(contrast(fg ?? "", bg), `${theme} critical ink on ${surface}`).toBeGreaterThanOrEqual(4.5);
+			}
+		},
+	);
+
 	it("rejects the old per-dialog className, which painted the label in a token that does not exist", () => {
 		const classes = confirmClasses({
 			className: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
 		});
 		expect(() => paint(classes, "dark")).toThrow(/text-destructive-foreground has no --color-destructive-foreground token/);
+	});
+});
+
+/** Border utilities that set a WIDTH or a side, not a colour. */
+const BORDER_NON_COLOUR = /^border(-[xytrblse])?(-\d+)?$|^border-(solid|dashed|dotted|double|none|hidden)$/;
+
+/** The unconditional border colour utility in a class list, resolved for `theme` (null when none). */
+function borderColour(classes: string, theme: "light" | "dark"): string | null {
+	const hits = classes
+		.split(/\s+/)
+		.filter((c) => c.startsWith("border-") && !c.includes(":") && !c.includes("["))
+		.filter((c) => !BORDER_NON_COLOUR.test(c));
+	if (hits.length > 1) throw new Error(`more than one border colour: ${hits.join(" ")}`);
+	if (hits.length === 0) return null;
+	const token = THEME.get(`--color-${hits[0].slice("border-".length)}`);
+	if (token === undefined) throw new Error(`${hits[0]} has no token, so it emits no CSS`);
+	return resolveVars(token, THEMES[theme]);
+}
+
+// An armed destructive action must never look like the Cancel beside it (2027-01-01: the variant
+// was `border-border bg-transparent text-foreground`, which computed to outline's exact paint).
+describe("the destructive variant is not the outline variant", () => {
+	it("has a different class list from outline", () => {
+		expect(buttonVariants({ variant: "destructive" })).not.toBe(buttonVariants({ variant: "outline" }));
+	});
+
+	it.each(["light", "dark"] as const)(
+		"draws a resolved border different from outline's, at ≥ 3:1 against the page, in the %s theme",
+		(theme) => {
+			const destructive = borderColour(buttonVariants({ variant: "destructive" }), theme);
+			const outline = borderColour(buttonVariants({ variant: "outline" }), theme);
+			expect(destructive).toBe(resolveVars("var(--signal-critical)", THEMES[theme]));
+			expect(destructive).not.toBe(outline);
+			const page = resolveVars("var(--background)", THEMES[theme]);
+			expect(contrast(destructive ?? "", page)).toBeGreaterThanOrEqual(3);
+		},
+	);
+
+	it("fails when the destructive class list paints outline's border (the instrument can go red)", () => {
+		const regressed = "border border-input bg-transparent text-foreground";
+		expect(borderColour(regressed, "light")).toBe(borderColour(buttonVariants({ variant: "outline" }), "light"));
 	});
 });
