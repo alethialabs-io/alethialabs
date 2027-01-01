@@ -213,8 +213,11 @@ function ContextMenuItem({
           ? joinDescribedBy(ariaDescribedBy, reasonId)
           : ariaDescribedBy
       }
+      // A destructive item is red — the failed-status red (`--status-failed-fg`), the same reference
+      // the destructive Button variant uses (see packages/ui/src/button.tsx for why it is not
+      // `--destructive`). A disabled one drops the red: it cannot run, so it must not look armed.
       className={cn(
-        "data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:data-[highlighted]:bg-[var(--signal-critical-surface)] data-[variant=destructive]:data-[highlighted]:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[variant=destructive]:text-[color:var(--status-failed-fg,var(--destructive))] data-[variant=destructive]:data-[highlighted]:bg-[var(--signal-critical-surface)] data-[variant=destructive]:data-[highlighted]:text-[color:var(--status-failed-fg,var(--destructive))] data-[variant=destructive]:*:[svg]:!text-[color:var(--status-failed-fg,var(--destructive))] data-[variant=destructive]:data-[disabled]:text-foreground data-[variant=destructive]:data-[disabled]:*:[svg]:!text-muted-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         // The reason must not be dimmed with the item: the label dims instead.
         disabledReason && "data-[disabled]:opacity-100",
         className,

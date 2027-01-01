@@ -118,10 +118,17 @@ describe("console *-foreground colour utilities", () => {
 		if (!action) throw new Error("the shared confirm did not render");
 		const classes = action.className;
 		expect(phantoms(classes, known)).toEqual([]);
+		// One unconditional text colour: a named token, or an arbitrary colour value whose
+		// every var() is declared in the console's stylesheets (or falls back to one that is). Since
+		// #10845 the destructive label is the failed-status red, `--status-failed-fg`.
 		const textColours = classes
 			.split(/\s+/)
-			.filter((c) => /^text-/.test(c) && known.has(c.slice("text-".length)));
-		expect(textColours).toEqual(["text-destructive"]);
+			.filter((c) => /^text-/.test(c) && (known.has(c.slice("text-".length)) || c.startsWith("text-[color:")));
+		expect(textColours).toEqual(["text-[color:var(--status-failed-fg,var(--destructive))]"]);
+		const declared = STYLESHEETS.map((f) => readFileSync(f, "utf8")).join("\n");
+		for (const v of textColours[0].matchAll(/var\((--[a-z0-9-]+)/g)) {
+			expect(declared, `${v[1]} is declared in a console stylesheet`).toMatch(new RegExp(`\\n\\s*${v[1]}\\s*:`));
+		}
 	});
 
 	it("names a token for every *-foreground utility under apps/console", () => {
