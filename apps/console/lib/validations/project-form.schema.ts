@@ -12,6 +12,14 @@ import { environmentNameSchema, namespaceSchema } from "@/lib/validations/names"
 import { appsPathSchema } from "@/lib/validations/apps-path";
 import { serviceWorkloadTypeUnavailableReason } from "@/lib/validations/service-workload-types";
 import {
+	bindingTargetGateReason,
+	clusterContractSchema,
+	designContractPortSchema,
+	refineClusterContract,
+	refineServiceContract,
+	serviceContractSchema,
+} from "@/lib/validations/design-contract";
+import {
 	duplicatePlacementNamespace,
 	effectivePlacementNamespace,
 	placementNamespaceMessage,
@@ -290,11 +298,9 @@ export const serviceEnvSchema = z.object({
 	name: z.string().min(1, "Env var name is required"),
 	value: z.string(),
 });
-export const servicePortSchema = z.object({
-	name: z.string().optional(),
-	container_port: z.number().int().min(1).max(65535),
-	protocol: z.enum(["TCP", "UDP"]).optional(),
-});
+// The port shape is the design contract's (lib/validations/design-contract.ts), so the form and the
+// Go `ServicePort` are checked against one definition.
+export const servicePortSchema = designContractPortSchema;
 const serviceQuantitySchema = z.object({ cpu: z.string(), memory: z.string() });
 export const serviceResourcesSchema = z.object({
 	requests: serviceQuantitySchema,
@@ -310,7 +316,11 @@ const serviceProbeSchema = z.object({
 // credential facets (→ ExternalSecret secretKeyRef); the runner resolves them at deploy time.
 export const serviceBindingSchema = z.object({
 	target: z.object({
-		kind: z.enum(["database", "cache", "queue", "secret"]),
+		// A target kind the design contract declares but has not offered (`bucket`) is refused with
+		// its reason rather than zod's bare "invalid option"; the parsed type is unchanged.
+		kind: z.enum(["database", "cache", "queue", "secret"], {
+			error: (issue) => bindingTargetGateReason(issue.input) ?? undefined,
+		}),
 		name: z.string().min(1, "Binding target is required"),
 		// BYO-IaC target only: its Terraform address + the customer module's output names the
 		// facets resolve against (#687). Absent for a first-class component; wire keys mirror the
@@ -500,7 +510,10 @@ const clusterSchema = clusterInsert
 		cluster_name: true,
 		cluster_endpoint: true,
 	})
+	// The design contract's cluster fields (#10680): declared, gated until their lane lands.
+	.extend(clusterContractSchema.shape)
 	.superRefine((data, ctx) => {
+		refineClusterContract(data, ctx);
 		const { node_min_size: min, node_max_size: max, node_desired_size: desired } = data;
 
 		if (min != null && max != null && max < min) {
@@ -812,7 +825,12 @@ const serviceItemSchema = servicesInsert
 		// form-only field: the user designs the edges on the canvas and the save path normalizes them
 		// into service_bindings. Optional, defaults to [] so pre-W3 services (and fixtures) still parse.
 		bindings: z.array(serviceBindingSchema).default([]),
-	});
+		// The design contract's new service fields (#10680; `ports` is above, from the column). Each is
+		// optional and gated: refineServiceContract refuses one that is set before its lane lands,
+		// with the reason, instead of letting zod strip it as an unknown key.
+		...serviceContractSchema.omit({ ports: true }).shape,
+	})
+	.superRefine((service, ctx) => refineServiceContract(service, ctx));
 
 export const projectFormSchema = z.object({
 	project: projectSchema,

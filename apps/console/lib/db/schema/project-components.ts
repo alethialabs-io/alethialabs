@@ -49,7 +49,10 @@ import type {
 	RegistryProviderConfig,
 	ScanStatus,
 	SecretsProviderConfig,
+	ServiceAutoscale,
 	ServiceBuild,
+	ServiceContractProbe,
+	ServiceDisruptionBudget,
 	ServiceEnvVar,
 	ServicePort,
 	ServiceProbe,
@@ -969,6 +972,21 @@ export const projectServices = pgTable(
 		resources: jsonb().$type<ServiceResources>(),
 		// Readiness/liveness probe; NULL = none.
 		probe: jsonb().$type<ServiceProbe>(),
+		// The design contract's service fields (#10680, stored by #10798). Every one is nullable and
+		// NULL means "not set" — the renderer's behaviour before the field existed — so no row is
+		// backfilled. The CHECKs below restate the contract's closed rules; the design validator
+		// (refineServiceContract) gives the sentence, these make a row that skipped it impossible.
+		// A cron job's schedule: five cron fields or one macro.
+		schedule: text(),
+		// A job's or cron job's retries before it is marked failed (Kubernetes backoffLimit); NULL = 6.
+		retries: integer(),
+		// Split health checks with timing; NULL falls back to the single `probe`.
+		readiness_probe: jsonb().$type<ServiceContractProbe>(),
+		liveness_probe: jsonb().$type<ServiceContractProbe>(),
+		// A long-running service's PodDisruptionBudget; NULL = the renderer's default (1).
+		disruption_budget: jsonb().$type<ServiceDisruptionBudget>(),
+		// A long-running service's CPU autoscaler; NULL = a fixed `replicas` count.
+		autoscale: jsonb().$type<ServiceAutoscale>(),
 		// W2 — the build's write-back slot (output column, like registries.repository_url):
 		// the pushed image digest URI (e.g. "<acct>.dkr.ecr.<region>.amazonaws.com/<repo>@sha256:…")
 		// persisted from a BUILD job's result. Distinct from `source` (the user's input);
@@ -987,8 +1005,70 @@ export const projectServices = pgTable(
 			t.environment_id,
 			t.name,
 		),
+		...serviceContractChecks(),
 	],
 );
+
+/**
+ * A CHECK body admitting NULL or a split probe the contract accepts: http|tcp, a port, an http path.
+ * The conjunction is wrapped in `IS TRUE` because a missing key reads as SQL NULL, and a CHECK that
+ * evaluates to NULL PASSES — without it `{"type":"http","port":80}` (no path) would be admitted.
+ */
+function serviceProbeCheck(column: "readiness_probe" | "liveness_probe") {
+	return sql.raw(
+		`${column} IS NULL OR (jsonb_typeof(${column}) = 'object'` +
+			` AND ${column}->>'type' IN ('http', 'tcp')` +
+			` AND jsonb_typeof(${column}->'port') = 'number'` +
+			` AND (${column}->>'port')::numeric BETWEEN 1 AND 65535` +
+			` AND (${column}->>'type' <> 'http' OR left(${column}->>'path', 1) = '/')) IS TRUE`,
+	);
+}
+
+/**
+ * The closed rules of the design contract's service fields, as CHECKs on project_services. Each JSONB
+ * body ends in `IS TRUE` for the reason {@link serviceProbeCheck} gives: a missing key must refuse. What a
+ * CHECK cannot say — "a cron job NEEDS a schedule", which would refuse rows saved before the field
+ * existed — stays with the design validator alone.
+ */
+function serviceContractChecks() {
+	return [
+		check("project_services_retries_range", sql.raw("retries IS NULL OR retries BETWEEN 0 AND 10")),
+		check(
+			"project_services_schedule_cron",
+			sql.raw(
+				"schedule IS NULL OR (char_length(schedule) <= 128 AND schedule ~ " +
+					"'^(@(yearly|annually|monthly|weekly|daily|hourly)|[0-9A-Za-z*?,/-]+( [0-9A-Za-z*?,/-]+){4})$')",
+			),
+		),
+		check("project_services_schedule_cronjob_only", sql.raw("schedule IS NULL OR type = 'cronjob'")),
+		check("project_services_retries_job_only", sql.raw("retries IS NULL OR type IN ('job', 'cronjob')")),
+		check(
+			"project_services_long_running_only",
+			sql.raw("(disruption_budget IS NULL AND autoscale IS NULL) OR type NOT IN ('job', 'cronjob')"),
+		),
+		check("project_services_readiness_probe_shape", serviceProbeCheck("readiness_probe")),
+		check("project_services_liveness_probe_shape", serviceProbeCheck("liveness_probe")),
+		check(
+			"project_services_disruption_budget_min",
+			sql.raw(
+				"disruption_budget IS NULL OR (jsonb_typeof(disruption_budget->'max_unavailable') = 'number'" +
+					" AND (disruption_budget->>'max_unavailable')::numeric BETWEEN 1 AND 100) IS TRUE",
+			),
+		),
+		check(
+			"project_services_autoscale_bounds",
+			sql.raw(
+				"autoscale IS NULL OR (jsonb_typeof(autoscale->'min_replicas') = 'number'" +
+					" AND jsonb_typeof(autoscale->'max_replicas') = 'number'" +
+					" AND jsonb_typeof(autoscale->'cpu_target_percent') = 'number'" +
+					" AND (autoscale->>'min_replicas')::numeric BETWEEN 1 AND 100" +
+					" AND (autoscale->>'max_replicas')::numeric BETWEEN 1 AND 100" +
+					" AND (autoscale->>'min_replicas')::numeric <= (autoscale->>'max_replicas')::numeric" +
+					" AND (autoscale->>'cpu_target_percent')::numeric BETWEEN 10 AND 95) IS TRUE",
+			),
+		),
+	];
+}
 
 // A workload DESCRIBED from a BYO Helm chart's rendered manifests (W5 Path A — Option B). The chart
 // (a project_addons source='byo' row) stays the single DEPLOY UNIT — its ArgoCD Application deploys
