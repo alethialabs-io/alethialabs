@@ -533,9 +533,11 @@ describe("BillingPanel", () => {
 		reads.summary.mockResolvedValue(summary({ status: "past_due", state: "past_due" }));
 		const { container } = renderWithReads(<BillingPanel />);
 		await screen.findByTestId("billing-past-due");
-		const badge = container.querySelector(".vx-status--failed");
-		expect(badge).not.toBeNull();
-		expect(badge).toHaveTextContent("Past due");
+		// The Payment failed notice above the card carries its own aria-hidden `vx-status--failed`
+		// dot, so the badge is the one that is not aria-hidden — not merely the first match.
+		const badges = Array.from(container.querySelectorAll(".vx-status--failed:not([aria-hidden])"));
+		expect(badges).toHaveLength(1);
+		expect(badges[0]).toHaveTextContent("Past due");
 	});
 
 	// 2026-12-01: a Paddle Pro billed €15.00 net showed "$20.00/mo · $20.00/seat". The card renders
